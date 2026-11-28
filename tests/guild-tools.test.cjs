@@ -157,7 +157,7 @@ assert.equal(expansion.gearCatalogEligible({id:"spec-1"},{item_class:"Armor",slo
 assert.ok(gate.skillGate("spec-13",{slot:"胸部",type:"皮甲"}));
 assert.equal(gate.skillGate("spec-4",{slot:"胸部",type:"布甲"}),"");
 assert.equal(expansion.gearCatalogEligible(cat,{item_class:"Armor",slot:"Chest",subclass:"Leather",class_mask:1},p),false);
-for(const bad of [{required_level:"invalid"},{required_level:-1},{required_level:60.5},{class_mask:-2},{class_mask:1024.5},{class_mask:4294967296}])assert.equal(expansion.gearCatalogEligible(cat,{item_class:"Armor",slot:"Chest",subclass:"Leather",...bad},p),false);
+for(const bad of [{required_level:"invalid"},{required_level:-1},{required_level:60.5},{required_level:false},{required_level:[]},{required_level:"0x3c"},{class_mask:-2},{class_mask:1024.5},{class_mask:4294967296},{class_mask:false},{class_mask:[]},{class_mask:"0x400"}])assert.equal(expansion.gearCatalogEligible(cat,{item_class:"Armor",slot:"Chest",subclass:"Leather",...bad},p),false);
 assert.equal(expansion.gearCatalogEligible(cat,null,p),false);
 assert.deepEqual(expansion.gearCatalogTags({source_summary:"World drop",bonding:"Binds when equipped"}),["世界掉落","裝綁"]);
 assert.deepEqual(expansion.gearCatalogTags({source_summary:"Crafted: Leatherworking",bonding:"Binds when equipped"}),["裝綁","製作"]);
@@ -271,6 +271,7 @@ assert.equal(expansion.catalogSourceRecorded({source_summary:"Unknown"}),false);
 assert.equal(expansion.catalogSourceRecorded({source_summary:"待查",source_types:["quest"]}),true);
 assert.deepEqual(expansion.gearCatalogTags({source_types:["crafted","drop"],bonding:"Binds when picked up"}),["製作","掉落"]);
 assert.equal(expansion.catalogSourceRecorded({source_types:"bogus"}),false);
+assert.deepEqual(expansion.normalizeGearCatalog({items:[{id:[1]},{id:true},{id:"1"}]}).catalogAudit,{invalid:2,duplicates:0,conflicts:0});
 const normalized=expansion.normalizeGearCatalog({items:[null,{id:0},{id:1,estimated:1,agility:99},{id:1,estimated:0,agility:10,source_types:"quest"},{id:"2",agility:3,source_summary:"Quest reward"},{id:2,agility:3,source_types:"vendor"},{id:3,agility:2,source_summary:"Drop"},{id:3,agility:4,source_summary:"Drop"}]});
 assert.deepEqual(normalized.catalogAudit,{invalid:2,duplicates:3,conflicts:1});
 assert.equal(normalized.items.length,3);
@@ -699,6 +700,16 @@ for(const modifier of [{enchant:"12"},{randomSuffix:"-15"},{enchant:true}])asser
 assert.deepEqual(combat.combatEquipmentSpec([{name:"頭部",id:"",enchant:"0",randomSuffix:"0"}],"one").items[0],{});
 const gearRequest={type:"SimTypeIndividual",raid:{parties:[{players:[{dpsWarrior:{},rotation:{type:"TypeAPL"},equipment:{items:Array.from({length:17},(_,i)=>i===10?{id:101,enchant:88,randomSuffix:9}:i===14?{id:333,enchant:77}:{})},talentsString:"fixture",consumables:{foodId:12}}]}]},encounter:{targets:[{}],duration:180},simOptions:{iterations:1000}};
 const modifiedGear=combat.combatApplyEquipment(gearRequest,gearExport,"spec-1");
+for(const bad of [false,[],{id:false},{id:""},{id:0,enchant:10},{randomSuffix:-15},{id:5,extra:1}]){
+ const equip=JSON.parse(JSON.stringify(gearExport));equip.items[0]=bad;
+ assert.throws(()=>combat.combatApplyEquipment(gearRequest,equip,"spec-1"));
+}
+for(const bad of [false,0,"",[]]){
+ const req=JSON.parse(JSON.stringify(gearRequest));req.raid.parties[0].players.push(bad);
+ assert.throws(()=>combat.combatApplyEquipment(req,gearExport,"spec-1"),/隊伍或角色格式/);
+}
+const badOld=JSON.parse(JSON.stringify(gearRequest));badOld.raid.parties[0].players[0].equipment.items[0]={id:0,enchant:1};
+assert.throws(()=>combat.combatApplyEquipment(badOld,gearExport,"spec-1"),/附魔或詞綴/);
 const player=modifiedGear.raid.parties[0].players[0];
 assert.deepEqual(player.equipment.items[10],{id:101,enchant:88,randomSuffix:9});
 assert.deepEqual(player.equipment.items[14],{id:105});
