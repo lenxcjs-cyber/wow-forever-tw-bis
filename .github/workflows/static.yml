@@ -199,6 +199,7 @@ jobs:
         continue-on-error: true
         run: npm install --prefix "$RUNNER_TEMP/guild-browser" --no-save --no-package-lock playwright@1.57.0
       - name: Run real browser smoke checks
+        id: browser_smoke
         if: steps.browser_setup.outcome == 'success'
         run: |
           export NODE_PATH="$RUNNER_TEMP/guild-browser/node_modules"
@@ -228,6 +229,10 @@ jobs:
             echo '### Browser native engine: unavailable or verification incomplete' >> "$GITHUB_STEP_SUMMARY"
             echo 'No verified native simulator is published for this deployment.' >> "$GITHUB_STEP_SUMMARY"
           fi
+      - name: Write public build status
+        env:
+          BROWSER_SMOKE_OUTCOME: ${{ steps.browser_smoke.outcome }}
+        run: python3 scripts/build-site-status.py
       - name: Setup Pages
         uses: actions/configure-pages@v5
       - name: Upload artifact
