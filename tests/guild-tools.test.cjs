@@ -1455,3 +1455,12 @@ console.log("PASS: unified role spell-power scoring, canonical legacy stats and 
 const suffixRef=expansion.referenceCatalogAudit({id:"spec-1"},[{specs:["spec-1"],items:[{slot:"head",id:9301,suffix:"of_strength"}]}],referenceFixture);assert.ok(suffixRef[0].reason.includes("隨機詞綴"));
 const numericSuffixRef=expansion.referenceCatalogAudit({id:"spec-1"},[{specs:["spec-1"],items:[{slot:"head",id:9301,randomSuffix:-5}]}],referenceFixture);assert.ok(numericSuffixRef[0].reason.includes("隨機詞綴"));
 console.log("PASS: upstream random suffix references remain unranked until verified");
+
+// Joint main/off-hand choices: a flexible item may be better in the opposite hand.
+const pairRows=[{name:"主手武器",items:[{id:1,model:{total:100}},{id:2,model:{total:90}}]},{name:"副手物品",items:[{id:1,model:{total:100}},{id:3,model:{total:1}}]}];
+assert.deepEqual(weaponDisplay.auditEquipmentChoices(pairRows).map(r=>r.featured.id),[2,1]);
+const excludedPair=weaponDisplay.auditEquipmentChoices(pairRows,x=>x.id!==2);assert.deepEqual(excludedPair.map(r=>r.featured.id),[1,3]);
+const groupWeapons=[weaponForPlan(275968,"Main Hand","One-Handed Sword",100),weaponForPlan(275969,"Main Hand","One-Handed Sword",99),weaponForPlan(275970,"Off Hand","One-Handed Sword",100),weaponForPlan(275971,"Off Hand","One-Handed Sword",99),weaponForPlan(9991,"Off Hand","One-Handed Sword",80)];
+const groupPair=expansion.catalogWeaponPlan({id:"spec-2"},groupWeapons,wp,{"主手DPS":1,"副手DPS":1});assert.deepEqual(groupPair.melee.picks.map(p=>p.item.id),[275968,9991]);
+assert.equal(groupPair.melee.total,180);
+console.log("PASS: joint hand choices and complete compatible off-hand search");

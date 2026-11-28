@@ -1303,10 +1303,12 @@ function catalogWeaponPlan(spec,records,prof,weights,options={}){
  const choices=[],push=(kind,picks)=>{const total=picks.reduce((n,p)=>n+p.score.total,0);if(total>0)choices.push({kind,picks,total});};
  if(allowTwo&&pools.get("雙手武器").length)push("雙手武器",[pools.get("雙手武器")[0]]);
  if(allowOne){
-  const main=pools.get("主手").slice(0,2),off=pools.get("副手").slice(0,2);
+  const main=pools.get("主手"),off=pools.get("副手");
+  // For each main hand, only its highest-scoring compatible off hand can maximize the additive pair score.
   for(const m of main){
    if(!requirePair)push("單主手",[m]);
-   for(const o of off)if(String(m.item.id)!==String(o.item.id))push(o.item.slot==="Shield"?"主手＋盾牌":"主手＋副手",[m,o]);
+   const o=off.find(o=>String(m.item.id)!==String(o.item.id)&&!questChoiceConflicts(m.item.id,[o.item.id]));
+   if(o)push(o.item.slot==="Shield"?"主手＋盾牌":"主手＋副手",[m,o]);
   }
  }
  choices.sort((a,b)=>b.total-a.total||b.picks.length-a.picks.length);
@@ -1647,14 +1649,28 @@ function auditEquipmentSlots(partition,mode,compare=()=>0){
  return [...rows,...melee.map(([name,items])=>({name,group:name,items:unique(items)})),{name:"遠程／聖物",group:"遠程／聖物",items:unique(pools.get("遠程／聖物"))}];
 }
 function auditEquipmentChoices(slots,match=()=>true){
- const used=new Set();
- return slots.map(slot=>{
-  const matches=slot.items.filter(x=>match(x,slot.name));
-  const available=matches.filter(x=>!used.has(String(x.id))&&!questChoiceConflicts(x.id,used));
-  const featured=available.find(x=>!x.review&&!x.model?.incomplete&&(!x.model||x.model.total>0||!Number.isFinite(x.model.total)))||null;
-  if(featured)used.add(String(featured.id));
-  return {...slot,matches,featured};
- });
+ const used=new Set(),rows=slots.map(slot=>({...slot,matches:slot.items.filter(x=>match(x,slot.name)),featured:null}));
+ const eligible=(row)=>row.matches.filter(x=>!x.review&&!x.model?.incomplete&&(!x.model||x.model.total>0||!Number.isFinite(x.model.total))&&!used.has(String(x.id))&&!questChoiceConflicts(x.id,used));
+ const mark=(row,x)=>{row.featured=x||null;if(x)used.add(String(x.id));};
+ const paired=new Set();
+ for(const row of rows){
+  if(paired.has(row))continue;
+  const peer=row.name==="主手武器"?rows.find(r=>r.name==="副手物品"):row.name==="戒指 1"||row.name==="飾品 1"?rows.find(r=>r.name===row.name.replace(/1$/,"2")):null;
+  const aa=eligible(row);
+  if(!peer){mark(row,aa[0]);continue;}
+  const bb=eligible(peer);let best=null;
+  const score=x=>Number.isFinite(x?.model?.total)?x.model.total:null;
+  // Joint choice: do not let a high-scoring flexible weapon occupy its better off-hand position.
+  for(let i=0;i<aa.length;i++){
+   const a=aa[i],j=bb.findIndex(b=>String(b.id)!==String(a.id)&&!questChoiceConflicts(a.id,[b.id]));
+   if(j<0)continue;
+   const b=bb[j],total=score(a)!==null&&score(b)!==null?score(a)+score(b):-(i+j);
+   if(!best||total>best.total)best={a,b,total};
+  }
+  if(best){mark(row,best.a);mark(peer,best.b);}else if(aa.length){mark(row,aa[0]);}else{mark(peer,bb[0]);}
+  paired.add(peer);
+ }
+ return rows;
 }
 function auditWeaponPreference(modes,stored){return modes.includes(stored)?stored:modes[0]||"";}
 function auditOtherWeaponMatches(partition,mode,match){
@@ -1665,6 +1681,8 @@ function auditOtherWeaponMatches(partition,mode,match){
 }
 // Cross-source notes are evidence for a candidate, not an independent in-site sim.
 const bisReviewSources={
+ "spec-18":[["Forever BiS 恢復薩滿聯盟（11/27）","https://foreverbis.net/shaman/restoration/alliance/"],["Zockify 恢復薩滿聯盟（11/27）","https://www.zockify.com/forever/bis/?class=shaman&faction=alliance&phase=pre-raid&spec=restoration"],["Kovarel 恢復薩滿（11/26）","https://kovarel.com/wow-forever/bis/shaman/restoration"]],
+ "spec-28":[["Wowhead 恢復德魯伊（11/27，含3／4件套裝）","https://www.wowhead.com/forever/guide/classes/druid/restoration/bis-gear"],["MMONerds 恢復德魯伊（11/28）","https://mmonerds.com/guides/wow-forever-restoration-druid-bis/"],["Forever BiS 恢復德魯伊聯盟（11/27）","https://foreverbis.net/druid/restoration/alliance/"],["Zockify 恢復德魯伊聯盟（11/27）","https://www.zockify.com/forever/bis/?class=druid&faction=alliance&phase=pre-raid&spec=restoration"]],
  "spec-2":[["Method 狂怒戰士屬性（裝備表尚未完成）","https://www.method.gg/wow-forever/class-guides/fury-warrior/bis-gear-and-stats"]],
  "spec-11":[["Method 戰鬥賊（邪惡攻擊構築）","https://www.method.gg/wow-forever/class-guides/combat-rogue/bis-gear-and-stats"],["MythicSim 戰鬥賊","https://mythicsim.com/wow-forever/bis/combat-rogue"]],
  "spec-8":[["MythicSim 射擊獵人","https://mythicsim.com/wow-forever/bis/marksmanship-hunter"]],
