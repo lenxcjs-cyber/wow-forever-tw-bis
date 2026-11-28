@@ -988,6 +988,10 @@ const batchRanks=batchImport.combatGuildBatchResults(batchOut(batchRows),"spec-1
 assert.equal(batchRanks.groups[0].best.name,"方案B");
 assert.equal(batchRanks.groups[0].comparisons[1].confirmed,false);
 assert.equal(batchRanks.groups[1].best,null);
+const zeroRank=batchImport.combatGuildBatchResults(batchOut([batchMetric(0,"原始配裝",100),batchMetric(1,"零輸出候選",0)]),"spec-1");
+assert.equal(zeroRank.groups[0].comparisons[0].percent,-100);
+assert.equal(zeroRank.groups[0].best,null);
+assert.throws(()=>batchImport.combatGuildBatchResults(batchOut([batchMetric(0,"原始配裝",0),batchMetric(1,"方案A",100)]),"spec-1"),/角色指標/);
 assert.throws(()=>batchImport.combatGuildBatchResults(batchOut([...batchRows,batchRows[0]]),"spec-1"));
 assert.throws(()=>batchImport.combatGuildBatchResults(batchOut(batchRows),"spec-2"));
 const completeBatch= ["guild-50k","guild-boss","guild-5x50k"].flatMap(key=>[batchMetric(0,"原始配裝",100,key),batchMetric(1,"方案A",110,key)]);
@@ -1151,6 +1155,11 @@ const injected=JSON.parse(JSON.stringify(imported.request));injected.raid.partie
 assert.throws(()=>nativeImport.nativeBrowserRequest(injected,"spec-1","guild-50k",50));
 const nativeRaw={iterationsDone:50,avgIterationDuration:60,raidMetrics:{parties:[{players:[{name:"角色",dps:{avg:120}}]}]}};
 assert.equal(nativeImport.nativeBrowserResult(nativeRaw,"spec-1",50).dps,120);
+const zeroRaw=JSON.parse(JSON.stringify(nativeRaw));zeroRaw.raidMetrics.parties[0].players[0].dps.avg=0;
+assert.equal(nativeImport.nativeBrowserResult(zeroRaw,"spec-1",50,true).dps,0);
+assert.throws(()=>nativeImport.nativeBrowserResult(zeroRaw,"spec-1",50),/基準需為正數/);
+delete zeroRaw.raidMetrics.parties[0].players[0].dps;zeroRaw.raidMetrics.parties[0].players[0].threat={avg:1};
+assert.throws(()=>nativeImport.nativeBrowserResult(zeroRaw,"spec-1",50,true),/未取得有效/);
 const tankRaw={iterationsDone:50,avgIterationDuration:60,raidMetrics:{parties:[{players:[{threat:{avg:500},dtps:{avg:300},chanceOfDeath:0}]}]}};
 assert.equal(nativeImport.nativeBrowserResult(tankRaw,"spec-3",50).tps,500);
 const tankIncomplete=JSON.parse(JSON.stringify(tankRaw));delete tankIncomplete.raidMetrics.parties[0].players[0].chanceOfDeath;
