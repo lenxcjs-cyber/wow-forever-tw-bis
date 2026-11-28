@@ -701,8 +701,9 @@ function gearCatalogTags(x){
 }
 // Compare only identical catalog fields, never equate rating and percentage.
 function catalogDiff(a,b){
- const fields=[["dps","武器DPS"],...Object.entries(gearStatNames)];
- return fields.map(([key,label])=>({key,label,a:Number(a[key]||0),b:Number(b[key]||0)})).filter(x=>Number.isFinite(x.a)&&Number.isFinite(x.b)&&x.a!==x.b).map(x=>({...x,delta:Math.round((x.a-x.b)*100)/100}));
+ const fields=[["dps","武器DPS"],["speed","武器速度"],["min_damage","最小傷害"],["max_damage","最大傷害"],...Object.entries(gearStatNames)];
+ const val=(x,key)=>{const v=x[key];if(v==null)return ["dps","speed","min_damage","max_damage"].includes(key)?null:0;if(typeof v!=="number"&&!(typeof v==="string"&&/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(v.trim())))return null;return Number.isFinite(Number(v))?Number(v):null;};
+ return fields.filter(([key])=>key!=="dps"||!Number(a.dps_approx)&&!Number(b.dps_approx)).map(([key,label])=>({key,label,a:val(a,key),b:val(b,key)})).filter(x=>x.a!==null&&x.b!==null&&x.a!==x.b&&Number.isFinite(x.a-x.b)).map(x=>({...x,delta:Number((x.a-x.b).toFixed(2))}));
 }
 // Only unambiguous base fields are shared with the legacy model. No implicit rating/percent conversion.
 const catalogWeightFields={strength:"力量",agility:"敏捷",stamina:"耐力",intellect:"智力",spirit:"精神",armor:"護甲",attack_power:"攻擊強度",ranged_attack_power:"遠程攻強",spell_power:"法術能量",spell_damage:"法術傷害",healing:"治療加成",mp5:"每5秒法力",block_value:"格擋值"};
@@ -894,9 +895,9 @@ function catalogSetTierComparison(pools,name,max,bonuses=[],thresholdsKnown=Arra
   const active=bonuses.filter(b=>b&&Number.isInteger(b.pieces)&&b.pieces>0&&b.pieces<=n);
   const validThresholds=bonuses.every(b=>b&&Number.isInteger(b.pieces)&&b.pieces>0&&b.pieces<=14)&&new Set(bonuses.map(b=>b.pieces)).size===bonuses.length;
   const complete=validThresholds&&(active.length>0||thresholdsKnown)&&active.every(b=>Number.isFinite(b.value));
-  const value=complete?active.reduce((sum,b)=>sum+b.value,0):null;
-  const comparable=catalogSameCoverage(base.picks,plan.picks);
-  rows.push({...plan,comparable,loss:comparable?base.total-plan.total:null,active,bonus:value,net:value===null||!comparable?null:plan.total+value-base.total});
+  const rawValue=complete?active.reduce((sum,b)=>sum+b.value,0):null,value=Number.isFinite(rawValue)?rawValue:null;
+  const comparable=catalogSameCoverage(base.picks,plan.picks)&&Number.isFinite(base.total-plan.total),net=value===null||!comparable?null:plan.total+value-base.total;
+  rows.push({...plan,comparable,loss:comparable?base.total-plan.total:null,active,bonus:value,net:Number.isFinite(net)?net:null});
  }
  return {base,rows,firstWin:rows.find(x=>x.net!==null&&x.net>1e-8)?.count??null,firstActiveWin:rows.find(x=>x.active.length>0&&x.net!==null&&x.net>1e-8)?.count??null};
 }
@@ -907,7 +908,7 @@ function catalogSetShortlist(pools,effects,baseline){
  if(!Number.isFinite(total))return [];
  for(const [name,max] of catalogSetOptions(pools)){
   const match=effects.filter(x=>x&&(x.name===name||x.alternativeName===name));
-  if(match.length!==1||!Array.isArray(match[0].bonuses))continue;
+  if(match.length!==1||!Array.isArray(match[0].bonuses)||!match[0].bonuses.every(b=>b&&Number.isInteger(b.pieces)&&b.pieces>=1&&b.pieces<=14)||new Set(match[0].bonuses.map(b=>b.pieces)).size!==match[0].bonuses.length)continue;
   const thresholds=[...new Set(match[0].bonuses.map(b=>b?.pieces).filter(n=>Number.isInteger(n)&&n>=1&&n<=max))].sort((a,b)=>a-b);
   if(!thresholds.length)continue;
   const plans=catalogExactSetPlans(pools,name,thresholds[thresholds.length-1],baseline);
@@ -1096,10 +1097,10 @@ function candidateAuditView(spec,slots){
  try{const data=await loadGearCatalog();if(!d.isConnected)return;const index=new Map(data.items.map(x=>[String(x.id),x]));
  const rows=slots.flatMap(s=>s.items.map(x=>{const rec=index.get(String(x.id)),check=candidateCatalogCheck(x,rec),slotOK=catalogSlotCheck(x,rec),position=candidateCatalogPosition(x,rec);return {x,rec,check,slotOK,eligible:rec?gearCatalogEligible(spec,rec,data.prof,position):null};}));
  const mode=select([["issues","只顯示待核對"],["all","全部候選"]]),list=node("div");
- const issue=r=>r.check.state!=="已比對（有限欄位）"||r.eligible!==true||r.slotOK!==true||!r.rec?.source_summary;
- add(out,node("p","資料版本："+data.meta.client_build+"｜"+rows.length+" 筆部位候選｜"+rows.filter(r=>!issue(r)).length+" 筆有限欄位相符且有來源文字｜"+rows.filter(issue).length+" 筆待核對","gt-muted"),field("核對範圍",mode),list);
+ const issue=r=>r.check.state!=="已比對（有限欄位）"||r.eligible!==true||r.slotOK!==true||!catalogSourceRecorded(r.rec);
+ add(out,node("p","資料版本："+data.meta.client_build+"｜"+rows.length+" 筆部位候選｜"+rows.filter(r=>!issue(r)).length+" 筆有限欄位相符且有可辨識來源｜"+rows.filter(issue).length+" 筆待核對","gt-muted"),field("核對範圍",mode),list);
  function draw(){list.replaceChildren();const visible=rows.filter(r=>mode.value==="all"||issue(r));for(const {x,rec,check,eligible,slotOK} of visible){
- const c=node("article",undefined,"gt-card");add(c,link(zhItem(x)+"（"+x.slot+"）",x.url),node("p",check.state+(check.compared?"｜"+check.compared+" 個可比欄位":"")+(eligible===false?"｜資料目錄初步資格不符":"")+(slotOK===false?"｜裝備部位與目錄不符":rec&&slotOK===null?"｜裝備部位待核":"")+(rec&&!rec.source_summary?"｜目錄缺取得來源":""),"gt-muted"));
+ const c=node("article",undefined,"gt-card");add(c,link(zhItem(x)+"（"+x.slot+"）",x.url),node("p",check.state+(check.compared?"｜"+check.compared+" 個可比欄位":"")+(eligible===false?"｜資料目錄初步資格不符":"")+(slotOK===false?"｜裝備部位與目錄不符":rec&&slotOK===null?"｜裝備部位待核":"")+(rec&&!catalogSourceRecorded(rec)?"｜目錄來源或數值待核":""),"gt-muted"));
  for(const v of check.differences)add(c,node("p",v.label+"：本站 "+v.old+" ／ 目錄 "+v.current));
  if(rec)add(c,node("p","目錄來源："+(rec.source_summary||"待查")+"；掉落及階段須另核","gt-muted"),link("依物品ID查閱繁中遊戲資料","https://www.wowhead.com/forever/tw/item="+rec.id));
  list.append(c);}
@@ -1307,7 +1308,7 @@ function gearCatalogView(spec){
  if(x.item_set||x.effects||x.other_stats||x.required_reputation){const detail=node("details");detail.append(node("summary","套裝、特殊效果與額外限制"));if(x.item_set)detail.append(node("p","套裝："+x.item_set));if(x.effects)detail.append(node("p",String(x.effects)));if(x.other_stats)detail.append(node("p","額外屬性："+x.other_stats));if(x.required_reputation)detail.append(node("p","聲望條件："+x.required_reputation));detail.append(node("p","特殊效果尚未納入實戰計分；英文原文若無可靠翻譯仍保留。","gt-muted"));c.append(detail);}
  const baseline=button("設為同部位比較基準",()=>{compareBase=x;comparison.replaceChildren(node("p","比較基準："+zhItem(x)),button("清除比較基準",()=>{compareBase=null;comparison.replaceChildren();draw();}));if(!(sl.value&&gearCatalogEligible(spec,x,data.prof,sl.value)))sl.value=gearSlotNames[x.slot];q.value="";armorFilter.value="";coverageFilter.value="";kind.value="";quality.value="";levelMin.value="";limit=40;draw();});c.append(baseline);
  if(catalogSourceRecorded(x)){const msg=node("p","","gt-muted"),position=sl.value||gearSlotNames[x.slot];add(c,button("送入站內單件替換比較",()=>{try{queueCatalogCandidate(spec,x,position);}catch(e){msg.textContent="無法帶入："+e.message;}}),msg);}
- if(compareBase&&(catalogSameSlot(x,compareBase)||(sl.value==="副手"&&gearCatalogEligible(spec,x,data.prof,"副手")&&gearCatalogEligible(spec,compareBase,data.prof,"副手")))&&String(x.id)!==String(compareBase.id)){const differences=catalogDiff(x,compareBase);const diff=node("details");diff.append(node("summary","相較基準的屬性差異"));for(const v of differences)diff.append(node("p",v.label+"："+v.b+" → "+v.a+"（"+(v.delta>0?"+":"")+v.delta+"）"));if(!differences.length)diff.append(node("p","已收錄面板數值無差異"));diff.append(node("p","不含特殊效果、套裝、命中上限及實際戰鬥；不是角色DPS差異。","gt-muted"));c.append(diff);}
+ if(compareBase&&(catalogSameSlot(x,compareBase)||(sl.value==="副手"&&gearCatalogEligible(spec,x,data.prof,"副手")&&gearCatalogEligible(spec,compareBase,data.prof,"副手")))&&String(x.id)!==String(compareBase.id)){const differences=catalogDiff(x,compareBase);const diff=node("details");diff.append(node("summary","相較基準的屬性差異"));for(const v of differences)diff.append(node("p",v.label+"："+v.b+" → "+v.a+"（"+(v.delta>0?"+":"")+v.delta+"）"));if(!differences.length)diff.append(node("p","可比較的面板數值未顯示差異；缺資料或推估欄位不計。"));diff.append(node("p","不含特殊效果、套裝、命中上限及實際戰鬥；不是角色DPS差異。","gt-muted"));c.append(diff);}
  list.append(c);}
  if(rows.length>limit)list.append(button("顯示更多40件",()=>{limit+=40;draw();}));if(!rows.length)list.append(node("p","沒有符合條件的裝備。"));
  }
