@@ -187,6 +187,9 @@ const server=http.createServer((req,res)=>{
   await build.waitFor({state:"visible"});await build.selectOption("general");
   await page.locator('#guild-tools button[data-tab="audit"]').click();
   assert.equal(await page.locator(".gt-cat-evidence details").count(),5);
+  assert.ok(await page.locator(".gt-weapon-hand-review").isVisible());
+  assert.ok((await page.locator(".gt-weapon-hand-review").innerText()).includes("形態基礎普攻DPS"));
+  assert.ok((await page.locator(".gt-weapon-hand-review").innerText()).includes("不雙持"));
   await page.locator('.gt-bis-slot a[href*="/item/19323/"]').first().waitFor({state:"visible"});
   assert.equal(await page.locator(".gt-feral-set > summary").isVisible(),false);
   await page.locator(".gt-audit-research > summary").click();
@@ -407,6 +410,12 @@ const server=http.createServer((req,res)=>{
   assert.deepEqual(downloaded.raid.parties[0].buffs,{fixtureWrong:true});
   assert.deepEqual(downloaded.raid.parties[1].buffs,{fixtureUpdated:true});
   console.log("PASS: stale file read and actual imported party buff editing");
+  await lab.getByRole("button",{name:"帶入目前原生配裝編輯器",exact:true}).click();
+  const handButton=lab.getByRole("button",{name:"只比較主手／副手／遠程技能差異",exact:true});
+  await handButton.waitFor({state:"visible"});
+  await handButton.click();
+  assert.ok(await lab.getByText("武器比較失敗：沒有武器變更",{exact:true}).isVisible());
+  console.log("PASS: weapon hand research and controlled comparison entry rejects unchanged weapons");
   // Exercise navigation/validation only: actual worker execution is a separate real test.
   await lab.locator(".gt-combat-presets").getByText("DPS 123.45",{exact:true}).waitFor({state:"visible"});
   assert.ok(await lab.getByText("全28專精原生案例覆蓋：2 / 28",{exact:true}).isVisible());
