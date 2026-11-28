@@ -97,6 +97,8 @@ const sourceGroup=new Function(section("function sourceGroup(","function drops("
 for(const x of ["斯坦索姆－瑞文戴爾","斯坦索姆 - 瑞文戴爾","斯坦索姆 – 瑞文戴爾","斯坦索姆—瑞文戴爾"])assert.equal(sourceGroup(x),"斯坦索姆");
 assert.equal(sourceGroup("LBRS-Boss"),"LBRS-Boss");
 for(const [id,slot,type,ok] of [["spec-1","主手 / 單手武器","法杖",true],["spec-2","副手","法杖",false],["spec-12","武器","單手劍",false],["spec-12","主手","匕首",true],["spec-3","主手","盾牌",false],["spec-17","雙手武器","法杖",true]])assert.equal(!registry.skillGate(id,{slot,type}),ok,id+type);
+for(const [id,slot,type] of [["spec-4","主手","法杖"],["spec-7","主手","單手錘"],["spec-11","雙手武器","法杖"],["spec-13","主手","單手劍"],["spec-16","主手","單手劍"],["spec-19","主手","單手錘"],["spec-22","主手","單手斧"],["spec-25","主手","單手劍"],["spec-28","遠程","魔杖"]])assert.ok(registry.skillGate(id,{slot,type}),id+" "+type);
+for(const [id,slot,type] of [["spec-11","主手","單手斧"],["spec-13","遠程","魔杖"],["spec-22","主手","單手劍"],["spec-25","雙手武器","法杖"]])assert.equal(registry.skillGate(id,{slot,type}),"");
 console.log("PASS: cross-class weapon classification and source normalization");
 
 const externalRef=new Function(section("function isTwoHand(","function skillGate(")+section("const communityBiS=","function communityEvidenceView(")+";return {communityBiS,communityMatch};")();
@@ -1040,6 +1042,9 @@ const actionB=[{...actionA[0],damage:720},{...actionA[1],damage:60},{owner:"角�
 assert.deepEqual(nativeImport.combatActionDelta(actionA,actionB,"damage",60).map(x=>[x.tag,x.a,x.b,x.delta]),[[1,10,12,2],[2,2,1,-1]]);
 assert.equal(nativeImport.combatActionDelta([...actionA,actionA[0]],actionB,"damage",60).length,1);
 assert.equal(nativeImport.combatActionDelta(actionA,actionB,"damage",0).length,0);
+assert.equal(nativeImport.combatActionDelta([{...actionA[0],shielding:120}],[{...actionB[0],shielding:180}],"shielding",60)[0].delta,1);
+assert.equal(nativeImport.combatActionDelta([{...actionA[0],owner:"寵物"}],actionB,"damage",60).length,0);
+assert.equal(nativeImport.combatActionDelta([{...actionA[0],rank:3}],actionB,"damage",60).length,0);
 console.log("PASS: isolated hand swaps, atomic two-hand transitions, duplicate exchange safeguards and per-skill deltas");
 const gapGear={items:Array.from({length:17},(_,i)=>i===11?{id:3}:i===15?{id:9}:{})};
 assert.deepEqual(nativeImport.nativeImportGear(gapGear,metadata),gapGear);
