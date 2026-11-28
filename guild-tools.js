@@ -685,8 +685,9 @@ function legacyCandidateSlots(spec){
  return result;
 }
 // Verified one-time choice shared by the Alliance and Horde Blackrock Spire quest chains.
-function questChoiceGroup(id){return ["13965","13966","13968"].includes(String(id))?"blackrock-quest-trinkets":"";}
+function questChoiceGroup(id){const k=String(id);if(["13965","13966","13968"].includes(k))return "blackrock-quest-trinkets";if(/^(?:27596[89]|27597[0-9]|27598[0-4])$/.test(k))return "watchers-ring";return "";}
 function questChoiceConflicts(id,ids){const group=questChoiceGroup(id);return !!group&&[...ids].some(other=>String(other)!==String(id)&&questChoiceGroup(other)===group);}
+function questChoiceError(id){return questChoiceGroup(id)==="watchers-ring"?"守望者戒指（Watcher’s Ring）同群組只能裝備一件":"黑石塔任務三選一飾品不能同時裝備";}
 function catalogCompatiblePicks(rows,count,selected=[]){
  const picks=[],ids=new Set(selected.map(p=>String(p.item.id)));
  for(const p of rows){if(picks.length>=count)break;const id=String(p.item.id);if(ids.has(id)||questChoiceConflicts(id,ids))continue;ids.add(id);picks.push(p);}
@@ -1149,7 +1150,7 @@ function referenceCatalogAudit(spec,sets,data){
    else if(catalogRoleReason(spec.id,item))reason=catalogRoleReason(spec.id,item);
    else if(catalogPreRaidReason(item))reason=catalogPreRaidReason(item);
    else if(!catalogSourceRecorded(item))reason="來源未確認、數值推定或資料衝突";
-   else if(seen.has(String(item.id))||questChoiceConflicts(item.id,seen))reason="重複或任務互斥";
+   else if(seen.has(String(item.id))||questChoiceConflicts(item.id,seen))reason="重複、唯一群組或任務互斥";
    if(item&&!reason)seen.add(String(item.id));
    rows.push({set,ref,item,position,reason});
   }
@@ -1250,7 +1251,7 @@ function candidateAuditView(spec,slots){
  });return d;
 }
 function catalogArmorPlanView(spec,displayMode=()=> "auto"){
- const d=node("details",undefined,"gt-card gt-armor-plan");add(d,node("summary","整套裝備 · 面板權重試算（含合法跨甲）"),node("p","從全來源裝備目錄逐部位選擇適用面板權重的最高分；法術輸出若缺少可用法傷權重，暫用實際法傷單項比較（非BiS）；含十個單件部位及兩個戒指、兩個飾品，另比較合法武器組合、遠程與聖物。只列有客戶端資料及來源文字的正分候選，取得階段仍待核對。同一物品ID不重複；不同ID的唯一群組尚未確認。","gt-muted"));
+ const d=node("details",undefined,"gt-card gt-armor-plan");add(d,node("summary","整套裝備 · 面板權重試算（含合法跨甲）"),node("p","從全來源裝備目錄逐部位選擇適用面板權重的最高分；法術輸出若缺少可用法傷權重，暫用實際法傷單項比較（非BiS）；含十個單件部位及兩個戒指、兩個飾品，另比較合法武器組合、遠程與聖物。只列有客戶端資料及來源文字的正分候選，取得階段仍待核對。同一物品ID不重複；已核對守望者戒指群組與黑石塔任務三選一，其他不同ID唯一群組仍待確認。","gt-muted"));
  const out=node("div");d.append(out);let started=false;
  d.addEventListener("toggle",async()=>{
   if(!d.open||started)return;
@@ -1948,7 +1949,7 @@ function combatEquipmentSpec(rows,mode){
   if(!/^[1-9]\d{0,8}$/.test(String(row.id)))throw Error("物品 ID 不合法");
   const id=Number(row.id);
   if(used.has(id))throw Error("同一物品 ID 不可重複選擇："+id);
-  if(questChoiceConflicts(id,used))throw Error("黑石塔任務三選一飾品不能同時裝備");
+  if(questChoiceConflicts(id,used))throw Error(questChoiceError(id));
   used.add(id);items[index]={id};
   for(const k of ["enchant","randomSuffix"]){
    const v=row[k];if(v==null||v==="")continue;
@@ -2024,7 +2025,7 @@ function combatApplyEquipment(request,equipment,id,keepMatching=true,preserveEmp
   const item=preserveEmpty&&!x.id?old:x;
   if(!item?.id)return {};
   if(!Number.isSafeInteger(item.id)||item.id<1||item.id>999999999||seen.has(item.id))throw Error("無效或重複的物品 ID");
-  if(questChoiceConflicts(item.id,seen))throw Error("黑石塔任務三選一飾品不能同時裝備");
+  if(questChoiceConflicts(item.id,seen))throw Error(questChoiceError(item.id));
   seen.add(item.id);
   if(preserveEmpty&&!x?.id)return old;
   const next=keepMatching&&old?.id===item.id?{...old}:{id:item.id};
@@ -2369,7 +2370,7 @@ function nativeImportGear(gear,meta){
   if(x==null)continue;if(x&&typeof x==="object"&&!Array.isArray(x)&&(x.id===0||!Object.keys(x).length)){if([x.enchant,x.randomSuffix,x.random_suffix].some(v=>v!=null&&v!==0))throw Error("空裝備欄不可包含附魔或詞綴");continue;}
   if(!x||typeof x!=="object"||Array.isArray(x)||!positive(x.id,999999999)||!Array.isArray(meta.items[x.id]))throw Error("引擎缺少物品 ID "+(x?.id??"未知"));
   if(seen.has(x.id))throw Error("同 ID 重複裝備，唯一裝備資格尚未驗證："+x.id);
-  if(questChoiceConflicts(x.id,seen))throw Error("黑石塔任務三選一飾品不能同時裝備");
+  if(questChoiceConflicts(x.id,seen))throw Error(questChoiceError(x.id));
   seen.add(x.id);
   const [type,hand,weapon]=meta.items[x.id];let slot=uniqueSlots[type];
   if(type===11)slot=items[10].id?11:10;
