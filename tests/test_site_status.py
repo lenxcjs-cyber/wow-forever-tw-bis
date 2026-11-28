@@ -1,5 +1,6 @@
 """Offline build status tests: no external data or native engine needed."""
 import importlib.util
+import hashlib
 import json
 import tempfile
 import unittest
@@ -40,6 +41,15 @@ class BuildStatus(unittest.TestCase):
             self.assertFalse(status.build(root, SHA, "123", True)["engineVerified"])
             engine["browserVerified"] = True
             put("native-engine/manifest.json", engine)
+            self.assertFalse(status.build(root, SHA, "123", True)["engineVerified"])
+            self.assertIsNone(status.build(root, SHA, "123", True)["equipmentMetadataVersion"])
+            for name in ("lib.wasm.gz", "wasm_exec.js", "LICENSE", "worker.js"):
+                (root / "native-engine" / name).write_bytes(b"fixture")
+            engine["assets"] = {}
+            for name in ("lib.wasm.gz", "wasm_exec.js", "items.json", "LICENSE"):
+                raw = (root / "native-engine" / name).read_bytes()
+                engine["assets"][name] = {"bytes":len(raw),"sha256":hashlib.sha256(raw).hexdigest()}
+            put("native-engine/manifest.json", engine)
             put("talent-client.json", {"format":"zephras-talents/1","build":"fixture"})
             put("combat-presets.json", {"commit":PIN})
             put("set-effects.json", {"commit":"wrong"})
@@ -51,6 +61,13 @@ class BuildStatus(unittest.TestCase):
             self.assertEqual(d["talentClientBuild"], "fixture")
             self.assertTrue(d["nativePresetsPresent"])
             self.assertFalse(d["setEffectsPresent"])
+            (root / "native-engine/lib.wasm.gz").write_bytes(b"corrupt")
+            self.assertFalse(status.build(root, SHA, "123", True)["engineVerified"])
+            (root / "native-engine/lib.wasm.gz").write_bytes(b"fixture")
+            (root / "native-engine/worker.js").unlink()
+            self.assertFalse(status.build(root, SHA, "123", True)["engineVerified"])
+            (root / "native-engine/worker.js").write_bytes(b"fixture")
+            self.assertTrue(status.build(root, SHA, "123", True)["engineVerified"])
             engine["commit"] = "wrong"
             put("native-engine/manifest.json", engine)
             self.assertFalse(status.build(root, SHA, "123", True)["engineVerified"])
