@@ -33,7 +33,7 @@ function suitability(id,x){
  if(!keys.length)return "";
  if((role==="physical"||role==="tank")&&keys.some(k=>spellOnly.test(k))&&!keys.some(k=>physicalUseful.test(k)||(/^spec-[78]$/.test(id)&&/智力|intellect/i.test(k))))return "法系屬性為主，未見物理或生存屬性；需核對"+(weapon?"武器DPS、攻速與特殊效果":"特殊效果");
  if((role==="physical"||role==="tank")&&weapon&&keys.some(k=>spellOnly.test(k)))return "含法系屬性，武器DPS及坦克／物理收益需獨立複核";
- if(casterDpsSpec(id)&&casterHealingReview(x.stats))return "偏治療裝：舊版治療數值不可等量算成法傷；請核對實際法傷與輸出收益";
+ if(casterDpsSpec(id)&&casterHealingGear(x))return "法系輸出排除專用治療裝（即使同時有法傷）";
  if((role==="caster"||role==="heal")&&keys.some(k=>/力量|敏捷|攻擊強度|attack power|strength|agility/i.test(k))&&!keys.some(k=>magicUseful.test(k)))return "偏物理屬性，需核對施法或治療收益";
  return "";
 }
@@ -100,14 +100,23 @@ const rawWeaponWeightKeys=["武器DPS","主手DPS","副手DPS","雙手DPS","遠�
 const weaponSpellOnlySpecs=new Set([4,13,14,15,16,18,19,20,21,22,23,24,25,28]);
 // Pure caster DPS: healing-only stats are not damage weights.
 function casterDpsSpec(id){return /^spec-(15|16|19|20|21|22|23|24|25)$/.test(String(id));}
-function healingStatKey(k){return /^(?:治療(?:加成|效果|能量|強度|能力|量)?|healing(?: power| done| bonus)?|spell healing(?: done)?)$/i.test(String(k).trim());}
+function healingStatKey(k){return /^(?:治療(?:加成|效果|能量|強度|能力|量|法術|數值|提高|增益|點數)?|法術治療(?:加成|效果|強度)?|healing(?:[_ ](?:power|done|bonus|amount|rating))?|spell healing(?: done)?)$/i.test(String(k).trim());}
 function casterDamageKey(k){return /^(?:法術傷害(?:與治療|和治療|及治療)?|法術能量|法術強度|法傷|spell (?:damage(?: and healing)?|power))$/i.test(String(k).trim());}
 function casterDamageWeight(weights){return Object.entries(weights||{}).find(([k,v])=>casterDamageKey(k)&&Number.isFinite(v)&&v>0)?.[1]||0;}
 function casterHealingReview(stats){
- let healing=0,damage=0;
- for(const [key,value] of Object.entries(stats||{})){if(!Number.isFinite(value)||value<=0)continue;if(healingStatKey(key))healing+=value;else if(casterDamageKey(key))damage+=value;}
- return healing>0&&healing>2*damage;
+ return Object.entries(stats||{}).some(([key,value])=>healingStatKey(key)&&Number(value)>0);
 }
+// Strict guild policy: any independent healing stat or healing-specific effect is excluded from caster DPS recommendations.
+// A shared damage-and-healing stat is generic spell power, not a dedicated healing stat.
+function casterHealingEffect(value){
+ const raw=typeof value==="string"?value:JSON.stringify(value??"");
+ return raw.split(/[|;；\n]/).some(part=>{
+  if(!/\bheal(?:s|ing|ed)?\b|治療|治愈|治癒/i.test(part))return false;
+  const shared=/\b(?:spell )?damage\s*(?:and|&|\/|or)\s*healing\b|\bhealing\s*(?:and|&|\/|or)\s*(?:spell )?damage\b|法術傷害\s*(?:與|和|及|、|\/|或|以及)\s*治療|治療\s*(?:與|和|及|、|\/|或|以及)\s*法術傷害/i;
+  const rest=part.replace(shared,"shared spell power");return /\bheal(?:s|ing|ed)?\b|治療|治愈|治癒/i.test(rest);
+ });
+}
+function casterHealingGear(x){return Number(x?.healing)>0||casterHealingReview(x?.stats)||casterHealingEffect(x?.effects)||casterHealingEffect(x?.other_stats)||/\b(?:of healing|of the healer|healing|healer(?:\x27s)?)\b|治療|治癒|治愈/i.test(String(x?.name||""));}
 function effectiveGearWeights(id,weights){
  const n=Number(String(id).split("-")[1]),w={...(weights||{})};
  if(casterDpsSpec(id))for(const k of Object.keys(w))if(healingStatKey(k))delete w[k];
@@ -154,6 +163,7 @@ function classWeaponGate(id,x){
  return "";
 }
 function skillGate(id,x){
+ if(casterDpsSpec(id)&&casterHealingGear(x))return "法系輸出禁止推薦專用治療裝";
  const classReason=classWeaponGate(id,x);if(classReason)return classReason;
  const n=Number(String(id).split("-")[1]),armor=String(x.type||"").trim(),tier={"布甲":0,"皮甲":1,"鎖甲":2,"鎧甲":3,"板甲":3,Cloth:0,Leather:1,Mail:2,Plate:3}[armor],max=[3,3,2,1,0,2,0,0,1][Math.min(8,Math.floor((n-1)/3))];
  if(tier!==undefined&&max!==undefined&&tier>max)return "超出職業可穿護甲等級";
@@ -306,6 +316,7 @@ function restoreLegacy(){
  if(anchor.parentNode){anchor.parentNode.insertBefore(sec,anchor);anchor.remove();}
 }
 function attachLegacy(spec){
+ if(casterDpsSpec(spec.id)){const d=node("details",undefined,"gt-card gt-legacy-details");add(d,node("summary","附魔與消耗品（配方資料）"),node("p","法系舊版武器及裝備排名已停用，避免治療裝混入；材料與消耗品仍可查詢。"),button("前往配方材料與採買清單",()=>show("v13")));panel.append(d);return;}
  const sec=spec?.sec;if(!sec||!sec.parentNode||sec.contains(root)||root.contains(sec))return;
  const d=node("details",undefined,"gt-card gt-legacy-details");
  const toggle=node("input");toggle.type="checkbox";
@@ -601,9 +612,9 @@ function communityEvidenceView(spec,slots){
  if(melee){add(d,node("p","純近戰不套用遠程生存獵排名。以下為 Skidrowtdd 11/20 玩家分享的5/13/33獨行雙持構築，與本站原16/10/25點法不同。"),node("p","主手：Dal'Rend's Sacred Charge — 黑石塔上層雷德；副手：Tooth of the Matriarch — Direhorn Matriarch（副本待查），或雷德套裝另一把劍；遠程屬性裝：Blackcrow — 黑石塔下層 Vosh'gajin。"),node("p","Careful Aim 智力轉攻強，Lone Wolf 無寵物，Predator's Edge 副手及近戰爆擊收益。未驗證獨立數值權重。","gt-muted"),link("玩家完整配裝、附魔與消耗品分享","https://www.reddit.com/user/Skidrow-543/comments/1y1br4n/skidrowtdds_wow_forever_melee_survival_hunter/"));}
  else if(!applicable)add(d,node("p","目前為另一玩法，僅提供專精層級來源，不套用基準候選順位。","gt-muted"));
  else{
-  for(const p of ref.picks){const valid=!skillGate(spec.id,p),found=slots.flatMap(z=>z.items).find(x=>String(x.id)===p.id&&sourceSlotMatches(p,x));const c=box(d,p.slot+"｜"+p.name+"（ID "+p.id+"）",p.where);add(c,node("p",!valid?"與本站構築限制衝突，排除":!p.known?"外站高分但取得待查，不列已可刷取":found?"本站相同ID及部位已收錄；非完整BiS驗證":"本站候選未收錄此ID／部位，列入新增待核對","gt-muted"));}
+  for(const p of (casterDpsSpec(spec.id)?[]:ref.picks)){const valid=!skillGate(spec.id,p),found=slots.flatMap(z=>z.items).find(x=>String(x.id)===p.id&&sourceSlotMatches(p,x));const c=box(d,p.slot+"｜"+p.name+"（ID "+p.id+"）",p.where);add(c,node("p",!valid?"與本站構築限制衝突，排除":!p.known?"外站高分但取得待查，不列已可刷取":found?"本站相同ID及部位已收錄；非完整BiS驗證":"本站候選未收錄此ID／部位，列入新增待核對","gt-muted"));}
   if(ref.picks.length>1&&ref.picks[0].id===ref.picks[1].id)add(d,node("p","外站主副手均列相同ID，未核對唯一裝備限制前，不當作整套武器推薦。","gt-muted"));
-  add(d,node("p","其他來源首頁摘要：60.tools（較舊客戶端70888）："+ref.community+"；METAMMO（71139，單件加權）："+ref.weighted+"。各來源可能比較不同手位或天賦，不能視為一致結論。","gt-muted"));
+  if(!casterDpsSpec(spec.id))add(d,node("p","其他來源首頁摘要：60.tools（較舊客戶端70888）："+ref.community+"；METAMMO（71139，單件加權）："+ref.weighted+"。各來源可能比較不同手位或天賦，不能視為一致結論。","gt-muted"));else d.append(node("p","外站舊推薦未逐件通過專用治療裝排除檢查，本站不直接展示其物品順位。","gt-muted"));
  }
  add(d,link("60.tools 跨攻略排行","https://www.60.tools/bis"),node("p",""),link("METAMMO 客戶端加權","https://metammo.com/wow-forever/bis"),node("p",""),link("Zockify 配裝與附魔","https://www.zockify.com/forever/bis/"));
  if(playerBiSNotes[spec.id]){const [author,note]=playerBiSNotes[spec.id];add(d,node("p",author+"："+note),link("玩家攻略彙整與原影片","https://wowforever.vi.ki/pre-raid-best-in-slot-by-class-before-dec-9"));}
@@ -662,7 +673,7 @@ function expandCandidateSlots(spec){
   for(const slot of keys){
    const items=result.get(slot),idx=items.findIndex(x=>String(x.id)===String(p.id)),old=idx>=0?items[idx]:null;
    const x={...(old||{}),id:String(p.id),name:p.name,url:"https://foreverbis.net/item/"+p.id+"/",slot,type:p.type,stats:p.stats,wm:p.wm||{},rank:0,source:p.source,evidence:p.refs.join(" ｜ "),note:p.reason,review:"",acquisition:p.tag,bond:p.bond,availability:p.availability,sourceRefs:p.refs,setGroup:p.setGroup||"",externalCandidate:true,priority:(spec.id==="spec-26"&&p.id===19323||spec.id==="spec-27"&&p.id===18531)&&feralWeaponMode(spec.id)==="twohand"};
-   if(casterDpsSpec(spec.id)&&casterHealingReview(x.stats))x.review="偏治療裝：實際法傷及輸出收益待核對";
+   if(casterDpsSpec(spec.id)&&casterHealingGear(x))x.review="法系輸出禁止推薦專用治療裝";
    if(idx>=0)items[idx]=x;else items.push(x);
   }
  }
@@ -699,6 +710,7 @@ function gearArmorEligible(cls,subclass,p){
 function gearCrossArmor(cls,x){return x.item_class==="Armor"&&Object.hasOwn(gearArmorTier,x.subclass)&&gearArmorTier[x.subclass]<gearArmorMax[cls]&&!["Back"].includes(x.slot);}
 function gearCatalogEligible(spec,x,prof,position=""){
  if(!x||typeof x!=="object"||Array.isArray(x))return false;
+ if(casterDpsSpec(spec?.id)&&casterHealingGear(x))return false;
  if(String(x.id)==="2915"&&(x.slot!=="Two-Hand"||x.subclass!=="Two-Handed Mace"))return false;
  const index=gearClassIndex(spec?.id);if(index<0)return false;const cls=gearCatalogClasses[index],bit=1<<(gearClassBits[index]-1),p=prof?.[cls]||prof?.[cls?.toLowerCase()];
  const integerField=(v,fallback)=>v==null?fallback:typeof v==="number"||typeof v==="string"&&/^-?\d+$/.test(v.trim())?Number(v):NaN;
@@ -834,7 +846,7 @@ function catalogSetPools(spec,records,prof,weights,options={}){
   const slot=gearSlotNames[x.slot],id=String(x.id??"");
   if(!id||seen.has(id)||!pools.has(slot)||!catalogPlanSourceAllowed(x,options)||!gearCatalogEligible(spec,x,prof)||Number(x.quality||0)<Number(options.minQuality||0))continue;
   if(options.excludeEffects&&catalogHasSpecial(x))continue;
-  const score=catalogWeightScore(x,weights);if(!score.used||score.incomplete||!Number.isFinite(score.total)||casterDpsSpec(spec.id)&&Number(x.healing)>0&&!(Number(x.spell_damage)>0||Number(x.spell_power)>0))continue;
+  const score=catalogWeightScore(x,weights);if(!score.used||score.incomplete||!Number.isFinite(score.total)||casterDpsSpec(spec.id)&&casterHealingGear(x))continue;
   seen.add(id);pools.get(slot).push({item:x,score});
  }
  for(const rows of pools.values())rows.sort((a,b)=>b.score.total-a.score.total||Number(a.item.id)-Number(b.item.id));
@@ -1067,9 +1079,26 @@ function catalogRankableWeights(weights){
 }
 function catalogPositionRankScore(x,position,weights,id=""){
  const score=catalogWeaponScore(x,position,id?catalogRoleWeights(id,weights):weights);
- const healingUnverified=casterDpsSpec(id)&&Number(x.healing)>0&&!(Number(x.spell_damage)>0||Number(x.spell_power)>0);
+ const healingUnverified=casterDpsSpec(id)&&casterHealingGear(x);
  const incomplete=healingUnverified||score.incomplete||!!id&&feralSpec(id)&&x.item_class==="Weapon"&&["主手","雙手武器"].includes(position)&&!feralDpsReady(id,weights);
  return {...score,incomplete,rankable:catalogSourceRecorded(x)&&!incomplete&&Number.isFinite(score.total)&&score.total>0};
+}
+// Rebuild the caster paper doll from the complete catalog; never fall back to legacy BiS cards.
+function casterCatalogSlots(spec,data,weights,limit=12){
+ const out=new Map();if(!data||!casterDpsSpec(spec.id))return out;
+ const effective=catalogRoleWeights(spec.id,casterDamageWeight(weights)?weights:{"法術傷害":1});
+ for(const item of data.items){
+  if(casterHealingGear(item)||!gearCatalogEligible(spec,item,data.prof))continue;
+  const slot=gearSlotNames[item.slot],score=catalogPositionRankScore(item,slot,effective,spec.id);
+  if(!slot||!score.rankable)continue;
+  const stats=Object.fromEntries(Object.entries(gearStatNames).filter(([k])=>Number.isFinite(Number(item[k]))&&Number(item[k])!==0).map(([k,v])=>[catalogWeightFields[k]||v,Number(item[k])]));
+  const type=["Finger","Trinket","Neck","Back"].includes(item.slot)?slot:gearType(item);
+  const wm={};if(item.item_class==="Weapon"){if(Number(item.dps)>0&&!Number(item.dps_approx))wm["每秒傷害"]=String(item.dps);if(Number(item.speed)>0)wm["速度（秒）"]=String(item.speed);if(Number(item.min_damage)>0&&Number(item.max_damage)>0)wm["傷害範圍"]=item.min_damage+"–"+item.max_damage;}
+  const x={id:String(item.id),name:String(item.name||"物品 "+item.id),url:"https://www.wowhead.com/forever/tw/item="+item.id,slot,type,stats,wm,source:item.source_summary||gearCatalogTags(item).join("、")+"（詳細出處待核）",note:"全來源同部位輸出面板候選；排除專用治療裝。未計完整實戰循環、觸發及套裝。",evidence:"客戶端 "+data.meta.client_build+"；來源文字非取得狀態驗證",review:"",rank:0,catalogScore:score.total,catalogCandidate:true};
+  if(!out.has(slot))out.set(slot,[]);out.get(slot).push(x);
+ }
+ for(const [slot,rows] of out)out.set(slot,rows.sort((a,b)=>b.catalogScore-a.catalogScore||Number(a.id)-Number(b.id)).slice(0,limit));
+ return out;
 }
 function catalogPositionCompare(a,b){
  return Number(b.rankable)-Number(a.rankable)||(a.rankable&&b.rankable?b.total-a.total:0);
@@ -1085,7 +1114,7 @@ function catalogWeaponPlan(spec,records,prof,weights,options={}){
    if(seen.has(id)||!gearCatalogEligible(spec,x,prof,position))continue;
    if(position==="副手"&&rogue&&x.item_class!=="Weapon")continue;
    const score=catalogWeaponScore(x,position,weights);
-   if(score.incomplete||!Number.isFinite(score.total)||casterDpsSpec(spec.id)&&Number(x.healing)>0&&!(Number(x.spell_damage)>0||Number(x.spell_power)>0))continue;
+   if(score.incomplete||!Number.isFinite(score.total)||casterDpsSpec(spec.id)&&casterHealingGear(x))continue;
    seen.add(id);pool.push({item:x,position,score});
   }
  }
@@ -1119,11 +1148,11 @@ function candidateCatalogCheck(candidate,record){
  if(range&&Number(range[1])<=Number(range[2])){compare("最小傷害",numeric(range[1]),numeric(record.min_damage),0.01);compare("最大傷害",numeric(range[2]),numeric(record.max_damage),0.01);}
  return {state:differences.length?"數值差異待核":compared?"已比對（有限欄位）":"沒有可直接比較的數值",compared,differences};
 }
-let gearCatalogPromise=null;
+let gearCatalogPromise=null,casterCatalogData=null;
 function loadGearCatalog(){
  if(!gearCatalogPromise)gearCatalogPromise=(async()=>{const read=async url=>{const c=new AbortController(),t=setTimeout(()=>c.abort(),18000);try{const r=await fetch(url,{signal:c.signal});if(!r.ok)throw Error("HTTP "+r.status);return await r.json();}finally{clearTimeout(t);}};
  let d;try{d=await read("gear-catalog.json");if(!validGearCatalog(d))throw Error("本地目錄格式不符");}catch(e){const base="https://gblaku.github.io/wow-forever-kb/api/";const [items,prof,meta]=await Promise.all([read(base+"items.json"),read(base+"proficiency.json"),read(base+"meta.json")]);d={items,prof,meta};}
- if(!validGearCatalog(d))throw Error("資料格式不符");return normalizeGearCatalog(d);
+ if(!validGearCatalog(d))throw Error("資料格式不符");casterCatalogData=normalizeGearCatalog(d);return casterCatalogData;
  })().catch(e=>{gearCatalogPromise=null;throw e;});return gearCatalogPromise;
 }
 function candidateAuditView(spec,slots){
@@ -1283,6 +1312,7 @@ function catalogQuestReview(spec,records,prof,weights,limit=10){
 }
 function queueCatalogCandidate(spec,item,position){
  const id=String(item.id);
+ if(casterDpsSpec(spec.id)&&casterHealingGear(item))throw Error("法系輸出推薦不接受專用治療裝");
  if(!/^[1-9]\d{0,8}$/.test(id)||!Object.values(gearSlotNames).includes(position))throw Error("候選資料不合法");
  localStorage.setItem("gt-combat-candidate-v1:"+spec.id+":"+buildFor(spec.id),JSON.stringify({id,position,name:zhItem(item)}));
  show("combat");
@@ -1293,7 +1323,7 @@ function catalogQuestView(spec){
  d.addEventListener("toggle",async()=>{if(!d.open||started)return;started=true;out.replaceChildren(node("p","正在掃描任務裝備…"));
  try{
   const data=await loadGearCatalog();if(!d.isConnected)return;
-  const model=savedModel(spec.id),known=catalogCandidateIds(spec),review=catalogQuestReview(spec,data.items,data.prof,model?.weights||{},Infinity),groups=node("div");
+  const model=savedModel(spec.id),known=catalogCandidateIds(spec),review=catalogQuestReview(spec,data.items,data.prof,casterDpsSpec(spec.id)&&!casterDamageWeight(model?.weights)?{"法術傷害":1}:model?.weights||{},Infinity),groups=node("div");
   add(out,node("p","資料版本："+data.meta.client_build+"｜符合初步資格的不同任務物品 "+review.total+" 件，其中 "+review.recorded+" 件有客戶端數值及來源記載。","gt-muted"),node("p",review.hasWeights?"依部分面板權重比較；排名是全來源同部位順位，非正式 BiS。":"尚無可用權重，先列待核對的任務裝備；儲存權重後可比較。","gt-muted"),button("前往配裝試算",()=>show("v14")),groups);
   const renderItem=(item,score=null,position)=>{
    const c=node("article",undefined,"gt-card");add(c,add(node("div",undefined,"gt-item-heading"),itemIcon(item.id),link(zhItem(item)+"（ID "+item.id+"）","https://www.wowhead.com/forever/tw/item="+item.id)),node("p",item.source_summary||"結構化來源：任務（任務名稱待核）"),node("p",(known.has(String(item.id))?"已列入原候選":"尚未列入原候選")+"｜"+(catalogSourceRecorded(item)?"客戶端數值＋來源記載":"經典推定或來源待核")+"｜"+gearType(item),"gt-muted"));
@@ -1499,10 +1529,12 @@ function audit(){
  const q=inp("搜尋裝備、部位、來源或物品 ID（可用空格分隔）"),mode=select([["all","全部部位"],["missing","僅顯示缺資料候選"]]),acq=select([["","全部取得方式"],["聲望","聲望"],["世界掉落","世界掉落"],["製作","專業製作"],["裝綁","裝備綁定／拍賣場"],["任務","任務"],["商人","商人／兌換"],["其他","其他（含副本）"]]),out=node("div");acq.id="gt-acquisition-filter";acq.setAttribute("aria-label","取得方式");
  const saved=savedModel(spec.id),effective=effectiveGearWeights(spec.id,saved?.weights||{}),model=saved&&Object.values(effective).some(v=>v>0)?{...saved,weights:effective}:null;
  const workspace=node("div",undefined,"gt-build-workspace"),left=node("section",undefined,"gt-build-column"),right=node("section",undefined,"gt-build-column"),gearScroll=node("div",undefined,"gt-gear-scroll"),gearFilters=node("div",undefined,"gt-gear-filters"),jump=select([["","跳至裝備部位"]]),compact=select([["full","完整屬性"],["compact","精簡裝備列表"]]);
- const candidateSlots=expandCandidateSlots(spec);
- const compare=(a,b)=>Number(!!a.review)-Number(!!b.review)||(model?(Number(a.model.incomplete)-Number(b.model.incomplete)||(!a.model.incomplete&&!b.model.incomplete?b.model.total-a.model.total:0)):0)||Number(!!b.priority)-Number(!!a.priority)||(a.rank||999)-(b.rank||999);
+ const caster=casterDpsSpec(spec.id),casterStatus=node("p",casterCatalogData?"全來源輸出裝候選已重新計算。":"正在核對全來源裝備；舊版法系 BiS 已停用，不以治療裝補空欄。","gt-muted gt-caster-catalog-status");
+ if(caster)casterStatus.dataset.state=casterCatalogData?"ready":"loading";
+ const candidateSlots=caster?casterCatalogSlots(spec,casterCatalogData,saved?.weights):expandCandidateSlots(spec);
+ const compare=(a,b)=>(caster?(Number(b.catalogScore||0)-Number(a.catalogScore||0)):0)||Number(!!a.review)-Number(!!b.review)||(model?(Number(a.model.incomplete)-Number(b.model.incomplete)||(!a.model.incomplete&&!b.model.incomplete?b.model.total-a.model.total:0)):0)||Number(!!b.priority)-Number(!!a.priority)||(a.rank||999)-(b.rank||999);
  const slots=[...candidateSlots].sort((a,b)=>auditSlotOrder(a[0])-auditSlotOrder(b[0])).map(([name,items])=>({name,items:items.filter(x=>allowed(spec.id,x)).map(x=>model?{...x,model:modelScore(x,model.weights,model.hitBySlot?.[name],spec.id)}:x).sort(compare)}));
- const excluded=[...candidateSlots.values()].flat().filter(x=>!allowed(spec.id,x));
+ const excluded=[...expandCandidateSlots(spec).values()].flat().filter(x=>!allowed(spec.id,x));
  if(feralWeaponMode(spec.id)==="twohand"){for(let i=slots.length-1;i>=0;i--){if(/副手|盾牌|單手|主手/.test(slots[i].name)&&!slots[i].items.length)slots.splice(i,1);}}
  const partition=auditWeaponGroups(slots,compare),weaponMode=select(partition.modes.map(m=>[m,m==="two"?"雙手武器":"單手＋副手（或雙持）"]));
  const weaponModeKey="gt-weapon-view-v1:"+spec.id+":"+buildFor(spec.id);
@@ -1562,8 +1594,9 @@ function audit(){
  const research=node("details",undefined,"gt-card gt-audit-research"),tools=node("details",undefined,"gt-card gt-audit-tools");
  add(research,node("summary","配裝研究與資料核對"),bisSourceReviewView(spec),bisReasonView(spec),...(spec.id==="spec-26"?[feralSetView(spec)]:[]),...(spec.id==="spec-26"&&feralWeaponMode(spec.id)==="twohand"?[catWeaponResearch(spec)]:[]),communityEvidenceView(spec,slots),candidateAuditView(spec,slots),candidateDataCoverageView(all),excludedDetails,node("p","構築排除 "+excluded.length+" 筆不適用候選。","gt-muted"),metrics,progress,node("p","完整度僅統計已列部位及文字資料，不代表已驗證。","gt-muted"));
  const armorPlan=catalogArmorPlanView(spec,()=>weaponMode.value||"auto"),questReview=catalogQuestView(spec),fullCatalog=gearCatalogView(spec);add(tools,node("summary","進階配裝與全裝備查詢"),armorPlan,questReview,fullCatalog,...(model&&feralWeaponMode(spec.id)!=="twohand"?[weaponSetView(spec,model)]:[]));
- nativeSetTrialView(panel,spec.id);
- add(panel,weaponHandReviewView(spec.id),...(casterDpsSpec(spec.id)?[node("p","法術輸出校正：純治療數值不當等量法傷；舊版偏治療裝只留待核候選。永恆版治療裝可能附帶約三分之一法傷，依客戶端已列法傷／法術能量計分，避免重複加算。若候選不足，請使用下方全來源裝備目錄的實際法傷排序。","gt-muted"),link("暴雪官方裝備屬性規則","https://worldofwarcraft.blizzard.com/en-us/news/24303313/world-of-warcraft-forever-deep-dive-panel-recap")]:[]),workspace,node("p",(model?"排序："+(model.source||"本機權重")+"（部分面板試算）":"排序：既有候選及外部攻略，非實戰BiS。")+(omittedRoleWeaponWeights(spec.id,saved?.weights).length?" 已排除不適用的原始武器DPS權重。":""),"gt-muted"),button("前往實戰模擬／配裝 JSON 匯出",()=>show("combat")),button("掃描任務獎勵 BiS 候選",()=>{tools.open=true;questReview.open=true;questReview.scrollIntoView({block:"start"});}),...(casterDpsSpec(spec.id)?[button("整套法系輸出裝候選",()=>{tools.open=true;armorPlan.open=true;armorPlan.scrollIntoView({block:"start"});}),button("查詢各部位實際法傷裝備",()=>{tools.open=true;fullCatalog.open=true;fullCatalog.scrollIntoView({block:"start"});})]:[]),tools,research);draw();attachLegacy(spec);
+ if(!caster)nativeSetTrialView(panel,spec.id);
+ add(panel,weaponHandReviewView(spec.id),...(casterDpsSpec(spec.id)?[node("p","法系輸出硬性規則：任何獨立治療屬性或專用治療效果的裝備均排除，即使另有法傷。通用法術能量／法傷與治療共用屬性不等於專用治療裝。全來源同部位重新選取，無合格資料時保留空欄。","gt-muted"),link("暴雪官方裝備屬性規則","https://worldofwarcraft.blizzard.com/en-us/news/24303313/world-of-warcraft-forever-deep-dive-panel-recap")]:[]),...(caster?[casterStatus]:[]),workspace,node("p",(caster?(casterDamageWeight(saved?.weights)?"排序：本構築部分面板權重（專用治療裝排除）":"排序：全來源實際法傷／法術能量（非完整實戰BiS）"):model?"排序："+(model.source||"本機權重")+"（部分面板試算）":"排序：既有候選及外部攻略，非實戰BiS。")+(omittedRoleWeaponWeights(spec.id,saved?.weights).length?" 已排除不適用的原始武器DPS權重。":""),"gt-muted"),button("前往實戰模擬／配裝 JSON 匯出",()=>show("combat")),button("掃描任務獎勵 BiS 候選",()=>{tools.open=true;questReview.open=true;questReview.scrollIntoView({block:"start"});}),...(casterDpsSpec(spec.id)?[button("整套法系輸出裝候選",()=>{tools.open=true;armorPlan.open=true;armorPlan.scrollIntoView({block:"start"});}),button("查詢各部位實際法傷裝備",()=>{tools.open=true;fullCatalog.open=true;fullCatalog.scrollIntoView({block:"start"});})]:[]),tools,research);draw();attachLegacy(spec);
+ if(caster&&!casterCatalogData)loadGearCatalog().then(()=>{if(casterStatus.isConnected&&active==="audit"&&getSpec()===spec.id)show("audit");}).catch(()=>{if(!casterStatus.isConnected)return;casterStatus.dataset.state="failed";casterStatus.replaceChildren(node("span","全來源裝備暫時無法載入，保留空欄，不恢復舊版推薦。"),button("重新讀取輸出裝",()=>show("audit")));});
 }
 function talentPageURL(embedded=false){
  const id=getSpec(),p=new URLSearchParams();
@@ -2113,7 +2146,7 @@ function combatGearView(parent,id,build,nativeView){
  const c=box(parent,"配裝匯出與原生模擬串接","由本站候選選擇裝備，匯出固定 17 格 EquipmentSpec，或替換已取得的個人 RaidSimRequest 的裝備；不自動宣稱 BiS。");
  const saved=savedModel(id),weights=effectiveGearWeights(id,saved?.weights||{}),hasModel=!!saved&&Object.values(weights).some(v=>v>0);
  const compare=(a,b)=>Number(!!a.review)-Number(!!b.review)||(hasModel?Number(a.model.incomplete)-Number(b.model.incomplete)||(!a.model.incomplete&&!b.model.incomplete?b.model.total-a.model.total:0):0)||Number(!!b.priority)-Number(!!a.priority)||(a.rank||999)-(b.rank||999);
- const slots=[...expandCandidateSlots(spec)].map(([name,items])=>({name,items:items.filter(x=>allowed(id,x)).map(x=>hasModel?{...x,model:modelScore(x,weights,saved.hitBySlot?.[name],id)}:x).sort(compare)}));
+ const slots=[...(casterDpsSpec(id)&&casterCatalogData?casterCatalogSlots(spec,casterCatalogData,saved?.weights):expandCandidateSlots(spec))].map(([name,items])=>({name,items:items.filter(x=>allowed(id,x)).map(x=>hasModel?{...x,model:modelScore(x,weights,saved.hitBySlot?.[name],id)}:x).sort(compare)}));
  const partition=auditWeaponGroups(slots,compare),mode=select((partition.modes.length?partition.modes:["one"]).map(m=>[m,m==="two"?"雙手武器":"單手／副手"]));
  const key="gt-combat-gear-v1:"+id+":"+build,output=node("textarea"),request=node("textarea"),msg=node("p","","gt-muted"),editor=node("div"),selected=new Map(),modifiers=new Map();
  let stored={};try{stored=JSON.parse(localStorage.getItem(key)||"{}")||{};}catch(e){}
