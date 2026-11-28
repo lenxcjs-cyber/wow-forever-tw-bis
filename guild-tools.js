@@ -1908,11 +1908,12 @@ function combatGuildBatch(request,id,variants,scenarios=null){
  }
  const cases=[],keys=combatBatchScenarios(scenarios);
  for(const key of keys){
-  const base=combatGuildScenario(request,id,key);
+  const base=combatGuildScenario(request,id,key),seenGear=[combatRequestPlayer(base,id).equipment];
   cases.push({scenario:key,variant:0,name:"原始配裝",request:base});
   for(const [i,v] of variants.entries()){
-   const trial=combatGearTrial(base,v.equipment,id,v.mode,v.keepMatching!==false,v.preserveEmpty===true);
-   cases.push({scenario:key,variant:i+1,name:v.name,request:trial.candidate});
+   const trial=combatGearTrial(base,v.equipment,id,v.mode,v.keepMatching!==false,v.preserveEmpty===true),gear=combatRequestPlayer(trial.candidate,id).equipment;
+   if(seenGear.some(old=>!combatEquipmentDiff(old,gear).length))throw Error("方案「"+v.name+"」與原始或其他候選配裝完全相同，請移除重複方案");
+   seenGear.push(gear);cases.push({scenario:key,variant:i+1,name:v.name,request:trial.candidate});
   }
  }
  return {format:"tomb-guild-batch/1",commit:combatPresetCommit,spec:id,...(scenarios==null?{}:{scenarios:keys}),cases};
@@ -1945,7 +1946,7 @@ function combatGuildBatchResults(data,id){
  if(seen.size!==data.cases.length)throw Error("包含未知遭遇");
  const planned=data.expectedCases??variantNames.size*keys.length,variants=planned/keys.length;
  const complete=[2,3,4,5,6].includes(variants)&&data.cases.length===planned&&groups.every(g=>g.rows.length===variants&&Array.from({length:variants},(_,i)=>i).every(i=>g.rows.some(x=>x.variant===i)));
- return {role,metric,groups,finished:data.finished===true&&complete,expectedCases:data.expectedCases??null,scenarios:keys};
+ return {role,metric,groups,finished:data.finished===true&&complete&&data.expectedCases!=null,expectedCases:data.expectedCases??null,scenarios:keys};
 }
 function combatGuildBatchResultView(parent,id){
  const c=box(parent,"多方案原生批次結果匯入","匯入站內或本機批次工具的結果，分開比較所選標準遭遇。只接受對應專精及固定版本格式；本站不能證明外部檔案未遭修改。");
@@ -1960,7 +1961,7 @@ function combatGuildBatchResultView(parent,id){
    for(const x of g.comparisons){section.append(node("p",x.name+" ｜ "+m+" "+x.metrics[data.metric].toFixed(2)+" ｜ 相較原裝 "+(x.delta>=0?"+":"")+x.delta.toFixed(2)+(x.percent===null?"":"（"+(x.percent>=0?"+":"")+x.percent.toFixed(2)+"%）")+(x.uncertainty===null?" ｜ 波動未知":" ｜ 近似波動 ±"+x.uncertainty.toFixed(2))+(x.confirmed?" ｜ 超出波動門檻":!x.tankOK?" ｜ 生存不符":" ｜ 未證實勝出")));if(data.role==="tank")section.append(node("p","DTPS "+(Number.isFinite(x.metrics.dtps)?x.metrics.dtps.toFixed(2):"未知")+" ｜ 死亡 "+(Number.isFinite(x.metrics.death)?(x.metrics.death*100).toFixed(2)+"%":"未知"),"gt-muted"));}
    const ignored=g.rows.filter(x=>x.error||x.variant>0&&!g.comparisons.some(y=>y.variant===x.variant));if(ignored.length)section.append(node("p","無法比較："+ignored.map(x=>x.name).join("、"),"gt-muted"));
    section.append(node("p",g.best?"本次候選中具勝出證據的最高平均值："+g.best.name:"沒有候選具足夠勝出證據。","gt-muted"));
-  }msg.textContent=data.finished?"批次已結束；只排名成功且可比較的候選。":"部分快照，仍有未記錄方案。";
+  }msg.textContent=data.finished?"批次已結束；只排名成功且可比較的候選。":data.expectedCases===null?"缺預定案例數，無法證明已完成；只比較已記錄的方案。":"部分快照，仍有未記錄方案。";
  }catch(e){msg.textContent="匯入失敗："+e.message;}};
  add(c,area,combatFileInput(area,msg,"上傳三遭遇批次結果"),button("比較三遭遇批次結果",render),msg,out);
 }
