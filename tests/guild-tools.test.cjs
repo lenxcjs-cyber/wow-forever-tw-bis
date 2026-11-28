@@ -1276,3 +1276,43 @@ assert.throws(()=>batchImport.combatGuildBatchResults({...scopedResult,scenarios
 const tooManyDummies=JSON.parse(JSON.stringify(localBatch));tooManyDummies.cases[0].request.raid.targetDummies=25;
 assert.throws(()=>nativeImport.nativeBrowserBatchJobs(tooManyDummies,"spec-1",metadata,200),/假人/);
 console.log("PASS: standalone settings and controlled native browser batch comparison");
+
+// Caster DPS must use actual damage, not the larger healing number.
+const casterRules=new Function(section("const rogueProfiles=","function syncWeaponCards")+section("function weaponDpsKey(","function weaponPosition(")+";return {casterDpsSpec,casterHealingReview,effectiveGearWeights,catalogRoleWeights,modelScore};")();
+for(let i=1;i<=28;i++){
+ const id="spec-"+i,isCaster=[15,16,19,20,21,22,23,24,25].includes(i);
+ assert.equal(casterRules.casterDpsSpec(id),isCaster,id);
+ const w=casterRules.effectiveGearWeights(id,{"治療加成":10,"法術傷害":2});
+ assert.equal(w["治療加成"],isCaster?undefined:10,id+" healing gate");
+ assert.equal(w["法術傷害"],2,id+" damage");
+}
+assert.equal(casterRules.casterHealingReview({"治療加成":120,"智力":20,"精神":10}),true);
+assert.equal(casterRules.casterHealingReview({"治療加成":120,"法術傷害":40}),true);
+assert.equal(casterRules.casterHealingReview({"法術傷害與治療":55}),false);
+assert.equal(casterRules.casterHealingReview({"治療加成":20,"法術傷害":55}),false);
+assert.equal(casterRules.modelScore({stats:{"治療加成":120,"法術傷害":40}},{"治療加成":10,"法術傷害":2},{},"spec-20").total,80);
+assert.equal(casterRules.modelScore({stats:{"法術傷害與治療":55}},{"法術傷害":2},{},"spec-20").total,110);
+assert.equal(casterRules.modelScore({stats:{"治療加成":120}},{"治療加成":2},{},"spec-14").total,240);
+const casterFixture=[
+ itemForPlan(9101,"Head","Cloth",0,{healing:120,spell_damage:40,intellect:10}),
+ itemForPlan(9102,"Head","Cloth",0,{spell_power:55,intellect:10}),
+ itemForPlan(9103,"Head","Cloth",0,{healing:150,intellect:50}),
+ itemForPlan(9104,"Head","Cloth",0,{spell_damage:100,estimated:1})
+];
+const casterProf={Mage:{armor:{Cloth:1},weapons:["Dagger","Staff"]}};
+const casterWeight={"法術傷害":1,"治療加成":100};
+assert.equal(expansion.catalogPositionRankScore(casterFixture[0],"頭部",casterWeight,"spec-20").total,40);
+assert.equal(expansion.catalogPositionRankScore(casterFixture[1],"頭部",casterWeight,"spec-20").total,55);
+assert.equal(expansion.catalogPositionRankScore(casterFixture[2],"頭部",{"智力":1,...casterWeight},"spec-20").rankable,false);
+assert.equal(expansion.catalogPositionRankScore(casterFixture[3],"頭部",casterWeight,"spec-20").rankable,false);
+assert.equal(expansion.catalogArmorPlan({id:"spec-20"},casterFixture,casterProf,casterWeight).groups.find(g=>g.slot==="頭部").picks[0].item.id,9102);
+assert.equal(expansion.catalogArmorPlan({id:"spec-14"},casterFixture,{Priest:{armor:{Cloth:1},weapons:[]}},{"治療加成":1}).groups.find(g=>g.slot==="頭部").picks[0].item.id,9103);
+const casterWeaponFixture=[
+ weaponForPlan(9111,"Two-Hand","Staff",70,{healing:120,spell_damage:40}),
+ weaponForPlan(9112,"Two-Hand","Staff",30,{spell_power:55}),
+ weaponForPlan(9113,"Two-Hand","Staff",80,{healing:150,intellect:80})
+];
+assert.equal(expansion.catalogWeaponPlan({id:"spec-20"},casterWeaponFixture,casterProf,casterWeight).melee.picks[0].item.id,9112);
+assert.equal(weaponDisplay.auditEquipmentChoices([{name:"頭部",items:[{id:9103,review:"偏治療"}]}])[0].featured,null);
+assert.equal(weaponDisplay.auditEquipmentChoices([{name:"頭部",items:[{id:9103,model:{incomplete:true}}]}])[0].featured,null);
+console.log("PASS: all 28 role gates, caster damage aliases, healing-dominant review, explicit damage vs healing, armor and weapon selection, safe empty featured slots");
