@@ -12,12 +12,14 @@ func main() {
  items := make(map[int32][]int32)
  for _, item := range db.Items {
   if item.Id > 0 {
-   items[item.Id] = []int32{int32(item.Type), int32(item.HandType), int32(item.WeaponType), int32(item.ArmorType)}
+   row := []int32{int32(item.Type), int32(item.HandType), int32(item.WeaponType), int32(item.ArmorType), int32(item.RangedWeaponType), item.ReqLvl}
+   for _, class := range item.ClassAllowlist { row = append(row, int32(class)) }
+   items[item.Id] = row
   }
  }
  suffixes := make(map[int32]bool)
  for _, suffix := range db.RandomSuffixes { suffixes[suffix.Id] = true }
  enchants := make(map[int32]bool)
  for _, enchant := range db.Enchants { enchants[enchant.EffectId] = true }
- json.NewEncoder(os.Stdout).Encode(map[string]any{"items":items,"suffixes":suffixes,"enchants":enchants})
+ json.NewEncoder(os.Stdout).Encode(map[string]any{"metadataVersion":2,"items":items,"suffixes":suffixes,"enchants":enchants})
 }
