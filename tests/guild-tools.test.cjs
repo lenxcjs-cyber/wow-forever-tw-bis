@@ -123,7 +123,7 @@ const restored=new Function("localStorage",section("const rogueProfiles=","funct
 for(const id of ["spec-26","spec-27"]){assert.equal(restored.buildFor(id),"feral_onehand");assert.equal(restored.skillGate(id,{slot:"主手",type:"單手錘"}),"");assert.ok(restored.skillGate(id,{slot:"主手",type:"雙手錘"}));}
 console.log("PASS: feral alternative builds persist after reload");
 
-const expansion=new Function(section("const rogueProfiles=","function syncWeaponCards")+section("const expandedGear=","let gearCatalogPromise=")+";return {expandedGear,expandCandidateSlots,gearCatalogEligible,gearCatalogTags,gearClassIndex,gearType,catalogDiff,catalogWeightScore,catalogWeightCoverage,catalogSameSlot,catalogCandidateFilter,catalogSourceRecorded,normalizeGearCatalog,validGearCatalog,catalogSlotCheck,candidateCatalogPosition,catalogHasSpecial,catalogPlanSourceAllowed,catalogArmorPlan,catalogSetPools,catalogSetOptions,catalogSetAlternative,catalogSetCounts,catalogSetTradeoff,catalogPlanText,catalogWeaponPlan,catalogWeaponScore,catalogRankableWeights,catalogPositionRankScore,catalogPositionCompare,effectiveGearWeights,omittedFeralWeights,feralDpsReady,weaponHandProfile,omittedRoleWeaponWeights,candidateCatalogCheck,acquisitionMatches,allowed,buildChoice};")();
+const expansion=new Function(section("const rogueProfiles=","function syncWeaponCards")+section("const expandedGear=","let gearCatalogPromise=")+";return {expandedGear,expandCandidateSlots,gearCatalogEligible,gearCatalogTags,gearClassIndex,gearType,catalogDiff,catalogWeightScore,catalogWeightCoverage,catalogSameSlot,catalogCandidateFilter,catalogSourceRecorded,normalizeGearCatalog,validGearCatalog,catalogSlotCheck,candidateCatalogPosition,catalogHasSpecial,catalogPlanSourceAllowed,catalogArmorPlan,catalogSetPools,catalogSetOptions,catalogSetAlternative,catalogSetCounts,catalogSetTradeoff,catalogPlanText,catalogWeaponPlan,catalogWeaponScore,catalogRankableWeights,catalogPositionRankScore,catalogPositionCompare,casterCatalogSlots,casterHealingGear,effectiveGearWeights,omittedFeralWeights,feralDpsReady,weaponHandProfile,omittedRoleWeaponWeights,candidateCatalogCheck,acquisitionMatches,allowed,buildChoice};")();
 const cat={id:"spec-26",slots:new Map([["主手 / 單手武器",[]],["雙手武器",[]],["戒指1",[]],["戒指2",[]],["胸部",[]]])};
 const catSlots=expansion.expandCandidateSlots(cat);
 assert.equal(catSlots.get("雙手武器").find(x=>x.id==="19323").wm["每秒傷害"],"56.5");
@@ -1278,7 +1278,7 @@ assert.throws(()=>nativeImport.nativeBrowserBatchJobs(tooManyDummies,"spec-1",me
 console.log("PASS: standalone settings and controlled native browser batch comparison");
 
 // Caster DPS must use actual damage, not the larger healing number.
-const casterRules=new Function(section("const rogueProfiles=","function syncWeaponCards")+section("function weaponDpsKey(","function weaponPosition(")+";return {casterDpsSpec,casterHealingReview,effectiveGearWeights,catalogRoleWeights,modelScore};")();
+const casterRules=new Function(section("const rogueProfiles=","function syncWeaponCards")+section("function weaponDpsKey(","function weaponPosition(")+";return {casterDpsSpec,casterHealingReview,casterHealingGear,casterHealingEffect,skillGate,effectiveGearWeights,catalogRoleWeights,modelScore};")();
 for(let i=1;i<=28;i++){
  const id="spec-"+i,isCaster=[15,16,19,20,21,22,23,24,25].includes(i);
  assert.equal(casterRules.casterDpsSpec(id),isCaster,id);
@@ -1289,7 +1289,7 @@ for(let i=1;i<=28;i++){
 assert.equal(casterRules.casterHealingReview({"治療加成":120,"智力":20,"精神":10}),true);
 assert.equal(casterRules.casterHealingReview({"治療加成":120,"法術傷害":40}),true);
 assert.equal(casterRules.casterHealingReview({"法術傷害與治療":55}),false);
-assert.equal(casterRules.casterHealingReview({"治療加成":20,"法術傷害":55}),false);
+assert.equal(casterRules.casterHealingReview({"治療加成":20,"法術傷害":55}),true);
 assert.equal(casterRules.modelScore({stats:{"治療加成":120,"法術傷害":40}},{"治療加成":10,"法術傷害":2},{},"spec-20").total,80);
 assert.equal(casterRules.modelScore({stats:{"法術傷害與治療":55}},{"法術傷害":2},{},"spec-20").total,110);
 assert.equal(casterRules.modelScore({stats:{"治療加成":120}},{"治療加成":2},{},"spec-14").total,240);
@@ -1302,6 +1302,7 @@ const casterFixture=[
 const casterProf={Mage:{armor:{Cloth:1},weapons:["Dagger","Staff"]}};
 const casterWeight={"法術傷害":1,"治療加成":100};
 assert.equal(expansion.catalogPositionRankScore(casterFixture[0],"頭部",casterWeight,"spec-20").total,40);
+assert.equal(expansion.catalogPositionRankScore(casterFixture[0],"頭部",casterWeight,"spec-20").rankable,false);
 assert.equal(expansion.catalogPositionRankScore(casterFixture[1],"頭部",casterWeight,"spec-20").total,55);
 assert.equal(expansion.catalogPositionRankScore(casterFixture[2],"頭部",{"智力":1,...casterWeight},"spec-20").rankable,false);
 assert.equal(expansion.catalogPositionRankScore(casterFixture[3],"頭部",casterWeight,"spec-20").rankable,false);
@@ -1316,3 +1317,47 @@ assert.equal(expansion.catalogWeaponPlan({id:"spec-20"},casterWeaponFixture,cast
 assert.equal(weaponDisplay.auditEquipmentChoices([{name:"頭部",items:[{id:9103,review:"偏治療"}]}])[0].featured,null);
 assert.equal(weaponDisplay.auditEquipmentChoices([{name:"頭部",items:[{id:9103,model:{incomplete:true}}]}])[0].featured,null);
 console.log("PASS: all 28 role gates, caster damage aliases, healing-dominant review, explicit damage vs healing, armor and weapon selection, safe empty featured slots");
+
+// Guild policy: even a healing item with MORE spell damage than a DPS item must be excluded.
+// Cover every physical equipment position, both ring/trinket slots, both weapon layouts and all nine caster specializations.
+const strictCasterIds=[15,16,19,20,21,22,23,24,25].map(n=>"spec-"+n);
+const allCasterProf=Object.fromEntries(["Priest","Shaman","Mage","Warlock","Druid"].map(cls=>[cls,{armor:{Cloth:1,Leather:1,Mail:40,Shield:1},weapons:["Dagger","Staff","One-Handed Mace","One-Handed Sword"]}]));
+const strictSlots=["Head","Neck","Shoulder","Back","Chest","Wrist","Hands","Waist","Legs","Feet","Finger","Trinket","Main Hand","Held In Off-hand","Two-Hand"];
+const strictRecords=strictSlots.flatMap((slot,i)=>{
+ const weapon=["Main Hand","Two-Hand"].includes(slot),subclass=slot==="Main Hand"?"Dagger":slot==="Two-Hand"?"Staff":["Neck","Finger","Trinket","Held In Off-hand"].includes(slot)?"Miscellaneous":"Cloth";
+ const base={slot,subclass,item_class:weapon?"Weapon":"Armor",quality:3,source_summary:"Quest",name:"Damage fixture "+slot};
+ return [
+  {...base,id:9200+i*10,spell_power:200,healing:1},
+  {...base,id:9201+i*10,spell_damage:150,effects:"Equip: increases healing done by spells by 99."},
+  {...base,id:9202+i*10,spell_damage:100,name:"Vestment of Healing"},
+  {...base,id:9203+i*10,spell_damage:30,effects:"Equip: Increases damage and healing done by magical spells by 30."},
+  {...base,id:9204+i*10,spell_power:25},
+  {...base,id:9205+i*10,spell_power:200,estimated:1},
+  {...base,id:9206+i*10,spell_damage:200,catalogConflict:true},
+ ];
+});
+for(const id of strictCasterIds){
+ const spec={id},data={items:strictRecords,prof:allCasterProf,meta:{client_build:"fixture"}},slots=expansion.casterCatalogSlots(spec,data,{"法術傷害":1,"治療加成":100});
+ for(const [slot,rows] of slots){
+  assert.ok(rows.length>0,id+" "+slot);
+  assert.ok(rows.every(x=>[3,4].includes(Number(x.id)%10)),id+" "+slot+" healer or unverified row");
+  assert.equal(Number(rows[0].id)%10,3,id+" "+slot+" best clean output item");
+  assert.ok(rows.every(x=>!casterRules.casterHealingGear(x)),id+" "+slot);
+ }
+ const armor=expansion.catalogArmorPlan(spec,strictRecords,allCasterProf,{"法術傷害":1,"治療加成":100});
+ assert.equal(armor.filled,14,id+" complete armor plan");
+ assert.ok(armor.groups.flatMap(g=>g.picks).every(x=>[3,4].includes(x.item.id%10)));
+ const weapons=expansion.catalogWeaponPlan(spec,strictRecords,allCasterProf,{"法術傷害":1,"治療加成":100});
+ assert.ok(weapons.melee?.picks.length>0,id+" weapon plan");
+ assert.ok(weapons.melee.picks.every(x=>[3,4].includes(x.item.id%10)));
+ assert.equal(casterRules.skillGate(id,{slot:"頭部",type:"布甲",stats:{"治療加成":1,"法術傷害":999}}),"法系輸出禁止推薦專用治療裝");
+ assert.equal(casterRules.skillGate(id,{slot:"頭部",type:"布甲",stats:{"法術傷害與治療":30}}),"");
+ const quests=questReview(spec,strictRecords,allCasterProf,{"法術傷害":1},100);
+ assert.ok(quests.groups.every(g=>g.ranked.every(x=>[3,4].includes(x.item.id%10))));
+ assert.ok(quests.groups.every(g=>g.unranked.every(x=>!casterRules.casterHealingGear(x))));
+ assert.equal(expansion.casterCatalogSlots(spec,{...data,items:strictRecords.filter(x=>casterRules.casterHealingGear(x))},{"法術傷害":1}).size,0,id+" no healing fallback");
+}
+for(const id of ["spec-4","spec-13","spec-14","spec-18","spec-28"])assert.equal(casterRules.skillGate(id,{slot:"頭部",type:"布甲",stats:{"治療加成":100}}),"",id);
+for(const value of ["Equip: Increases healing done by spells and effects by 100.","Use: Heals the target for 200.","裝備：提高治療效果100。","Equip: Increases damage and healing by 20. | Use: Heal target."])assert.equal(casterRules.casterHealingEffect(value),true,value);
+for(const value of ["Equip: Increases damage and healing done by magical spells and effects by 30.","法術傷害與治療 +30","Equip: Increases spell damage by 30."])assert.equal(casterRules.casterHealingEffect(value),false,value);
+console.log("PASS: strict healer exclusion for all nine caster specs, catalog paper doll, all armor positions, weapon sets, quests and no fallback");
