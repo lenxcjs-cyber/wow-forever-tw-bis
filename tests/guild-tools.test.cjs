@@ -123,7 +123,7 @@ const restored=new Function("localStorage",section("const rogueProfiles=","funct
 for(const id of ["spec-26","spec-27"]){assert.equal(restored.buildFor(id),"feral_onehand");assert.equal(restored.skillGate(id,{slot:"主手",type:"單手錘"}),"");assert.ok(restored.skillGate(id,{slot:"主手",type:"雙手錘"}));}
 console.log("PASS: feral alternative builds persist after reload");
 
-const expansion=new Function(section("const rogueProfiles=","function syncWeaponCards")+section("const expandedGear=","let gearCatalogPromise=")+";return {expandedGear,expandCandidateSlots,gearCatalogEligible,gearCatalogTags,gearClassIndex,gearType,catalogDiff,catalogWeightScore,catalogWeightCoverage,catalogSameSlot,catalogCandidateFilter,catalogSourceRecorded,normalizeGearCatalog,validGearCatalog,catalogSlotCheck,candidateCatalogPosition,catalogHasSpecial,catalogPlanSourceAllowed,catalogArmorPlan,catalogSetPools,catalogSetOptions,catalogSetAlternative,catalogSetCounts,catalogSetTradeoff,catalogPlanText,catalogWeaponPlan,catalogWeaponScore,catalogRankableWeights,catalogPositionRankScore,catalogPositionCompare,casterCatalogSlots,casterHealingGear,effectiveGearWeights,omittedFeralWeights,feralDpsReady,weaponHandProfile,omittedRoleWeaponWeights,candidateCatalogCheck,acquisitionMatches,allowed,buildChoice};")();
+const expansion=new Function(section("const rogueProfiles=","function syncWeaponCards")+section("const expandedGear=","let gearCatalogPromise=")+";return {expandedGear,expandCandidateSlots,gearCatalogEligible,gearCatalogTags,gearClassIndex,gearType,catalogDiff,catalogWeightScore,catalogWeightCoverage,catalogSameSlot,catalogCandidateFilter,catalogSourceRecorded,normalizeGearCatalog,validGearCatalog,catalogSlotCheck,candidateCatalogPosition,catalogHasSpecial,catalogPlanSourceAllowed,catalogArmorPlan,catalogSetPools,catalogSetOptions,catalogSetAlternative,catalogSetCounts,catalogSetTradeoff,catalogPlanText,catalogWeaponPlan,catalogWeaponScore,catalogRankableWeights,catalogPositionRankScore,catalogPositionCompare,casterCatalogSlots,casterHealingGear,catalogPreRaidReason,catalogRoleReason,referenceCatalogIndex,resolveReferenceItem,referenceCatalogAudit,catalogLegacyReview,catalogDefaultWeights,catalogSupplementSlots,questChoiceGroup,questChoiceConflicts,effectiveGearWeights,omittedFeralWeights,feralDpsReady,weaponHandProfile,omittedRoleWeaponWeights,candidateCatalogCheck,acquisitionMatches,allowed,buildChoice};")();
 const cat={id:"spec-26",slots:new Map([["主手 / 單手武器",[]],["雙手武器",[]],["戒指1",[]],["戒指2",[]],["胸部",[]]])};
 const catSlots=expansion.expandCandidateSlots(cat);
 assert.equal(catSlots.get("雙手武器").find(x=>x.id==="19323").wm["每秒傷害"],"56.5");
@@ -1361,3 +1361,43 @@ for(const id of ["spec-4","spec-13","spec-14","spec-18","spec-28"])assert.equal(
 for(const value of ["Equip: Increases healing done by spells and effects by 100.","Use: Heals the target for 200.","裝備：提高治療效果100。","Equip: Increases damage and healing by 20. | Use: Heal target."])assert.equal(casterRules.casterHealingEffect(value),true,value);
 for(const value of ["Equip: Increases damage and healing done by magical spells and effects by 30.","法術傷害與治療 +30","Equip: Increases spell damage by 30."])assert.equal(casterRules.casterHealingEffect(value),false,value);
 console.log("PASS: strict healer exclusion for all nine caster specs, catalog paper doll, all armor positions, weapon sets, quests and no fallback");
+
+// All-role pre-raid/source gates, unique groups, and imported reference reconciliation.
+const clean9301=itemForPlan(9301,"Head","Cloth",10,{strength:10,spell_damage:20,name:"Clean Reference Hood"});
+const raid9302={...clean9301,id:9302,source_summary:"Drop (Molten Core)"};
+const future9303={...clean9301,id:9303,source_summary:"not yet released"};
+for(let i=1;i<=28;i++){
+ const id="spec-"+i;
+ assert.ok(expansion.catalogPreRaidReason(raid9302),id+" raid source");
+ assert.ok(expansion.catalogPreRaidReason(future9303),id+" unreleased source");
+ assert.equal(expansion.catalogPreRaidReason(clean9301),"",id+" world drop allowed");
+ for(const x of [raid9302,future9303])assert.equal(expansion.catalogPositionRankScore(x,"頭部",{"力量":1,"法術傷害":1},id).rankable,false,id+" source gate");
+ assert.equal(!!expansion.catalogRoleReason(id,{healing:100}),[1,2,6,7,8,9,10,11,12,15,16,17,19,20,21,22,23,24,25,26].includes(i),id+" dedicated healing");
+}
+const referenceFixture={items:[clean9301,raid9302,future9303],prof:{Warrior:{armor:{Cloth:1},weapons:[]}},meta:{client_build:"fixture"}};
+const refIndex=expansion.referenceCatalogIndex(referenceFixture.items);
+assert.equal(expansion.resolveReferenceItem({id:9301},refIndex).id,9301);
+assert.equal(expansion.resolveReferenceItem({key:"clean_reference_hood"},refIndex),null);
+assert.equal(expansion.resolveReferenceItem({key:"clean_reference_hood_9301"},refIndex).id,9301);
+assert.equal(expansion.resolveReferenceItem({key:"clean_reference_hood_9999"},refIndex),null);
+const review9301=expansion.referenceCatalogAudit({id:"spec-1"},[{specs:["spec-1"],items:[{slot:"head",id:9301},{slot:"head",id:9302},{slot:"head",id:9303},{slot:"head",id:9301},{slot:"feet",id:9301},{slot:"head",id:9999}]}],referenceFixture);
+assert.equal(review9301[0].reason,"");
+assert.ok(review9301.slice(1).every(x=>x.reason));
+const refreshed=expansion.catalogLegacyReview({id:"spec-1"},new Map([["頭部",[{id:9301,slot:"頭部",type:"布甲",stats:{"力量":99}}]]]),referenceFixture).get("頭部");
+assert.equal(refreshed[0].stats["力量"],10);
+assert.equal(refreshed[0].catalogMismatch,true);
+const supplement=expansion.catalogSupplementSlots({id:"spec-1"},new Map(),referenceFixture,{"力量":1},null);
+assert.deepEqual(supplement.get("頭部").map(x=>Number(x.id)),[9301]);
+const epFixture={commit:"3b9c125a9b1387cd53ce2bb12969e0c6b54b813e",profiles:[{spec:"spec-1",variant:"arms",panelWeights:{"力量":2},rawStats:{HitRating:3,CritRating:4},rawPseudo:{MainHandDps:10}}]};
+const armWeights=expansion.catalogDefaultWeights("spec-1","twohand",epFixture).weights;
+assert.equal(armWeights["力量"],2);
+assert.equal(armWeights["命中等級"],3);
+assert.equal(armWeights["致命一擊等級"],4);
+assert.equal(armWeights["雙手DPS"],10);
+assert.equal(expansion.catalogDefaultWeights("spec-1","twohand",{...epFixture,commit:"bad"}),null);
+assert.equal(expansion.catalogDefaultWeights("spec-5","shield",epFixture),null);
+assert.equal(expansion.expandedGear.filter(x=>x.id===19106).length,1);
+for(const id of [275968,275969,275970,275971,275972,275973,275974,275975,275976,275977,275979,275980,275981,275982,275983,275984])assert.equal(expansion.questChoiceGroup(id),"watchers-ring");
+assert.equal(expansion.questChoiceConflicts(275980,new Set(["275984"])),true);
+assert.equal(expansion.questChoiceConflicts(275980,new Set(["9301"])),false);
+console.log("PASS: all 28 pre-raid and role gates, reference reconciliation, stale stat repair, EP mapping, candidate supplementation, Watcher's Ring exclusivity");
