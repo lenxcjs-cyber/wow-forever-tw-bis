@@ -1,0 +1,49 @@
+"""Create a small, public build status snapshot after verification gates."""
+import json
+import os
+import re
+from datetime import datetime, timezone
+from pathlib import Path
+
+def read(root, name):
+    try:
+        data = json.loads((root / name).read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+def build(root, commit, run_id, browser_smoke):
+    if not re.fullmatch(r"[0-9a-f]{40}", commit) or not re.fullmatch(r"[0-9]+", run_id):
+        raise ValueError("Invalid build provenance")
+    engine = read(root, "native-engine/manifest.json")
+    items = read(root, "native-engine/items.json")
+    catalog = read(root, "gear-catalog.json")
+    talent = read(root, "talent-client.json")
+    community = read(root, "talent-community.json")
+    presets = read(root, "combat-presets.json")
+    sets = read(root, "set-effects.json")
+    pinned = "3b9c125a9b1387cd53ce2bb12969e0c6b54b813e"
+    catalog_items = catalog.get("items")
+    catalog_meta = catalog.get("meta")
+    catalog_build = catalog_meta.get("client_build") if isinstance(catalog_meta, dict) else None
+    return {
+        "format": "tomb-site-status/1",
+        "commit": commit,
+        "runId": run_id,
+        "builtAt": datetime.now(timezone.utc).isoformat(),
+        "browserSmokePassed": browser_smoke,
+        "engineVerified": engine.get("format") == "tomb-wasm/1" and engine.get("commit") == pinned and engine.get("verified") is True and engine.get("browserVerified") is True,
+        "equipmentMetadataVersion": items.get("metadataVersion") if engine.get("browserVerified") is True else None,
+        "catalogRecords": len(catalog_items) if isinstance(catalog_items, list) else 0,
+        "catalogBuild": catalog_build if isinstance(catalog_build, str) else None,
+        "talentClientBuild": talent.get("build") if talent.get("format") == "zephras-talents/1" else None,
+        "communityTalentPresent": bool(community),
+        "nativePresetsPresent": presets.get("commit") == pinned,
+        "setEffectsPresent": sets.get("commit") == pinned,
+    }
+
+if __name__ == "__main__":
+    root = Path(".")
+    data = build(root, os.environ["GITHUB_SHA"], os.environ["GITHUB_RUN_ID"], os.environ.get("BROWSER_SMOKE_OUTCOME") == "success")
+    (root / "site-status.json").write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    print("Site build provenance:", data["commit"][:8], "native engine verified:", data["engineVerified"])
