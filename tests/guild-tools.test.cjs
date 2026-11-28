@@ -957,6 +957,8 @@ assert.equal(JSON.stringify(batchSource),batchBefore);
 assert.throws(()=>combat.combatGuildBatch(batchSource,"spec-1",[]));
 assert.throws(()=>combat.combatGuildBatch(batchSource,"spec-1",[{name:"原始配裝",mode:"one",equipment:batchGear}]));
 assert.throws(()=>combat.combatGuildBatch(batchSource,"spec-1",[{name:"原始配裝 ",mode:"one",equipment:batchGear}]),/方案名稱/);
+assert.throws(()=>combat.combatGuildBatch(batchSource,"spec-1",[{name:"重複A",mode:"one",equipment:batchGear,preserveEmpty:true},{name:"重複B",mode:"one",equipment:batchGear,preserveEmpty:true}]),/完全相同/);
+assert.throws(()=>combat.combatGuildBatch(batchSource,"spec-1",[{name:"沒有變更",mode:"one",equipment:{items:Array.from({length:17},()=>({}))},preserveEmpty:true}]),/完全相同/);
 const batchImport=new Function(section("function nativeSetUncertainty(","function nativeSetComparison(")+section("function questChoiceGroup(","function questSourceText(")+section("const combatPaths=","function combatLab(")+";return {combatGuildBatchResults};")();
 const batchOut=(cases,spec="spec-1")=>({format:"tomb-guild-results/1",commit:combat.combatPresetCommit,spec,cases});
 const batchMetric=(variant,name,dps,scenario="guild-50k")=>({scenario,variant,name,iterations:1000,duration:scenario==="guild-boss"?180:60,metrics:{dps,dpsStdev:50}});
@@ -969,6 +971,7 @@ assert.throws(()=>batchImport.combatGuildBatchResults(batchOut([...batchRows,bat
 assert.throws(()=>batchImport.combatGuildBatchResults(batchOut(batchRows),"spec-2"));
 const completeBatch= ["guild-50k","guild-boss","guild-5x50k"].flatMap(key=>[batchMetric(0,"原始配裝",100,key),batchMetric(1,"方案A",110,key)]);
 assert.equal(batchImport.combatGuildBatchResults({...batchOut(completeBatch),expectedCases:6,finished:true},"spec-1").finished,true);
+assert.equal(batchImport.combatGuildBatchResults({...batchOut(completeBatch),finished:true},"spec-1").finished,false);
 assert.equal(batchImport.combatGuildBatchResults({...batchOut(completeBatch.slice(0,5)),expectedCases:6,finished:true},"spec-1").finished,false);
 assert.equal(batchImport.combatGuildBatchResults({...batchOut(completeBatch),expectedCases:9,finished:true},"spec-1").finished,false);
 assert.throws(()=>batchImport.combatGuildBatchResults({...batchOut(completeBatch),expectedCases:7,finished:true},"spec-1"));
