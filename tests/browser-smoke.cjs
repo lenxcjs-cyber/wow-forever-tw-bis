@@ -466,7 +466,12 @@ const server=http.createServer((req,res)=>{
     }
    };
   });
-  await lab.getByLabel("雙手武器",{exact:true}).selectOption("19106");
+  const customWeapon=lab.locator(".gt-custom-item").filter({has:lab.getByLabel("雙手武器 自訂物品 ID",{exact:true})});
+  await customWeapon.evaluate(el=>{el.parentElement.open=true;el.open=true;});
+  await customWeapon.getByLabel("雙手武器 自訂物品 ID",{exact:true}).fill("19106");
+  await customWeapon.getByRole("button",{name:"雙手武器 加入自訂物品",exact:true}).click();
+  assert.equal(await lab.getByLabel("雙手武器",{exact:true}).inputValue(),"19106");
+  assert.ok(await lab.getByText(/僅供比較，未列入 BiS/).isVisible());
   await handButton.click();
   const reportBtn=lab.getByRole("button",{name:"下載武器逐技能比較報告",exact:true});
   await reportBtn.waitFor({state:"visible"});
