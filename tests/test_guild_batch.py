@@ -52,6 +52,46 @@ class BatchValidation(unittest.TestCase):
             data["cases"][1]["name"]=name
             with self.assertRaises(ValueError):
                 batch.validate(data)
+    def test_invalid_equipment_fields_and_empty_modifiers(self):
+        for item in ({"id":False},{"id":None},{"id":""},{"id":[]},{"id":0,"enchant":5},{"randomSuffix":-15},{"id":5,"extra":1}):
+            with self.subTest(item=item):
+                data=fixture()
+                batch.get_player(data["cases"][1]["request"])["equipment"]["items"][1]=item
+                with self.assertRaises(ValueError):
+                    batch.validate(data)
+    def test_exclusive_quest_trinkets(self):
+        data=fixture()
+        gear=batch.get_player(data["cases"][1]["request"])["equipment"]["items"]
+        gear[12]={"id":13965};gear[13]={"id":13968}
+        with self.assertRaisesRegex(ValueError,"exclusive"):
+            batch.validate(data)
+    def test_reject_conflicting_class_and_swaps(self):
+        for patch in ({"mage":{}},{"class":"ClassMage"},{"database":{}},{"enable_item_swap":True},{"item_swap":{"swap_sets":[{}]}},{"itemSwap":{"items":{}}},{"rotation":{"actions":[{"item_swap":{}}]}}):
+            with self.subTest(patch=patch):
+                data=fixture()
+                batch.get_player(data["cases"][1]["request"]).update(patch)
+                with self.assertRaises(ValueError):
+                    batch.validate(data)
+    def test_zero_candidate_metric(self):
+        request=fixture()["cases"][0]["request"]
+        raw={"iterationsDone":50,"avgIterationDuration":60,"raidMetrics":{"parties":[{"players":[{"name":"Player","dps":{"avg":0}}]}]}}
+        self.assertEqual(batch.metrics(raw,request,"spec-1",allow_zero=True)["metrics"]["dps"],0)
+        with self.assertRaises(ValueError):
+            batch.metrics(raw,request,"spec-1")
+        raw["raidMetrics"]["parties"][0]["players"][0]={"name":"Player","hps":{"avg":1}}
+        with self.assertRaises(ValueError):
+            batch.metrics(raw,request,"spec-1",allow_zero=True)
+    def test_bad_player_and_dummy_count(self):
+        for value in (False,0,"",[]):
+            data=fixture()
+            data["cases"][0]["request"]["raid"]["parties"][1]["players"][0]=value
+            with self.assertRaisesRegex(ValueError,"Invalid player"):
+                batch.validate(data)
+        for value in (False,25,-1):
+            data=fixture()
+            data["cases"][0]["request"]["raid"]["targetDummies"]=value
+            with self.assertRaisesRegex(ValueError,"dummy"):
+                batch.validate(data)
     def test_bad_suffix_and_scope(self):
         data=fixture()
         batch.get_player(data["cases"][1]["request"])["equipment"]["items"][0]["randomSuffix"]=-2147483648
