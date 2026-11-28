@@ -1014,7 +1014,7 @@ console.log("PASS: equal-slot coverage for set wins, duplicate bonus rejection, 
 
 // Forever addon exports can be compact and carry signed random_suffix IDs.
 // Use the pinned native item types rather than guessing positional slots.
-const nativeImport=new Function("const gearClassIndex=id=>Math.min(8,Math.floor((Number(id.split('-')[1])-1)/3));"+section("function questChoiceGroup(","function questSourceText(")+section("const combatPaths=","function nativeBrowserView(")+";return {nativeImportGear,nativeCharacterRequest,nativeBrowserRequest,nativeBrowserResult,nativeBrowserBatchJobs,nativeCanonicalJSON,combatEquipmentSpec,combatModifierValid,combatCandidateReplacement,combatBrowserActionRows,nativeWeaponVariants,combatActionDelta};")();
+const nativeImport=new Function("const gearClassIndex=id=>Math.min(8,Math.floor((Number(id.split('-')[1])-1)/3));"+section("function questChoiceGroup(","function questSourceText(")+section("const combatPaths=","function nativeBrowserView(")+";return {nativeImportGear,nativeCharacterRequest,nativeBrowserRequest,nativeBrowserResult,nativeBrowserBatchJobs,nativeCanonicalJSON,combatEquipmentSpec,combatModifierValid,combatCandidateReplacement,combatBrowserActionRows,nativeWeaponVariants,combatActionDelta,combatActionCoverage,nativeValidateEquipmentHands};")();
 const metadata={items:{1:[1,0,0,4],2:[11,0,0,0],3:[11,0,0,0],4:[12,0,0,0],5:[12,0,0,0],6:[13,4,9,0],7:[14,0,0,0],8:[13,3,7,0],9:[13,2,9,0]},enchants:{99:true},suffixes:{"-15":true}};
 const compactGear={items:[{id:1,random_suffix:-15},{id:2},{id:3},{id:4},{id:5},{id:6,enchant:99},{id:7}]};
 const nativeGear=nativeImport.nativeImportGear(compactGear,metadata);
@@ -1045,6 +1045,16 @@ assert.equal(nativeImport.combatActionDelta(actionA,actionB,"damage",0).length,0
 assert.equal(nativeImport.combatActionDelta([{...actionA[0],shielding:120}],[{...actionB[0],shielding:180}],"shielding",60)[0].delta,1);
 assert.equal(nativeImport.combatActionDelta([{...actionA[0],owner:"寵物"}],actionB,"damage",60).length,0);
 assert.equal(nativeImport.combatActionDelta([{...actionA[0],rank:3}],actionB,"damage",60).length,0);
+assert.deepEqual(nativeImport.combatActionCoverage(actionA,actionB,"damage"),{matched:2,baselineOnly:1,candidateOnly:1,ambiguous:0});
+assert.deepEqual(nativeImport.combatActionCoverage([...actionA,actionA[0]],actionB,"damage"),{matched:1,baselineOnly:1,candidateOnly:1,ambiguous:1});
+assert.equal(nativeImport.combatActionDelta([{...actionA[0],damage:0}],actionB,"damage",60)[0].delta,12);
+for(const n of [1,2,3,7,8,9,10,11,12])assert.equal(nativeImport.nativeValidateEquipmentHands(gearA,"spec-"+n,weaponMeta),gearA);
+for(const n of [4,5,6,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28])assert.throws(()=>nativeImport.nativeValidateEquipmentHands(gearA,"spec-"+n,weaponMeta),/雙持/);
+assert.throws(()=>nativeImport.nativeWeaponVariants(gearA,gearB,weaponMeta,"spec-26"),/雙持/);
+const shieldMeta={...weaponMeta,items:{...weaponMeta.items,14:[13,3,7,0]}};
+const shieldGear=nativeImport.nativeImportGear({items:[{id:1},{id:9},{id:14}]},shieldMeta);
+for(const n of [1,2,3,4,5,6,16,17,18])assert.equal(nativeImport.nativeValidateEquipmentHands(shieldGear,"spec-"+n,shieldMeta),shieldGear);
+for(const n of [7,8,9,10,11,12,13,14,15,19,20,21,22,23,24,25,26,27,28])assert.throws(()=>nativeImport.nativeValidateEquipmentHands(shieldGear,"spec-"+n,shieldMeta),/盾牌/);
 console.log("PASS: isolated hand swaps, atomic two-hand transitions, duplicate exchange safeguards and per-skill deltas");
 const gapGear={items:Array.from({length:17},(_,i)=>i===11?{id:3}:i===15?{id:9}:{})};
 assert.deepEqual(nativeImport.nativeImportGear(gapGear,metadata),gapGear);
@@ -1112,6 +1122,12 @@ assert.equal(browserActions[1].passive,true);
 assert.equal(browserActions[2].owner,"角色／狼");
 assert.equal(browserActions[2].damage,50);
 assert.equal(nativeImport.combatBrowserActionRows(actionNative,"0:1").length,0);
+const partialMetric={iterationsDone:50,raidMetrics:{parties:[{players:[{dps:{avg:1},actions:[{id:{spellId:25},targets:[{damage:500,healing:0},{damage:-1,healing:0}]},{id:{spellId:26},targets:[{damage:0}]}]}]}]}};
+const partialRows=nativeImport.combatBrowserActionRows(partialMetric);
+assert.equal(partialRows.length,2);
+assert.equal(partialRows[0].damage,undefined);
+assert.equal(partialRows[0].healing,0);
+assert.equal(partialRows[1].damage,0);
 assert.equal(nativeImport.combatBrowserActionRows({...actionNative,iterationsDone:0}).length,0);
 assert.equal(nativeImport.combatBrowserActionRows({iterationsDone:50,raidMetrics:{parties:[{players:[{name:"A",dps:{avg:1}},{name:"B",dps:{avg:1}}]}]}}).length,0);
 assert.throws(()=>nativeImport.nativeBrowserResult(nativeRaw,"spec-1",200));
