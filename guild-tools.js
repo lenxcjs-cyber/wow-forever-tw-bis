@@ -2133,6 +2133,7 @@ function combatGearView(parent,id,build,nativeView){
   const rows=auditEquipmentChoices(auditEquipmentSlots(partition,mode.value,compare));
   for(const row of rows){
    const el=select([["","未選／空欄"],...row.items.map(x=>[String(x.id),zhItem(x)+"（"+x.id+"）"+(x.review?" · 待核":"")])]);
+   el.setAttribute("aria-label",row.name);
    const old=stored.mode===mode.value?stored.slots?.[row.name]:undefined;
    if(typeof old==="string"&&/^[1-9]\d{0,8}$/.test(old)&&![...el.options].some(o=>o.value===old))el.add(new Option("匯入物品 ID "+old+"（資格及部位待核）",old));
    if(typeof old==="string"&&[...el.options].some(o=>o.value===old))el.value=old;
