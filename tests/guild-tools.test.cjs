@@ -170,6 +170,10 @@ assert.equal(expansion.gearType({slot:"Two-Hand",subclass:"Two-Handed Mace"}),"�
 assert.equal(expansion.catalogSameSlot({slot:"Chest"},{slot:"Robe"}),true);
 assert.equal(expansion.catalogSameSlot({slot:"One-Hand"},{slot:"Two-Hand"}),false);
 const diffs=expansion.catalogDiff({dps:56.5,strength:18,crit:28},{dps:53.8,strength:26,crit:14});
+assert.deepEqual(expansion.catalogDiff({dps:55,dps_approx:1,speed:"3.8",min_damage:175,max_damage:253},{dps:50,speed:3.6,min_damage:170,max_damage:254}).map(x=>[x.key,x.delta]),[["speed",0.2],["min_damage",5],["max_damage",-1]]);
+assert.equal(expansion.catalogDiff({dps:55,speed:3.6,strength:true},{strength:1}).length,0);
+assert.equal(expansion.catalogDiff({dps:55},{dps:null}).length,0);
+assert.equal(expansion.catalogDiff({strength:"0x10"},{strength:2}).length,0);
 assert.deepEqual(diffs.map(x=>[x.key,x.delta]),[["dps",2.7],["strength",-8],["crit",14]]);
 console.log("PASS: restoration druid catalog eligibility and same-slot raw stat differences");
 
@@ -893,6 +897,12 @@ const effects=[{name:"A",bonuses:[{pieces:2}]},{name:"B",bonuses:[{pieces:2}]}];
 const scans=setScreen.catalogSetShortlist(screenPools,effects,scanBase);
 assert.deepEqual(scans.map(x=>[x.name,x.count,x.required]),[["A",2,2],["B",2,6]]);
 assert.equal(setScreen.catalogSetShortlist(screenPools,[effects[0],effects[0]],scanBase).length,0);
+for(const bonuses of [[{pieces:2},{pieces:2}],[{pieces:2},null],[{pieces:2},{pieces:15}]]){
+ assert.equal(setScreen.catalogSetShortlist(screenPools,[{...effects[0],bonuses}],scanBase).length,0);
+}
+const overflowTier=tierLogic.catalogSetTierComparison(tierPools,"A",3,[{pieces:1,value:1e308},{pieces:2,value:1e308}]);
+assert.equal(overflowTier.rows.find(x=>x.count===2).bonus,null);
+assert.equal(overflowTier.rows.find(x=>x.count===2).net,null);
 assert.equal(setScreen.catalogSetShortlist(screenPools,effects,scanBase.slice(0,1)).length,0);
 const pairPools=new Map([["頭部",[tierItem(51,"A",8),tierItem(52,"",10)]],["肩部",[tierItem(53,"A",8),tierItem(54,"",10)]],["胸部",[tierItem(55,"B",9),tierItem(56,"",10)]],["手腕",[tierItem(57,"B",9),tierItem(58,"",10)]]]);
 const pairBase=[...pairPools].map(([slot,rows])=>({...rows[1],slot}));
