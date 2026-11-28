@@ -306,6 +306,21 @@ function enableLegacyConsolidation(){
  document.head.append(style);document.documentElement.classList.add("gt-bis-consolidated");
 }
 const navLabel=node("p","功能","gt-section-label");navLabel.hidden=true;add(root,navLabel,nav,panel);
+const releaseStatus=node("details",undefined,"gt-card gt-site-status"),releaseBody=node("div");
+add(releaseStatus,node("summary","網站版本與資料可用性"),releaseBody);root.append(releaseStatus);
+let releaseLoaded=false;
+releaseStatus.addEventListener("toggle",async()=>{
+ if(!releaseStatus.open||releaseLoaded)return;releaseLoaded=true;releaseBody.replaceChildren(node("p","讀取本站發布紀錄…","gt-muted"));
+ try{
+  const response=await fetch("site-status.json",{cache:"no-cache",credentials:"same-origin"});if(!response.ok)throw Error("HTTP "+response.status);
+  const d=await response.json();if(d?.format!=="tomb-site-status/1"||typeof d.commit!=="string"||!/^[0-9a-f]{40}$/.test(d.commit)||typeof d.runId!=="string"||!/^[0-9]+$/.test(d.runId)||!Number.isFinite(Date.parse(d.builtAt)))throw Error("版本紀錄格式不符");
+  if(!releaseStatus.isConnected)return;
+  releaseBody.replaceChildren(node("p","網站版本："+d.commit.slice(0,12)+"｜建置時間："+new Date(d.builtAt).toLocaleString("zh-TW",{timeZone:"Asia/Taipei"})+"（台灣時間）"),node("p","此紀錄由部署工作產生；不代表所有 BiS 已實測或所有資料仍為最新。","gt-muted"));
+  for(const [label,value] of [["瀏覽器介面測試",d.browserSmokePassed===true?"已通過":"未確認"],["原生模擬引擎",d.engineVerified===true?"建置時已通過雙重驗證":"未發布或驗證不足"],["裝備索引",d.engineVerified===true&&d.equipmentMetadataVersion===2?"新版物品資格索引":"未確認新版索引"],["全來源裝備目錄",Number.isSafeInteger(d.catalogRecords)&&d.catalogRecords>0?d.catalogRecords+" 筆｜"+String(d.catalogBuild||"版本不明"):"本次未內建，可嘗試公開目錄"],["客戶端天賦",typeof d.talentClientBuild==="string"?d.talentClientBuild:"未內建"],["社群天賦",d.communityTalentPresent===true?"已內建":"未內建"],["原生案例／套裝效果",(d.nativePresetsPresent===true?"有案例檔":"無案例檔")+"／"+(d.setEffectsPresent===true?"有效果檔":"無效果檔")]])releaseBody.append(node("p",label+"："+value));
+  add(releaseBody,link("查看此版提交","https://github.com/lenxcjs-cyber/wow-forever-tw-bis/commit/"+d.commit),node("p",""),link("查看此版建置與部署結果","https://github.com/lenxcjs-cyber/wow-forever-tw-bis/actions/runs/"+d.runId));
+ }catch(e){releaseLoaded=false;releaseBody.replaceChildren(node("p","未取得可驗證的發布紀錄；收合後可重試。","gt-muted"),link("查看 GitHub 部署紀錄","https://github.com/lenxcjs-cyber/wow-forever-tw-bis/actions"));}
+});
+
 let active="";
 const specPairs=[...bySpec.values()].map(s=>[s.id,s.name]);
 const getSpec=()=>{const el=$("#spec-select");return el&&!el.disabled&&bySpec.has(el.value)?el.value:"";};
