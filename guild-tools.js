@@ -2207,6 +2207,23 @@ function nativeImportGear(gear,meta){
 function nativeValidateEquipmentHands(gear,id,meta){
  const cls=gearClassIndex(id),main=gear?.items?.[14],off=gear?.items?.[15];
  if(cls<0||cls>8||!Array.isArray(gear?.items)||gear.items.length!==17)throw Error("武器資格檢查需要合法專精及17格裝備");
+ // Version 2 metadata adds exact class restrictions, required level and ranged category.
+ // Old indexes remain usable for hand checks only, not full equipment eligibility.
+ if(meta?.metadataVersion===2){
+  const classId=[1,2,3,4,5,7,8,9,11][cls],armorMax=[4,4,3,2,1,3,1,1,2][cls];
+  const melee=[[1,2,3,4,6,8,9],[1,4,6,9],[1,2,3,6,8,9],[1,2,3,4,9],[2,4,8],[1,2,3,4,8],[2,8,9],[2,8,9],[2,3,4,6,8]][cls];
+  const ranged=[[1,2,3,4],[7],[1,2,3,4],[1,2,3,4],[5],[8],[5],[5],[6]][cls];
+  for(const [i,item] of gear.items.entries()){
+   if(!item?.id)continue;
+   const row=meta.items[item.id];if(!Array.isArray(row)||row.length<6||row.some(v=>!Number.isInteger(v)||v<0))throw Error("物品資格索引不完整："+item.id);
+   const [type,hand,weapon,armor,range,level,...classes]=row;
+   if(level>60)throw Error("物品需求等級超過60："+item.id);
+   if(classes.length&&!classes.includes(classId))throw Error("物品職業限定不符："+item.id);
+   if([0,2,4,5,6,7,8,9].includes(i)&&armor>armorMax)throw Error("護甲類型超過職業資格："+item.id);
+   if(type===13&&![5,7].includes(weapon)&&(!melee.includes(weapon)||hand===4&&cls===3||hand===4&&[4,6,7].includes(cls)&&weapon!==8))throw Error("近戰武器類型不符職業資格："+item.id);
+   if(type===14&&range>0&&range!==9&&!ranged.includes(range))throw Error("遠程武器或聖物類型不符職業資格："+item.id);
+  }
+ }
  if(!off?.id)return gear;
  const m=meta?.items?.[off.id];if(!Array.isArray(m)||m[0]!==13)throw Error("無法核對副手物品類型");
  if(m[2]===7&&![0,1,5].includes(cls))throw Error("此職業不能裝備盾牌");
@@ -2482,7 +2499,7 @@ function nativeBrowserView(parent,id){
   templates=t?.commit===combatPresetCommit&&Array.isArray(t.templates)?t.templates.filter(x=>x.spec===id&&combatRequestPath(x.requestFile,id)):[];
   templatePick.replaceChildren(new Option(templates.length?"選擇構築範本":"此專精尚無原生範本",""),...templates.map(x=>new Option(zhDisplay(x.label),x.requestFile)));
   if(templates.length)templatePick.value=templates[0].requestFile;
-  readyText.textContent="已找到通過真實 WASM 與 Chromium 測試的固定版本引擎。"+(templates.length?" 此專精有 "+templates.length+" 組匯入範本。":" 此專精僅接受完整原生請求；尚無可核對的自動範本。");
+  readyText.textContent="已找到通過真實 WASM 與 Chromium 測試的固定版本引擎。"+(meta.metadataVersion===2?" 已啟用物品等級、職業限定及武器類型檢查。":" 舊物品索引只核對手位，物品限制須另查。")+(templates.length?" 此專精有 "+templates.length+" 組匯入範本。":" 此專精僅接受完整原生請求；尚無可核對的自動範本。");
   status.textContent="可匯入角色。";sync();
  }).catch(e=>{if(!c.isConnected)return;readyText.textContent="站內原生引擎尚未發布或載入失敗："+e.message+"。不以自訂模型冒充原生模擬。";status.textContent="目前無法在本站執行原生引擎。";sync();});
  // Stop CPU work if the user navigates away from the combat view.
