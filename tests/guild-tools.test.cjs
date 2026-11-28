@@ -123,7 +123,7 @@ const restored=new Function("localStorage",section("const rogueProfiles=","funct
 for(const id of ["spec-26","spec-27"]){assert.equal(restored.buildFor(id),"feral_onehand");assert.equal(restored.skillGate(id,{slot:"主手",type:"單手錘"}),"");assert.ok(restored.skillGate(id,{slot:"主手",type:"雙手錘"}));}
 console.log("PASS: feral alternative builds persist after reload");
 
-const expansion=new Function(section("const rogueProfiles=","function syncWeaponCards")+section("const expandedGear=","let gearCatalogPromise=")+";return {expandedGear,expandCandidateSlots,gearCatalogEligible,gearCatalogTags,gearClassIndex,gearType,catalogDiff,catalogWeightScore,catalogWeightCoverage,catalogSameSlot,catalogCandidateFilter,catalogSourceRecorded,normalizeGearCatalog,validGearCatalog,catalogSlotCheck,candidateCatalogPosition,catalogHasSpecial,catalogPlanSourceAllowed,catalogArmorPlan,catalogSetPools,catalogSetOptions,catalogSetAlternative,catalogSetCounts,catalogSetTradeoff,catalogPlanText,catalogWeaponPlan,catalogWeaponScore,catalogRankableWeights,catalogPositionRankScore,catalogPositionCompare,casterCatalogSlots,casterHealingGear,catalogPreRaidReason,catalogRoleReason,referenceCatalogIndex,resolveReferenceItem,referenceCatalogAudit,catalogLegacyReview,catalogDefaultWeights,catalogSupplementSlots,questChoiceGroup,questChoiceConflicts,effectiveGearWeights,omittedFeralWeights,feralDpsReady,weaponHandProfile,omittedRoleWeaponWeights,candidateCatalogCheck,acquisitionMatches,allowed,buildChoice};")();
+const expansion=new Function(section("const rogueProfiles=","function syncWeaponCards")+section("const expandedGear=","let gearCatalogPromise=")+";return {expandedGear,expandCandidateSlots,gearCatalogEligible,gearCatalogTags,gearClassIndex,gearType,catalogDiff,catalogWeightScore,catalogWeightCoverage,catalogSameSlot,catalogCandidateFilter,catalogSourceRecorded,normalizeGearCatalog,validGearCatalog,catalogSlotCheck,candidateCatalogPosition,catalogHasSpecial,catalogPlanSourceAllowed,catalogArmorPlan,catalogSetPools,catalogSetOptions,catalogSetAlternative,catalogSetCounts,catalogSetTradeoff,catalogPlanText,catalogWeaponPlan,catalogWeaponScore,catalogRankableWeights,catalogPositionRankScore,catalogPositionCompare,casterCatalogSlots,casterHealingGear,catalogPreRaidReason,catalogRoleReason,referenceCatalogIndex,resolveReferenceItem,referenceCatalogAudit,catalogLegacyReview,catalogDefaultWeights,catalogSupplementSlots,catalogEffectReview,catalogEffectCandidates,questChoiceGroup,questChoiceConflicts,effectiveGearWeights,omittedFeralWeights,feralDpsReady,weaponHandProfile,omittedRoleWeaponWeights,candidateCatalogCheck,acquisitionMatches,allowed,buildChoice};")();
 const cat={id:"spec-26",slots:new Map([["主手 / 單手武器",[]],["雙手武器",[]],["戒指1",[]],["戒指2",[]],["胸部",[]]])};
 const catSlots=expansion.expandCandidateSlots(cat);
 assert.equal(catSlots.get("雙手武器").find(x=>x.id==="19323").wm["每秒傷害"],"56.5");
@@ -1401,3 +1401,18 @@ for(const id of [275968,275969,275970,275971,275972,275973,275974,275975,275976,
 assert.equal(expansion.questChoiceConflicts(275980,new Set(["275984"])),true);
 assert.equal(expansion.questChoiceConflicts(275980,new Set(["9301"])),false);
 console.log("PASS: all 28 pre-raid and role gates, reference reconciliation, stale stat repair, EP mapping, candidate supplementation, Watcher's Ring exclusivity");
+
+// Four different currency trinkets share one equipped group, per Method and client tooltips.
+const undermineIds=[272437,272438,272439,272440];
+for(const id of undermineIds){assert.equal(expansion.questChoiceGroup(id),"undermine-trinkets");for(const other of undermineIds){assert.equal(expansion.questChoiceConflicts(id,new Set([String(other)])),id!==other);if(id!==other)assert.throws(()=>nativeImport.combatEquipmentSpec([{name:"飾品 1",id},{name:"飾品 2",id:other}],"one"),/Undermine Trinkets/);}}
+const trinketFixture=[itemForPlan(272438,"Trinket","Miscellaneous",0,{name:"Weakness Analyzer",effects:"Use: increases critical strike chance",source_summary:"Vendor Pix Xizzix"}),itemForPlan(272439,"Trinket","Miscellaneous",0,{name:"Serenity Field",healing:21,spell_damage:7,source_summary:"Vendor Pix Xizzix"})];
+const fxData={items:trinketFixture,prof:{Mage:{armor:{Cloth:1},weapons:[]}},meta:{client_build:"fixture"}};
+const fxSlots=expansion.casterCatalogSlots({id:"spec-20"},fxData,{"法術傷害":1});
+assert.equal(fxSlots.get("飾品").length,1);
+assert.equal(fxSlots.get("飾品")[0].id,"272438");
+assert.ok(fxSlots.get("飾品")[0].review);
+assert.equal(fxSlots.get("飾品")[0].effects,trinketFixture[0].effects);
+assert.equal(weaponDisplay.auditEquipmentChoices([{name:"飾品",items:fxSlots.get("飾品")}])[0].featured,null);
+assert.ok(expansion.catalogEffectReview({id:"spec-28"},{slot:"Relic",name:"Idol of Synthesis"}));
+assert.equal(expansion.catalogEffectReview({id:"spec-25"},{slot:"Relic",name:"Idol of Synthesis"}),"");
+console.log("PASS: Undermine four-trinket exclusivity and unranked skill-effect candidates");

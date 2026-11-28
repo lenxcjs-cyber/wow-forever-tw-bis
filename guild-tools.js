@@ -671,7 +671,7 @@ function expandCandidateSlots(spec){
  if(casterDpsSpec(spec.id))return casterCatalogSlots(spec,casterCatalogData,catalogSelectedWeights(spec,savedModel(spec.id)?.weights,epReferenceData)?.weights);
  const legacy=catalogLegacyReview(spec,legacyCandidateSlots(spec),casterCatalogData);
  if(!casterCatalogData)return legacy;
- return catalogSupplementSlots(spec,legacy,casterCatalogData,savedModel(spec.id)?.weights,epReferenceData);
+ return catalogEffectCandidates(spec,catalogSupplementSlots(spec,legacy,casterCatalogData,savedModel(spec.id)?.weights,epReferenceData),casterCatalogData);
 }
 function legacyCandidateSlots(spec){
  const result=new Map(Array.from(spec.slots,([k,items])=>[k,items.filter(x=>String(x.id)!=="2915")]));
@@ -687,9 +687,9 @@ function legacyCandidateSlots(spec){
  return result;
 }
 // Verified one-time choice shared by the Alliance and Horde Blackrock Spire quest chains.
-function questChoiceGroup(id){const k=String(id);if(["13965","13966","13968"].includes(k))return "blackrock-quest-trinkets";if(/^(?:27596[89]|27597[0-79]|27598[0-4])$/.test(k))return "watchers-ring";return "";}
+function questChoiceGroup(id){const k=String(id);if(["13965","13966","13968"].includes(k))return "blackrock-quest-trinkets";if(["272437","272438","272439","272440"].includes(k))return "undermine-trinkets";if(/^(?:27596[89]|27597[0-79]|27598[0-4])$/.test(k))return "watchers-ring";return "";}
 function questChoiceConflicts(id,ids){const group=questChoiceGroup(id);return !!group&&[...ids].some(other=>String(other)!==String(id)&&questChoiceGroup(other)===group);}
-function questChoiceError(id){return questChoiceGroup(id)==="watchers-ring"?"守望者戒指（Watcher’s Ring）同群組只能裝備一件":"黑石塔任務三選一飾品不能同時裝備";}
+function questChoiceError(id){const group=questChoiceGroup(id);return group==="watchers-ring"?"守望者戒指（Watcher’s Ring）同群組只能裝備一件":group==="undermine-trinkets"?"Undermine Trinkets 同群組四種飾品只能裝備一件":"黑石塔任務三選一飾品不能同時裝備";}
 function catalogCompatiblePicks(rows,count,selected=[]){
  const picks=[],ids=new Set(selected.map(p=>String(p.item.id)));
  for(const p of rows){if(picks.length>=count)break;const id=String(p.item.id);if(ids.has(id)||questChoiceConflicts(id,ids))continue;ids.add(id);picks.push(p);}
@@ -1115,11 +1115,11 @@ function casterCatalogSlots(spec,data,weights,limit=12){
   const stats=Object.fromEntries(Object.entries(gearStatNames).filter(([k])=>Number.isFinite(Number(item[k]))&&Number(item[k])!==0).map(([k,v])=>[catalogWeightFields[k]||v,Number(item[k])]));
   const type=["Finger","Trinket","Neck","Back"].includes(item.slot)?slot:gearType(item);
   const wm={};if(item.item_class==="Weapon"){if(Number(item.dps)>0&&!Number(item.dps_approx))wm["每秒傷害"]=String(item.dps);if(Number(item.speed)>0)wm["速度（秒）"]=String(item.speed);if(Number(item.min_damage)>0&&Number(item.max_damage)>0)wm["傷害範圍"]=item.min_damage+"–"+item.max_damage;}
-  const x={id:String(item.id),name:String(item.name||"物品 "+item.id),url:"https://www.wowhead.com/forever/tw/item="+item.id,slot,type,stats,wm,source:item.source_summary||gearCatalogTags(item).join("、")+"（詳細出處待核）",note:"全來源同部位輸出面板候選；排除專用治療裝。未計完整實戰循環、觸發及套裝。",evidence:"客戶端 "+data.meta.client_build+"；來源文字非取得狀態驗證",review:"",rank:0,catalogScore:score.total,catalogCandidate:true};
+  const x={id:String(item.id),name:String(item.name||"物品 "+item.id),url:"https://www.wowhead.com/forever/tw/item="+item.id,slot,type,stats,wm,source:item.source_summary||gearCatalogTags(item).join("、")+"（詳細出處待核）",note:"全來源同部位輸出面板候選；排除專用治療裝。未計完整實戰循環、觸發及套裝。",evidence:"客戶端 "+data.meta.client_build+"；來源文字非取得狀態驗證",review:"",rank:0,catalogScore:score.total,catalogCandidate:true,effects:item.effects||"",otherStats:item.other_stats||"",setName:item.item_set||""};
   if(!out.has(slot))out.set(slot,[]);out.get(slot).push(x);
  }
  for(const [slot,rows] of out)out.set(slot,rows.sort((a,b)=>b.catalogScore-a.catalogScore||Number(a.id)-Number(b.id)).slice(0,limit));
- return out;
+ return catalogEffectCandidates(spec,out,data);
 }
 // Match SIML names only if unique; numeric aliases require a matching item name.
 const referencePositions={head:"頭部",neck:"頸部",shoulder:"肩部",back:"背部",chest:"胸部",wrist:"手腕",hands:"手部",waist:"腰部",legs:"腿部",feet:"腳部",finger1:"戒指",finger2:"戒指",trinket1:"飾品",trinket2:"飾品",main_hand:"主手",off_hand:"副手",ranged:"遠程"};
@@ -1172,7 +1172,7 @@ function catalogLegacyReview(spec,slots,data){
    if(!catalogSourceRecorded(record))return [{...x,review:x.review||"客戶端來源或數值未核，不列推薦"}];
    const check=candidateCatalogCheck(x,record);
    if(check.differences.length){const fresh=catalogRecordCard(record,position,data,"客戶端更新舊卡數值");return [{...x,...fresh,slot:x.slot,type:x.type,url:x.url,source:x.source||fresh.source,acquisition:x.acquisition||fresh.acquisition,bond:x.bond||fresh.bond,externalCandidate:x.externalCandidate,review:x.review||"",note:"舊版 "+check.differences.map(v=>v.label+" "+v.old+"→"+v.current).join("、")+"；已改用客戶端欄位，非實戰BiS。",catalogMismatch:true}];}
-   return [{...x,catalogVerified:check.compared>0}];
+   return [{...x,catalogVerified:check.compared>0,effects:record.effects||"",otherStats:record.other_stats||"",setName:record.item_set||""}];
   }));
  }
  return out;
@@ -1207,11 +1207,28 @@ function catalogSelectedWeights(spec,saved,ep){
  if(catalogRankableWeights(w)&&(!casterDpsSpec(spec.id)||casterDamageWeight(w)>0))return {weights:w,source:"使用者儲存的部分面板權重"};
  return catalogDefaultWeights(spec.id,buildFor(spec.id),ep);
 }
+function catalogEffectReview(spec,item){
+ const n=Number(String(spec.id).split("-")[1]),key=String(item.name||"").toLowerCase().trim(),id=String(item.id);
+ const relics={5:["libram of law"],16:["totem of the storm"],18:["tidal totem"],25:["swarming idol"],26:["howling idol"],28:["idol of synthesis"]};
+ if(item.slot==="Relic"&&relics[n]?.includes(key))return "外部攻略或上游配裝列入技能型聖物，效果須獨立模擬，不以零面板分數剔除。";
+ if(item.slot==="Trinket"&&(casterDpsSpec(spec.id)&&id==="272438"||[4,13,14,18,28].includes(n)&&id==="272439"||[3,5,27].includes(n)&&["272437","272440"].includes(id)))return "外部資料列入職責相關飾品，主動效果與觸發收益待實戰核對。";
+ return "";
+}
+function catalogEffectCandidates(spec,slots,data){
+ if(!data)return slots;
+ const out=new Map(slots);
+ for(const item of data.items){const why=catalogEffectReview(spec,item),position=gearSlotNames[item.slot];
+  if(!why||!position||!catalogSourceRecorded(item)||catalogRoleReason(spec.id,item)||catalogPreRaidReason(item)||!gearCatalogEligible(spec,item,data.prof,position))continue;
+  const rows=out.get(position)||[];if(rows.some(x=>String(x.id)===String(item.id)))continue;
+  out.set(position,[...rows,{...catalogRecordCard(item,position,data,why),review:why,effectReview:true}]);
+ }
+ return out;
+}
 function catalogRecordCard(item,position,data,source){
  const stats=Object.fromEntries(Object.entries(gearStatNames).filter(([k])=>Number.isFinite(Number(item[k]))&&Number(item[k])!==0).map(([k,v])=>[catalogWeightFields[k]||v,Number(item[k])]));
  const wm={};if(item.item_class==="Weapon"){if(Number(item.dps)>0&&!Number(item.dps_approx))wm["每秒傷害"]=String(item.dps);if(Number(item.speed)>0)wm["速度（秒）"]=String(item.speed);if(Number(item.min_damage)>0&&Number(item.max_damage)>0)wm["傷害範圍"]=item.min_damage+"–"+item.max_damage;}
  const tags=gearCatalogTags(item);
- return {id:String(item.id),name:String(item.name||"物品 "+item.id),url:"https://www.wowhead.com/forever/tw/item="+item.id,slot:position,type:gearType(item),stats,wm,source:item.source_summary||tags.join("、")+"（詳細出處待核）",note:source+"；未計全部套裝、觸發、循環、陣營及命中門檻。",evidence:"客戶端 "+data.meta.client_build+"；來源文字不等於當前可取得",rank:0,review:"",catalogCandidate:true,catalogVerified:true,acquisition:tags.join(" "),bond:item.bonding||""};
+ return {id:String(item.id),name:String(item.name||"物品 "+item.id),url:"https://www.wowhead.com/forever/tw/item="+item.id,slot:position,type:gearType(item),stats,wm,source:item.source_summary||tags.join("、")+"（詳細出處待核）",note:source+"；未計全部套裝、觸發、循環、陣營及命中門檻。",evidence:"客戶端 "+data.meta.client_build+"；來源文字不等於當前可取得",rank:0,review:"",catalogCandidate:true,catalogVerified:true,acquisition:tags.join(" "),bond:item.bonding||"",effects:item.effects||"",otherStats:item.other_stats||"",setName:item.item_set||""};
 }
 function catalogSupplementSlots(spec,legacy,data,saved,ep,limit=12){
  const selected=catalogSelectedWeights(spec,saved,ep);if(!selected)return legacy;
@@ -1309,7 +1326,7 @@ function candidateAuditView(spec,slots){
  });return d;
 }
 function catalogArmorPlanView(spec,displayMode=()=> "auto"){
- const d=node("details",undefined,"gt-card gt-armor-plan");add(d,node("summary","整套裝備 · 面板權重試算（含合法跨甲）"),node("p","從全來源裝備目錄逐部位選擇適用面板權重的最高分；法術輸出若缺少可用法傷權重，暫用實際法傷單項比較（非BiS）；含十個單件部位及兩個戒指、兩個飾品，另比較合法武器組合、遠程與聖物。只列有客戶端資料及來源文字的正分候選，取得階段仍待核對。同一物品ID不重複；已核對守望者戒指群組與黑石塔任務三選一，其他不同ID唯一群組仍待確認。","gt-muted"));
+ const d=node("details",undefined,"gt-card gt-armor-plan");add(d,node("summary","整套裝備 · 面板權重試算（含合法跨甲）"),node("p","從全來源裝備目錄逐部位選擇適用面板權重的最高分；法術輸出若缺少可用法傷權重，暫用實際法傷單項比較（非BiS）；含十個單件部位及兩個戒指、兩個飾品，另比較合法武器組合、遠程與聖物。只列有客戶端資料及來源文字的正分候選，取得階段仍待核對。同一物品ID不重複；已核對守望者戒指群組、Undermine Trinkets 飾品群組與黑石塔任務三選一，其他不同ID唯一群組仍待確認。","gt-muted"));
  const out=node("div");d.append(out);let started=false;
  d.addEventListener("toggle",async()=>{
   if(!d.open||started)return;
@@ -1682,7 +1699,7 @@ function bisReferenceView(spec){
 }
 function bisSourceReviewView(spec){
  const d=node("details",undefined,"gt-card gt-bis-source-review");add(d,node("summary","11/29 BiS 交叉查證與推薦原則"),node("p","團本前候選；攻略、權重計算及模擬分開看。外部網站可能使用不同版本、陣營、構築或63級目標，不直接抄排名。","gt-muted"));
- for(const [label,url] of [...(bisReviewSources[spec.id]||[]),["Method 職業指南總覽","https://www.method.gg/wow-forever/class-guides"],["The Forever Era 全職業權重清單","https://theforeverera.com/zh-tw/bis/"],["ForeverWoW.gg 繁中清單","https://foreverwow.gg/tw/"],["METAMMO 團本前清單","https://metammo.com/wow-forever/bis"],["Forever BiS（11/27，1.60.1.71139）","https://foreverbis.net/"],["Zockify（11/27，分陣營）","https://www.zockify.com/forever/bis/"],["WoWForeverBiS（11/28，全28專精）","https://wowforeverbis.com/bis/"],["Infinity Sims（原生引擎參考）","https://infinitysims.org/"],["WoWSims 固定版本原始資料","https://github.com/wowsims/forever/tree/"+combatPresetCommit+"/ui/specs"]])add(d,link(label,url),node("p",""));
+ for(const [label,url] of [...(bisReviewSources[spec.id]||[]),["Method 職業指南總覽","https://www.method.gg/wow-forever/class-guides"],["The Forever Era 全職業權重清單","https://theforeverera.com/zh-tw/bis/"],["ForeverWoW.gg 繁中清單","https://foreverwow.gg/tw/"],["METAMMO 團本前清單","https://metammo.com/wow-forever/bis"],["Forever BiS（11/27，1.60.1.71139）","https://foreverbis.net/"],["Zockify（11/27，分陣營）","https://www.zockify.com/forever/bis/"],["WoWForeverBiS（11/28，全28專精）","https://wowforeverbis.com/bis/"],["Infinity Sims（原生引擎參考）","https://infinitysims.org/"],["WoWSims 固定版本原始資料","https://github.com/wowsims/forever/tree/"+combatPresetCommit+"/ui/specs"],["Method 貨幣飾品唯一裝備規則","https://www.method.gg/wow-forever/tarnished-undermine-reals-in-wow-forever-how-to-farm-them-and-all-items"],["RaidDex 套裝、聲望及聖物參考","https://raiddex.com/en/wow-forever/guides/pre-raid-bis"]])add(d,link(label,url),node("p",""));
  if(feralSpec(spec.id))add(d,node("p","官方已確認野性形態採裝備武器DPS；不要使用仍宣稱貓形態武器傷害無效的舊經典版攻略。","gt-muted"),link("暴雪官方機制","https://worldofwarcraft.blizzard.com/en-us/news/24301515"));
  return d;
 }
@@ -1731,6 +1748,7 @@ function audit(){
   weapon.sort((a,b)=>order(a[0])-order(b[0]));
   for(const group of [statGroup("武器數值",weapon,true),statGroup("一般屬性",normal)])if(group)stats.append(group);
   if(stats.childElementCount)c.append(stats);
+  if(x.effects||x.otherStats||x.setName){const d=node("details");add(d,node("summary","技能、觸發與套裝原始效果（尚未完整計分）"));if(x.effects)d.append(node("p",zhDisplay(String(x.effects))));if(x.otherStats)d.append(node("p",zhDisplay(String(x.otherStats))));if(x.setName)d.append(node("p","套裝："+zhDisplay(String(x.setName))));c.append(d);}
   const why=bisItemReason(spec.id,x);add(c,node("p","推薦／列入比較理由："+why.reason,"gt-muted"),node("p",why.status,"gt-muted"));
   for(const [label,url] of why.refs)add(c,link(label,url),node("span"," "));
   return c;
