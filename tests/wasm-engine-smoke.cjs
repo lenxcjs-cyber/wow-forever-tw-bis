@@ -11,6 +11,14 @@ assert.ok(row,"No reproducible DPS template for real WASM smoke");
 const req=JSON.parse(fs.readFileSync(path.join(site,row.requestFile),"utf8"));
 req.simOptions={iterations:2,randomSeed:"1",debugFirstIteration:false};
 const meta=JSON.parse(fs.readFileSync(path.join(dir,"items.json"),"utf8"));
+assert.equal(meta.metadataVersion,2,"Expected extended equipment metadata");
+assert.ok(Object.keys(meta.items).length>1000,"Missing embedded item index");
+for(const [id,row] of Object.entries(meta.items)){
+ assert.match(id,/^[1-9]\d*$/);
+ assert.ok(Array.isArray(row)&&row.length>=6&&row.every(v=>Number.isInteger(v)&&v>=0),"Malformed extended metadata for "+id);
+ assert.ok(row[0]<=14&&row[1]<=4&&row[2]<=9&&row[3]<=4&&row[4]<=9,"Unrecognized item category for "+id);
+}
+console.log("PASS: extended version-pinned item metadata",Object.keys(meta.items).length,"items");
 for(const p of req.raid.parties.flatMap(p=>p.players||[])){
  for(const item of p.equipment.items)if(item.id)assert.ok(meta.items[item.id],"Missing embedded item "+item.id);
 }
