@@ -1766,7 +1766,7 @@ function combatEquipmentSpec(rows,mode){
   const index=row.name==="雙手武器"?14:combatEquipmentNames.indexOf(row.name);
   if(index<0||positions.has(index)||mode==="two"&&(index===15||index===14&&row.name!=="雙手武器")||mode==="one"&&row.name==="雙手武器")throw Error("裝備部位重複或武器模式不符");
   positions.add(index);
-  if(row.id==null||row.id==="")continue;
+  if(row.id==null||row.id===""){if(["enchant","randomSuffix"].some(k=>row[k]!=null&&row[k]!==""&&row[k]!==0&&row[k]!=="0"))throw Error("空裝備欄不可包含附魔或詞綴："+row.name);continue;}
   if(!/^[1-9]\d{0,8}$/.test(String(row.id)))throw Error("物品 ID 不合法");
   const id=Number(row.id);
   if(used.has(id))throw Error("同一物品 ID 不可重複選擇："+id);
@@ -1818,12 +1818,19 @@ function combatRequestPlayer(request,id){
  const parties=request.raid?.parties;
  if(!Array.isArray(parties)||parties.length<1||parties.length>5||parties.some(p=>p?.players!=null&&(!Array.isArray(p.players)||p.players.length>5)))throw Error("RaidSimRequest 隊伍格式不合法（最多5隊，每隊5人）");
  const players=parties.flatMap(p=>p?.players||[]).filter(p=>p&&typeof p==="object"&&Object.keys(p).length);
- if(players.length!==1||!players[0][field]||!players[0].rotation||!Array.isArray(request.encounter?.targets)||!request.encounter.targets.length||!request.simOptions)throw Error("引擎請求的職業、技能策略或遭遇不符");
+ if(players.length!==1||!players[0][field]||typeof players[0][field]!=="object"||Array.isArray(players[0][field])||[...new Set(combatPlayerFields)].some(k=>k!==field&&players[0][k]!=null)||!players[0].rotation||!Array.isArray(request.encounter?.targets)||!request.encounter.targets.length||!request.simOptions)throw Error("引擎請求的職業、技能策略或遭遇不符");
  return players[0];
+}
+function combatHasItemSwap(p){
+ if(p.enableItemSwap||p.enable_item_swap)return true;
+ for(const swap of [p.itemSwap,p.item_swap]){
+  if(swap!=null&&(typeof swap!=="object"||Array.isArray(swap)||swap.items!=null&&!Array.isArray(swap.items)||swap.items?.some(x=>x?.id)||swap.swapSets?.length||swap.swap_sets?.length))return true;
+ }
+ return /"(?:itemSwap|item_swap)"\s*:/.test(JSON.stringify(p.rotation)||"");
 }
 function combatApplyEquipment(request,equipment,id,keepMatching=true,preserveEmpty=false){
  const copy=JSON.parse(JSON.stringify(request)),p=combatRequestPlayer(copy,id);
- if(p.enableItemSwap||p.itemSwap?.items?.some(x=>x?.id)||p.itemSwap?.swapSets?.length||JSON.stringify(p.rotation).includes('"itemSwap":'))throw Error("原請求含換裝；請在引擎停用換裝後再匯入，避免破壞技能策略");
+ if(combatHasItemSwap(p))throw Error("原請求含換裝；請在引擎停用換裝後再匯入，避免破壞技能策略");
  if(!Array.isArray(equipment?.items)||equipment.items.length!==17)throw Error("須為17格 EquipmentSpec");
  const seen=new Set();
  p.equipment={items:equipment.items.map((x,i)=>{
@@ -2269,14 +2276,16 @@ function nativeCharacterRequest(raw,template,id,meta){
  p.equipment=nativeValidateEquipmentHands(nativeImportGear(gear,meta),id,meta);
  notes.push("消耗品、團隊增減益、寵物及其他戰鬥設定沿用範本；請核對。");
  if(gear.items.length!==17)notes.push("匯出省略空欄，依引擎物品類型重新排列；戒指／飾品的原始空欄及單手武器手位請特別核對。");
- if(p.enableItemSwap||p.itemSwap?.items?.some(x=>x?.id)||p.itemSwap?.swapSets?.length)notes.push("範本含換裝設定，請核對額外武器與技能策略。");
+ if(combatHasItemSwap(p))notes.push("範本含換裝設定；本站固定裝備原生模擬須停用換裝及對應技能策略。");
  return {request:r,notes};
 }
-function nativeBrowserRequest(request,id,scenario,iterations,seed=1){
+function nativeBrowserRequest(request,id,scenario,iterations,seed=1,meta=null){
  if(!Number.isInteger(iterations)||iterations<1||iterations>1000||!Number.isSafeInteger(seed)||seed<1)throw Error("迭代數須為1–1000，種子須為正整數");
  const result=combatGuildScenario(request,id,scenario),p=combatRequestPlayer(result,id);
  nativeValidatePlayer(p,id);
  if(!Array.isArray(p.equipment?.items)||p.equipment.items.length!==17)throw Error("缺少完整17格原生裝備");
+ if(combatHasItemSwap(p))throw Error("本站固定裝備原生模擬不接受戰鬥中換裝；請停用換裝與相關技能策略");
+ if(meta)p.equipment=nativeValidateEquipmentHands(nativeImportGear(p.equipment,meta),id,meta);
  if(!Number.isInteger(result.raid.targetDummies??0)||(result.raid.targetDummies??0)<0||(result.raid.targetDummies??0)>24)throw Error("治療假人數量不合法");
  result.simOptions={iterations,randomSeed:String(seed),debugFirstIteration:true};
  delete result.requestId;
@@ -2343,7 +2352,7 @@ function combatActionCoverage(a,b,metric){
 function combatActionDelta(a,b,metric,duration){
  if(!Array.isArray(a)||!Array.isArray(b)||!["damage","threat","healing","shielding"].includes(metric)||!Number.isFinite(duration)||duration<=0)return [];
  const am=combatActionIndex(a,metric),bm=combatActionIndex(b,metric),out=[];
- for(const [k,x] of am){const y=bm.get(k);if(!x||!y)continue;const delta=(y[metric]-x[metric])/duration;if(Number.isFinite(delta))out.push({owner:x.owner,kind:x.kind,id:x.id,tag:x.tag,rank:x.rank,a:x[metric]/duration,b:y[metric]/duration,delta});}
+ for(const [k,x] of am){const y=bm.get(k);if(!x||!y)continue;const delta=(y[metric]-x[metric])/duration;const aRate=x[metric]/duration,bRate=y[metric]/duration;if([delta,aRate,bRate].every(Number.isFinite))out.push({owner:x.owner,kind:x.kind,id:x.id,tag:x.tag,rank:x.rank,passive:x.passive===true,a:aRate,b:bRate,delta});}
  return out.sort((x,y)=>Math.abs(y.delta)-Math.abs(x.delta)).slice(0,40);
 }
 function nativeBrowserBatchJobs(batch,id,meta,n){
@@ -2353,8 +2362,7 @@ function nativeBrowserBatchJobs(batch,id,meta,n){
  for(const x of batch.cases){
   if(!x||!keys.includes(x.scenario)||!Number.isInteger(x.variant)||x.variant<0||x.variant>=expected||typeof x.name!=="string"||!x.name.trim()||x.name!==x.name.trim()||x.name.length>80||seen.has(x.scenario+":"+x.variant))throw Error("無效或重複配裝案例");
   seen.add(x.scenario+":"+x.variant);
-  const request=nativeBrowserRequest(x.request,id,x.scenario,n),p=combatRequestPlayer(request,id);
-  p.equipment=nativeValidateEquipmentHands(nativeImportGear(p.equipment,meta),id,meta);
+  const request=nativeBrowserRequest(x.request,id,x.scenario,n,1,meta);
   jobs.push({scenario:x.scenario,variant:x.variant,name:x.name,request});
  }
  const signature=req=>{const r=JSON.parse(JSON.stringify(req));delete combatRequestPlayer(r,id).equipment;return nativeCanonicalJSON(r);};
@@ -2397,7 +2405,8 @@ function nativeBrowserView(parent,id){
    if(useDefault&&!template)throw Error("尚無此專精範本");
    character=nativeCharacterRequest(useDefault?template:raw,template,id,metadata);
    const p=combatRequestPlayer(character.request,id),party=character.request.raid.parties.find(x=>x?.players?.includes(p));
-   add(preview,node("h4","角色資料核對"),node("p",(p.name||"未命名角色")+" ｜ "+zhDisplay(p.race||"未知種族")+" ｜ 天賦 "+(p.talentsString||"未設定")),node("p","專業："+[p.profession1,p.profession2].filter(Boolean).map(zhDisplay).join("、")),node("p","裝備 "+p.equipment.items.filter(x=>x.id).length+"／17格"));
+   const identityText=()=> (p.name||"未命名角色")+" ｜ "+zhDisplay(p.race||"未知種族")+" ｜ 天賦 "+(p.talentsString||"未設定"),identity=node("p",identityText());
+   add(preview,node("h4","角色資料核對"),identity,node("p","專業："+[p.profession1,p.profession2].filter(Boolean).map(zhDisplay).join("、")),node("p","裝備 "+p.equipment.items.filter(x=>x.id).length+"／17格"));
    for(const note of character.notes)preview.append(node("p",note,"gt-muted"));
    const gear=node("details");gear.append(node("summary","核對17格裝備與附魔"));
    for(const [i,x] of p.equipment.items.entries()){
@@ -2410,7 +2419,9 @@ function nativeBrowserView(parent,id){
     if(worker)throw Error("請先停止模擬");
     const o=combatReadJSON(rawPreview.value),allowed=["talentsString","rotation","consumables","buffs","raidBuffs","partyBuffs","debuffs"];
     if(!o||typeof o!=="object"||Array.isArray(o)||Object.keys(o).length!==allowed.length||!allowed.every(k=>Object.hasOwn(o,k))||typeof o.talentsString!=="string"||!/^[0-5]*-[0-5]*-[0-5]*$/.test(o.talentsString)||allowed.slice(1).some(k=>!o[k]||typeof o[k]!=="object"||Array.isArray(o[k])))throw Error("請保留全部欄位，天賦碼及設定須為合法 JSON");
+    if(combatHasItemSwap({...p,rotation:o.rotation}))throw Error("請移除戰鬥中換裝設定及換裝技能策略");
     for(const k of ["talentsString","rotation","consumables","buffs"])p[k]=o[k];
+    identity.textContent=identityText();
     character.request.raid.buffs=o.raidBuffs;party.buffs=o.partyBuffs;character.request.raid.debuffs=o.debuffs;
     results.replaceChildren();configMsg.textContent="已套用；重新執行才會取得新結果。";status.textContent="戰鬥設定已更新，請核對天賦與技能策略。";
    }catch(e){configMsg.textContent="修改失敗："+e.message;}});
@@ -2421,7 +2432,7 @@ function nativeBrowserView(parent,id){
  async function run(batch=null){
   if(!ready||worker||(!batch&&!character)){if(!ready)status.textContent="站內原生引擎尚未可用。";return;}
   const token=++active,n=Number(iterations.value),keys=scenario.value==="all"?Object.keys(guildScenarios):[scenario.value];
-  let jobs;try{jobs=batch?nativeBrowserBatchJobs(batch,id,metadata,n):keys.map(k=>({scenario:k,name:"匯入角色",request:nativeBrowserRequest(character.request,id,k,n)}));}catch(e){status.textContent=e.message;return;}
+  let jobs;try{jobs=batch?nativeBrowserBatchJobs(batch,id,metadata,n):keys.map(k=>({scenario:k,name:"匯入角色",request:nativeBrowserRequest(character.request,id,k,n,1,metadata)}));}catch(e){status.textContent=e.message;return;}
   upload.invalidatePendingRead();results.replaceChildren();
   const batchRows=[],batchActions=new Map();let successful=0;
   function reportBatch(){
@@ -2494,7 +2505,7 @@ function nativeBrowserView(parent,id){
  add(c,help,readyText,field("原生構築範本",templatePick),defaultBtn,field("角色 JSON",area),upload,importBtn,preview,downloadBtn,sendBtn,field("實戰目標",scenario),field("原生迭代數",iterations),runBtn,stopBtn,status,results,link("原生引擎來源 WoWSims Forever（MIT）","https://github.com/wowsims/forever"));
  sync();Promise.all([read("native-engine/manifest.json"),read("native-engine/items.json"),read("combat-templates.json").catch(()=>null)]).then(([m,meta,t])=>{
   if(!c.isConnected)return;
-  if(m?.format!=="tomb-wasm/1"||m.commit!==combatPresetCommit||m.verified!==true||m.browserVerified!==true||!meta?.items||Object.keys(meta.items).length<1000)throw Error("引擎或物品資料版本不符");
+  if(m?.format!=="tomb-wasm/1"||m.commit!==combatPresetCommit||m.verified!==true||m.browserVerified!==true||!meta?.items||typeof meta.items!=="object"||Array.isArray(meta.items)||Object.keys(meta.items).length<1000||meta.metadataVersion!=null&&meta.metadataVersion!==2)throw Error("引擎或物品資料版本不符");
   manifest=m;metadata=meta;ready=true;
   templates=t?.commit===combatPresetCommit&&Array.isArray(t.templates)?t.templates.filter(x=>x.spec===id&&combatRequestPath(x.requestFile,id)):[];
   templatePick.replaceChildren(new Option(templates.length?"選擇構築範本":"此專精尚無原生範本",""),...templates.map(x=>new Option(zhDisplay(x.label),x.requestFile)));
