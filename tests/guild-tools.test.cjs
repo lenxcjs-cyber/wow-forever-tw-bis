@@ -183,6 +183,12 @@ assert.equal(expansion.candidateCatalogCheck({},null).state,"未收錄");
 assert.equal(expansion.candidateCatalogCheck({stats:{"力量":18}},{estimated:1,strength:20}).state,"經典推定");
 assert.deepEqual(expansion.candidateCatalogCheck({stats:{"力量":18,"命中機率":2},wm:{"每秒傷害":"56.5"}},{strength:20,hit:10,dps:56.5}).differences,[{label:"力量",old:18,current:20}]);
 assert.equal(expansion.candidateCatalogCheck({wm:{"每秒傷害":"56.5"}},{dps:58,dps_approx:1}).differences.length,0);
+const handAudit=expansion.candidateCatalogCheck({stats:{"力量":18},wm:{"每秒傷害":"56.5 DPS","速度（秒）":"3.80 秒","傷害範圍":"175–253"}},{strength:"18",dps:"56.6",speed:"3.6",min_damage:170,max_damage:254});
+assert.equal(handAudit.compared,5);
+assert.deepEqual(handAudit.differences,[{label:"武器速度",old:3.8,current:3.6},{label:"最小傷害",old:175,current:170},{label:"最大傷害",old:253,current:254}]);
+assert.equal(expansion.candidateCatalogCheck({wm:{"每秒傷害":"56.5 DPS","速度（秒）":"3.80 s","傷害範圍":"175 - 253"}},{dps:56.5,speed:3.8,min_damage:175,max_damage:253}).compared,4);
+assert.equal(expansion.candidateCatalogCheck({stats:{"力量":0},wm:{"每秒傷害":"0","速度（秒）":"3.8","傷害範圍":"253–175"}},{strength:false,dps:null,speed:[],min_damage:175,max_damage:253}).state,"沒有可直接比較的數值");
+assert.equal(expansion.candidateCatalogCheck({wm:{"每秒傷害":"56.5","速度（秒）":"3.80"}},{dps:70,dps_approx:1,speed:3.6}).differences[0].label,"武器速度");
 assert.equal(expansion.catalogSameSlot({slot:"invalid"},{slot:"invalid"}),false);
 console.log("PASS: Forever weapon eligibility and candidate catalog discrepancies without mixing stat units");
 
