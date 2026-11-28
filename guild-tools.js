@@ -1991,10 +1991,10 @@ function combatBrowserActionRows(raw,playerKey=""){
    if(kinds.length!==1)continue;
    const kind=kinds[0],id=aid[kind];if(kind==="otherId"?!(typeof id==="string"&&id.length>0&&id.length<=100||Number.isSafeInteger(id)&&id>0):!Number.isSafeInteger(id)||id<=0)continue;
    const totals={};for(const k of fields){
-    let total=0,found=false;for(const t of a.targets){const v=t?.[k];if(Number.isFinite(v)&&v>=0){total+=v;found=true;}}
-    if(found&&Number.isFinite(total))totals[k]=total/n;
+    let total=0,found=false,invalid=false;for(const t of a.targets){const v=t?.[k];if(v==null)continue;if(Number.isFinite(v)&&v>=0){total+=v;found=true;}else invalid=true;}
+    if(found&&!invalid&&Number.isFinite(total))totals[k]=total/n;
    }
-   if(!Object.values(totals).some(x=>x>0))continue;
+   if(!Object.keys(totals).length)continue;
    rows.push({owner:owner.slice(0,100),kind,id,tag:Number.isSafeInteger(aid.tag)?aid.tag:0,rank:Number.isSafeInteger(aid.rank)?aid.rank:0,passive:a.isPassive===true,...totals});
   }
   for(const [i,pet] of (Array.isArray(unit.pets)?unit.pets:[]).slice(0,20).entries())visit(pet,owner+"／"+(typeof pet?.name==="string"&&pet.name.trim()?pet.name:"寵物 "+(i+1)),depth+1);
@@ -2200,6 +2200,17 @@ function nativeImportGear(gear,meta){
  if(!items.some(x=>x.id))throw Error("角色沒有可辨識裝備");
  return {items};
 }
+// Native item metadata verifies hand/type, not every class restriction or unique group.
+function nativeValidateEquipmentHands(gear,id,meta){
+ const cls=gearClassIndex(id),main=gear?.items?.[14],off=gear?.items?.[15];
+ if(cls<0||cls>8||!Array.isArray(gear?.items)||gear.items.length!==17)throw Error("武器資格檢查需要合法專精及17格裝備");
+ if(!off?.id)return gear;
+ const m=meta?.items?.[off.id];if(!Array.isArray(m)||m[0]!==13)throw Error("無法核對副手物品類型");
+ if(m[2]===7&&![0,1,5].includes(cls))throw Error("此職業不能裝備盾牌");
+ if(![5,7].includes(m[2])&&![0,2,3].includes(cls))throw Error("此職業不具已確認的雙持資格");
+ if(!main?.id&&![5,7].includes(m[2]))throw Error("副手武器需搭配主手武器");
+ return gear;
+}
 function nativeValidatePlayer(p,id){
  if(p.database)throw Error("本站不接受匯入自訂引擎資料庫");
  const expectedClass=nativeClassNames[gearClassIndex(id)],classId=[1,2,3,4,5,7,8,9,11][gearClassIndex(id)];
@@ -2208,11 +2219,11 @@ function nativeValidatePlayer(p,id){
 }
 function nativeCharacterRequest(raw,template,id,meta){
  if(!raw||typeof raw!=="object"||Array.isArray(raw))throw Error("角色資料必須是 JSON 物件");
- if(raw.raid&&raw.encounter){const r=JSON.parse(JSON.stringify(raw)),p=combatRequestPlayer(r,id);nativeValidatePlayer(p,id);p.equipment=nativeImportGear(p.equipment,meta);return {request:r,notes:["完整原生請求；請核對技能策略與目前專精。"]};}
+ if(raw.raid&&raw.encounter){const r=JSON.parse(JSON.stringify(raw)),p=combatRequestPlayer(r,id);nativeValidatePlayer(p,id);p.equipment=nativeValidateEquipmentHands(nativeImportGear(p.equipment,meta),id,meta);return {request:r,notes:["完整原生請求；請核對技能策略與目前專精。"]};}
  if(raw.player&&raw.encounter){
   const r={type:"SimTypeIndividual",raid:{parties:[{players:[raw.player],buffs:raw.partyBuffs||{}},{},{},{},{}],buffs:raw.raidBuffs||{},debuffs:raw.debuffs||{},tanks:raw.tanks||[],targetDummies:raw.targetDummies||0},encounter:raw.encounter,simOptions:{iterations:50,randomSeed:"1"}};
   const request=JSON.parse(JSON.stringify(r)),p=combatRequestPlayer(request,id);
-  nativeValidatePlayer(p,id);p.equipment=nativeImportGear(p.equipment,meta);
+  nativeValidatePlayer(p,id);p.equipment=nativeValidateEquipmentHands(nativeImportGear(p.equipment,meta),id,meta);
   return {request,notes:["完整個人設定；使用本站迭代設定。"]};
  }
  if(!template)throw Error("請先選擇本站對應專精的原生範本");
@@ -2235,7 +2246,7 @@ function nativeCharacterRequest(raw,template,id,meta){
   else notes.push("遊戲匯出不含技能策略，沿用本站選擇的構築 APL。");
  }else notes.push("只匯入裝備：種族、天賦與專業沿用範本。");
  if(!gear)throw Error("角色匯出缺少 gear.items");
- p.equipment=nativeImportGear(gear,meta);
+ p.equipment=nativeValidateEquipmentHands(nativeImportGear(gear,meta),id,meta);
  notes.push("消耗品、團隊增減益、寵物及其他戰鬥設定沿用範本；請核對。");
  if(gear.items.length!==17)notes.push("匯出省略空欄，依引擎物品類型重新排列；戒指／飾品的原始空欄及單手武器手位請特別核對。");
  if(p.enableItemSwap||p.itemSwap?.items?.some(x=>x?.id)||p.itemSwap?.swapSets?.length)notes.push("範本含換裝設定，請核對額外武器與技能策略。");
@@ -2270,8 +2281,9 @@ function nativeCanonicalJSON(value){
 // Build single-slot counterfactuals from the two complete gear sets.
 // Two-hand transitions are atomic; exchanging the same weapon between hands is
 // likewise not a valid independent swap if it creates duplicate IDs.
-function nativeWeaponVariants(before,after,meta){
- const a=nativeImportGear(before,meta),b=nativeImportGear(after,meta),changes=combatEquipmentDiff(a,b);
+function nativeWeaponVariants(before,after,meta,id=""){
+ const normalize=g=>{const normalized=nativeImportGear(g,meta);return id?nativeValidateEquipmentHands(normalized,id,meta):normalized;};
+ const a=normalize(before),b=normalize(after),changes=combatEquipmentDiff(a,b);
  if(!changes.length)throw Error("沒有武器變更");
  if(changes.some(x=>x.index<14))throw Error("武器專項比較須保持其他14格裝備不變");
  const isTwo=g=>meta.items[g.items[14]?.id]?.[1]===4;
@@ -2280,7 +2292,7 @@ function nativeWeaponVariants(before,after,meta){
  const variants=[],skipped=[];
  function addVariant(indices,name){
   const items=a.items.map((x,i)=>({...((indices.includes(i)?b:a).items[i]||{})}));
-  try{const equipment=nativeImportGear({items},meta);variants.push({name,equipment,mode:isTwo(equipment)?"two":"one",keepMatching:false,preserveEmpty:false});}
+  try{const equipment=normalize({items});variants.push({name,equipment,mode:isTwo(equipment)?"two":"one",keepMatching:false,preserveEmpty:false});}
   catch(e){skipped.push(name+"："+e.message);}
  }
  for(const g of groups)addVariant(g,g.length===2?"主副手整組轉換":g[0]===14?(isTwo(b)?"只換雙手武器":"只換主手"):g[0]===15?"只換副手":"只換遠程／聖物");
@@ -2290,11 +2302,27 @@ function nativeWeaponVariants(before,after,meta){
 }
 // Compare only actions present in both engine outputs; absent actions are not
 // assumed to be zero, because some engines omit metrics or truncate action rows.
+function combatActionIndex(rows,metric){
+ const m=new Map();for(const x of rows){
+  if(!x||typeof x.owner!=="string"||!x.owner||!["spellId","itemId","otherId"].includes(x.kind)||!Number.isFinite(x[metric])||x[metric]<0)continue;
+  if(x.kind==="otherId"?!(typeof x.id==="string"&&x.id.length>0||Number.isSafeInteger(x.id)&&x.id>0):!Number.isSafeInteger(x.id)||x.id<=0)continue;
+  const k=JSON.stringify([x.owner,x.kind,x.id,x.tag??0,x.rank??0,x.passive===true]);if(m.has(k))m.set(k,null);else m.set(k,x);
+ }
+ return m;
+}
+function combatActionCoverage(a,b,metric){
+ const am=combatActionIndex(Array.isArray(a)?a:[],metric),bm=combatActionIndex(Array.isArray(b)?b:[],metric),out={matched:0,baselineOnly:0,candidateOnly:0,ambiguous:0};
+ for(const k of new Set([...am.keys(),...bm.keys()])){
+  if(am.has(k)&&am.get(k)===null||bm.has(k)&&bm.get(k)===null)out.ambiguous++;
+  else if(am.has(k)&&bm.has(k))out.matched++;
+  else if(am.has(k))out.baselineOnly++;
+  else out.candidateOnly++;
+ }
+ return out;
+}
 function combatActionDelta(a,b,metric,duration){
  if(!Array.isArray(a)||!Array.isArray(b)||!["damage","threat","healing","shielding"].includes(metric)||!Number.isFinite(duration)||duration<=0)return [];
- const key=x=>JSON.stringify([x.owner,x.kind,x.id,x.tag??0,x.rank??0,x.passive===true]);
- function index(rows){const m=new Map();for(const x of rows){if(!x||!Number.isFinite(x[metric])||x[metric]<0)continue;const k=key(x);if(m.has(k))m.set(k,null);else m.set(k,x);}return m;}
- const am=index(a),bm=index(b),out=[];
+ const am=combatActionIndex(a,metric),bm=combatActionIndex(b,metric),out=[];
  for(const [k,x] of am){const y=bm.get(k);if(!x||!y)continue;const delta=(y[metric]-x[metric])/duration;if(Number.isFinite(delta))out.push({owner:x.owner,kind:x.kind,id:x.id,tag:x.tag,rank:x.rank,a:x[metric]/duration,b:y[metric]/duration,delta});}
  return out.sort((x,y)=>Math.abs(y.delta)-Math.abs(x.delta)).slice(0,40);
 }
@@ -2306,7 +2334,7 @@ function nativeBrowserBatchJobs(batch,id,meta,n){
   if(!x||!keys.includes(x.scenario)||!Number.isInteger(x.variant)||x.variant<0||x.variant>=expected||typeof x.name!=="string"||!x.name.trim()||x.name!==x.name.trim()||x.name.length>80||seen.has(x.scenario+":"+x.variant))throw Error("無效或重複配裝案例");
   seen.add(x.scenario+":"+x.variant);
   const request=nativeBrowserRequest(x.request,id,x.scenario,n),p=combatRequestPlayer(request,id);
-  p.equipment=nativeImportGear(p.equipment,meta);
+  p.equipment=nativeValidateEquipmentHands(nativeImportGear(p.equipment,meta),id,meta);
   jobs.push({scenario:x.scenario,variant:x.variant,name:x.name,request});
  }
  const signature=req=>{const r=JSON.parse(JSON.stringify(req));delete combatRequestPlayer(r,id).equipment;return nativeCanonicalJSON(r);};
@@ -2391,7 +2419,7 @@ function nativeBrowserView(parent,id){
      for(const x of group.comparisons){
       const d=node("details"),pick=select([["damage","技能傷害"],["threat","技能仇恨"],["healing","技能治療"],["shielding","護盾吸收"]]),out=node("div");pick.value=metric;
       add(d,node("summary",x.name+"｜逐技能每秒差異"),field("技能比較指標",pick),node("p","每場平均技能總量除以戰鬥秒數；同技能ID／等級／tag／角色或寵物配對。缺少或重複記錄不當0；未計逐技能統計誤差。","gt-muted"),out);
-      function draw(){out.replaceChildren();const rows=combatActionDelta(baseActions,batchActions.get(group.key+":"+x.variant),pick.value,x.duration);
+      function draw(){out.replaceChildren();const candidateActions=batchActions.get(group.key+":"+x.variant),rows=combatActionDelta(baseActions,candidateActions,pick.value,x.duration),coverage=combatActionCoverage(baseActions,candidateActions,pick.value);out.append(node("p","成功配對 "+coverage.matched+"｜僅原始 "+coverage.baselineOnly+"｜僅候選 "+coverage.candidateOnly+"｜重複待核 "+coverage.ambiguous+"；最多顯示40筆差異。","gt-muted"));
       for(const row of rows){const l=node("p"),label=row.owner+"｜"+(row.kind==="spellId"?"技能":row.kind==="itemId"?"物品":"動作")+" "+row.id+(row.tag?"［tag "+row.tag+"］":"")+(row.rank?" 等級 "+row.rank:"");if(["spellId","itemId"].includes(row.kind))l.append(link(label,"https://www.wowhead.com/forever/tw/"+(row.kind==="spellId"?"spell=":"item=")+row.id));else l.append(node("span",label));l.append(node("span","｜"+row.a.toFixed(2)+" → "+row.b.toFixed(2)+"（"+(row.delta>=0?"+":"")+row.delta.toFixed(2)+"／秒）"));out.append(l);}
       if(!rows.length)out.append(node("p","沒有可配對的技能數據。","gt-muted"));}pick.addEventListener("change",draw);draw();part.append(d);
      }
@@ -2400,6 +2428,15 @@ function nativeBrowserView(parent,id){
     part.append(node("p",group.best?"本次最高已證實候選："+group.best.name:"未確認候選勝出。","gt-muted"));
    }
    part.append(button("下載批次比較結果",()=>combatDownloadJSON(payload,"tomb-"+id+"-guild-results.json")));
+   if(batch.weaponComparison===true){
+    part.append(button("下載武器逐技能比較報告",()=>{
+     const comparisons=summary.groups.flatMap(g=>g.comparisons.map(x=>{
+      const a=batchActions.get(g.key+":0"),b=batchActions.get(g.key+":"+x.variant);
+      return {scenario:g.key,variant:x.variant,name:x.name,duration:x.duration,iterations:x.iterations,metrics:Object.fromEntries(["damage","threat","healing","shielding"].map(k=>[k,{coverage:combatActionCoverage(a,b,k),rows:combatActionDelta(a,b,k,x.duration)}]))};
+     }));
+     combatDownloadJSON({format:"tomb-weapon-actions/1",commit:combatPresetCommit,spec:id,finished:payload.finished,comparisons},"tomb-"+id+"-weapon-actions.json");
+    }));
+   }
   }
   status.textContent="載入同站引擎中…";
   let index=0,workerReady=false,pendingJob=null;
@@ -2449,7 +2486,7 @@ function nativeBrowserView(parent,id){
  const watch=new MutationObserver(()=>{if(!c.isConnected){watch.disconnect();if(worker)stop("頁面切換，已停止。");}});watch.observe(document.body,{childList:true,subtree:true});
  return {load:raw=>{if(worker)throw Error("請先停止目前運算。");if(!ready)throw Error("站內原生引擎尚未可用。");area.value=JSON.stringify(raw,null,2);clear();c.scrollIntoView({block:"start"});return importCharacter(false);},runBatch:batch=>{if(worker){status.textContent="請先停止目前運算。";return;}c.scrollIntoView({block:"start"});return run(batch);},runWeaponBatch:(baseline,candidate,key)=>{
   if(worker||!ready)throw Error("請先確認引擎已載入且沒有執行中運算");
-  const plan=nativeWeaponVariants(combatRequestPlayer(baseline,id).equipment,combatRequestPlayer(candidate,id).equipment,metadata);
+  const plan=nativeWeaponVariants(combatRequestPlayer(baseline,id).equipment,combatRequestPlayer(candidate,id).equipment,metadata,id);
   const batch={...combatGuildBatch(baseline,id,plan.variants,[key]),weaponComparison:true};
   c.scrollIntoView({block:"start"});run(batch);return plan;
  }};
