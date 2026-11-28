@@ -15,19 +15,20 @@ TANKS={"spec-3","spec-5","spec-27"}
 HEALS={"spec-4","spec-13","spec-14","spec-18","spec-28"}
 def finite(v):return type(v) in (int,float) and math.isfinite(v)
 def get_player_position(request):
-    if request.get("type") not in (1,"SimTypeIndividual"):raise ValueError("Requires individual simulation")
+    if not isinstance(request,dict) or type(request.get("type")) is bool or request.get("type") not in (1,"SimTypeIndividual"):raise ValueError("Requires individual simulation")
     parties=request.get("raid",{}).get("parties",[])
     if not isinstance(parties,list) or not 1<=len(parties)<=5:raise ValueError("Invalid parties")
     players=[]
     for pi,party in enumerate(parties):
         if party is None:continue
         if not isinstance(party,dict):raise ValueError("Invalid party")
-        members=party.get("players") or []
+        members=party.get("players",[])
+        if members is None:members=[]
         if not isinstance(members,list) or len(members)>5:raise ValueError("Invalid party members")
         for i,p in enumerate(members):
-            if p:
-                if not isinstance(p,dict):raise ValueError("Invalid player")
-                players.append((p,pi*5+i))
+            if p is None:continue
+            if not isinstance(p,dict):raise ValueError("Invalid player")
+            if p:players.append((p,pi*5+i))
     if len(players)!=1:raise ValueError("Requires one character")
     return players[0]
 def get_player(request):
@@ -36,6 +37,20 @@ def controlled_signature(req,across_scenarios=False):
     base=copy.deepcopy(req);get_player(base).pop("equipment",None)
     if across_scenarios:base.pop("encounter",None)
     return json.dumps(base,sort_keys=True,allow_nan=False,separators=(",",":"))
+def has_item_swap(p):
+    if p.get("enableItemSwap") or p.get("enable_item_swap"):return True
+    for key in ("itemSwap","item_swap"):
+        swap=p.get(key)
+        if swap is None:continue
+        if not isinstance(swap,dict):return True
+        for field in ("items","swapSets","swap_sets"):
+            value=swap.get(field)
+            if value is None:continue
+            if not isinstance(value,list):return True
+            if field=="items":
+                if any(not isinstance(x,dict) or x.get("id") for x in value):return True
+            elif value:return True
+    return bool(re.search(r'"(?:itemSwap|item_swap)"\s*:',json.dumps(p.get("rotation"))))
 def validate(data):
     if not isinstance(data,dict) or data.get("format")!="tomb-guild-batch/1" or data.get("commit")!=COMMIT:raise ValueError("Wrong batch version")
     sid=data.get("spec")
@@ -50,16 +65,26 @@ def validate(data):
     expected=len(cases)//len(keys)
     by={}
     for c in cases:
-        key=c["scenario"];idx=c["variant"];name=c["name"];req=c["request"]
+        if not isinstance(c,dict):raise ValueError("Invalid case")
+        key=c.get("scenario");idx=c.get("variant");name=c.get("name");req=c.get("request")
         if key not in keys or type(idx) is not int or not 0<=idx<expected or not isinstance(name,str) or not name.strip() or name!=name.strip() or len(name)>80 or (key,idx) in by:raise ValueError("Invalid or duplicate case")
         p=get_player(req)
-        if FIELDS[int(sid.split("-")[1])-1] not in p or not p.get("rotation"):raise ValueError("Wrong player specialization or missing rotation")
+        index=int(sid.split("-")[1])-1;field=FIELDS[index]
+        if not isinstance(p.get(field),dict) or any(p.get(k) is not None for k in set(FIELDS)-{field}) or not isinstance(p.get("rotation"),dict):raise ValueError("Wrong player specialization or missing rotation")
+        cls=[1,2,3,4,5,7,8,9,11][min(8,index//3)];class_name=["warrior","paladin","hunter","rogue","priest","shaman","mage","warlock","druid"][min(8,index//3)]
+        if p.get("class") is not None and not (type(p["class"]) is int and p["class"]==cls or isinstance(p["class"],str) and p["class"].lower()=="class"+class_name):raise ValueError("Wrong player class")
+        if p.get("database") is not None:raise ValueError("Custom engine database unsupported")
         gear=p.get("equipment",{}).get("items",[])
         if not isinstance(gear,list) or any(not isinstance(x,dict) for x in gear):raise ValueError("Invalid equipment")
-        ids=[x.get("id") for x in gear if x.get("id")]
-        if len(gear)!=17 or len(ids)!=len(set(ids)) or any(type(i) is not int or not 1<=i<=999999999 for i in ids):raise ValueError("Invalid equipment")
+        if len(gear)!=17 or any(type(x.get("id",0)) is not int or not 0<=x.get("id",0)<=999999999 for x in gear):raise ValueError("Invalid equipment")
+        ids=[x["id"] for x in gear if x.get("id",0)>0]
+        if len(ids)!=len(set(ids)) or len({13965,13966,13968}.intersection(ids))>1:raise ValueError("Duplicate or exclusive equipment")
+        if any(not x.get("id",0) and any(x.get(k,0)!=0 for k in ("enchant","randomSuffix")) for x in gear):raise ValueError("Empty equipment slot has modifiers")
+        if any(set(x)-{"id","enchant","randomSuffix"} for x in gear):raise ValueError("Unexpected equipment fields")
         if any(type(x.get(k,0)) is not int or not (0 if k=="enchant" else -2147483647)<=x.get(k,0)<=2147483647 for x in gear for k in ("enchant","randomSuffix")):raise ValueError("Invalid enchant or suffix")
-        if p.get("enableItemSwap") or any(x.get("id") for x in p.get("itemSwap",{}).get("items",[]) if isinstance(x,dict)) or p.get("itemSwap",{}).get("swapSets") or '"itemSwap":' in json.dumps(p["rotation"]):raise ValueError("Item swap unsupported")
+        if has_item_swap(p):raise ValueError("Item swap unsupported")
+        dummies=req["raid"].get("targetDummies",0)
+        if type(dummies) is not int or not 0<=dummies<=24:raise ValueError("Invalid target dummy count")
         opt=req.get("simOptions",{});n=opt.get("iterations")
         if type(n) is not int or not 1<=n<=10000 or opt.get("interactive"):raise ValueError("Iterations must be 1–10000, noninteractive")
         level,hp,count,duration=SCENARIOS[key]
@@ -94,7 +119,7 @@ def validate(data):
             if get_player(c["request"])["equipment"]!=get_player(by[first,i]["request"])["equipment"]:raise ValueError("Variant gear mismatch across scenarios")
     return sid,[by[key,i] for key in keys for i in range(expected)]
 
-def metrics(raw,request,sid):
+def metrics(raw,request,sid,allow_zero=False):
     n=request["simOptions"]["iterations"]
     if not isinstance(raw,dict) or raw.get("error") or raw.get("iterationsDone")!=n:raise ValueError("Engine did not complete requested iterations")
     duration=raw.get("avgIterationDuration")
@@ -109,7 +134,7 @@ def metrics(raw,request,sid):
     death=p.get("chanceOfDeath")
     if finite(death) and 0<=death<=1:out["death"]=death
     key="tps" if sid in TANKS else "hps" if sid in HEALS else "dps"
-    if out.get(key,0)<=0:raise ValueError("Missing positive role metric")
+    if key not in out or not allow_zero and out[key]==0:raise ValueError("Missing valid role metric; baseline must be positive")
     if sid in TANKS and not {"dtps","death"}<=out.keys():raise ValueError("Missing tank survival metrics")
     return {"metrics":out,"iterations":n,"duration":duration}
 def run(cli,source,dest):
@@ -130,7 +155,7 @@ def run(cli,source,dest):
             try:
                 path.write_text(json.dumps(req,allow_nan=False),encoding="utf-8")
                 proc=subprocess.run([str(cli),"sim","--infile",str(path)],capture_output=True,text=True,timeout=180,check=True)
-                row.update(metrics(json.loads(proc.stdout),req,sid))
+                row.update(metrics(json.loads(proc.stdout),req,sid,allow_zero=case["variant"]>0))
             except (OSError,ValueError,TypeError,KeyError,subprocess.SubprocessError) as e:row["error"]=type(e).__name__
             result["cases"].append(row);save()
             print(row["scenario"],row["name"],row.get("error","OK"),flush=True)
