@@ -407,13 +407,19 @@ const server=http.createServer((req,res)=>{
   const settings=lab.getByRole("textbox",{name:"原生戰鬥設定 JSON"});
   const cfg=JSON.parse(await settings.inputValue());
   assert.deepEqual(cfg.partyBuffs,{fixtureActual:true});
-  cfg.partyBuffs={fixtureUpdated:true};await settings.fill(JSON.stringify(cfg));
+  cfg.partyBuffs={fixtureUpdated:true};cfg.talentsString="0-2-0";await settings.fill(JSON.stringify(cfg));
   await lab.getByRole("button",{name:"套用戰鬥設定修改",exact:true}).click();
   const downloadPromise=page.waitForEvent("download");
   await lab.getByRole("button",{name:"下載已核對角色請求",exact:true}).click();
   const downloaded=JSON.parse(fs.readFileSync(await (await downloadPromise).path(),"utf8"));
   assert.deepEqual(downloaded.raid.parties[0].buffs,{fixtureWrong:true});
   assert.deepEqual(downloaded.raid.parties[1].buffs,{fixtureUpdated:true});
+  assert.equal(downloaded.raid.parties[1].players[0].talentsString,"0-2-0");
+  assert.ok(await lab.getByText(/天賦 0-2-0/).isVisible());
+  await settings.fill(JSON.stringify({...cfg,rotation:{actions:[{item_swap:{}}]}}));
+  await lab.getByRole("button",{name:"套用戰鬥設定修改",exact:true}).click();
+  assert.ok(await lab.getByText(/修改失敗：請移除戰鬥中換裝設定/).isVisible());
+  await settings.fill(JSON.stringify(cfg));
   console.log("PASS: stale file read and actual imported party buff editing");
   await lab.getByRole("button",{name:"帶入目前原生配裝編輯器",exact:true}).click();
   const handButton=lab.getByRole("button",{name:"只比較主手／副手／遠程技能差異",exact:true});
@@ -445,6 +451,9 @@ const server=http.createServer((req,res)=>{
   const handReport=JSON.parse(fs.readFileSync(await (await handReportDownload).path(),"utf8"));
   assert.equal(handReport.format,"tomb-weapon-actions/1");assert.equal(handReport.finished,true);
   assert.equal(handReport.comparisons.length,1);assert.equal(handReport.comparisons[0].metrics.damage.rows[0].delta,5);
+  await lab.getByLabel("原生迭代數",{exact:true}).selectOption("200");
+  assert.equal(await reportBtn.count(),0);
+  assert.ok(await lab.getByText("模擬條件已變更，請重新執行；舊結果已清除。",{exact:true}).isVisible());
   await page.evaluate(()=>{window.Worker=window.gtRealWorker;delete window.gtRealWorker;});
   console.log("PASS: fixture-only browser weapon result rendering and downloadable per-skill delta");
   // Exercise navigation/validation only: actual worker execution is a separate real test.
