@@ -35,9 +35,16 @@ const server=http.createServer((req,res)=>{
   await page.route("https://wow.zamimg.com/images/wow/icons/medium/fixture_missing.jpg",route=>route.abort());
   // A local image fixture proves rendering, not availability of the external CDN.
   await page.route("https://render-classic-us.worldofwarcraft.com/icons/56/*.jpg",route=>route.fulfill({contentType:"image/svg+xml",body:'<svg xmlns="http://www.w3.org/2000/svg" width="56" height="56"><rect width="56" height="56" fill="gold"/></svg>'}));
+  await page.route("**/site-status.json",route=>route.fulfill({json:{format:"tomb-site-status/1",commit:"0123456789abcdef0123456789abcdef01234567",runId:"1234",builtAt:"2026-11-29T00:00:00Z",browserSmokePassed:true,engineVerified:false,equipmentMetadataVersion:null,catalogRecords:1200,catalogBuild:"fixture",talentClientBuild:null,communityTalentPresent:false,nativePresetsPresent:false,setEffectsPresent:false}}));
   await page.goto(origin+"/index.html");
   await page.locator("#gt-mode-class").waitFor({state:"visible"});
   await page.locator("#class-select").waitFor({state:"visible"});
+  const siteStatus=page.locator(".gt-site-status");
+  await siteStatus.locator("summary").click();
+  await siteStatus.getByText(/網站版本：0123456789ab/).waitFor({state:"visible"});
+  assert.ok(await siteStatus.getByText("原生模擬引擎：未發布或驗證不足",{exact:true}).isVisible());
+  assert.equal(await siteStatus.getByRole("link",{name:"查看此版建置與部署結果"}).getAttribute("href"),"https://github.com/lenxcjs-cyber/wow-forever-tw-bis/actions/runs/1234");
+  await siteStatus.locator("summary").click();
   // Wide mode uses available desktop width and preserves its preference.
   const widthToggle=page.getByRole("button",{name:"寬版版面"});
   assert.equal(await widthToggle.getAttribute("aria-pressed"),"true");
