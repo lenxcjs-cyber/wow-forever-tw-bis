@@ -839,7 +839,7 @@ for(const [key,level,hp,count,duration] of [["guild-50k",60,50000,1,60],["guild-
  assert.equal(r.raid.debuffs.sunderArmor,undefined);assert.equal(r.raid.debuffs.curseOfElements,undefined);assert.equal(r.raid.debuffs.judgementOfWisdom,true);
  assert.equal(input.raid.parties[0].players[0].inFrontOfTarget,true);
 }
-const tankFixture=JSON.parse(JSON.stringify(gearRequest));tankFixture.raid.parties[0].players[0].protectionWarrior={};
+const tankFixture=JSON.parse(JSON.stringify(gearRequest));tankFixture.raid.parties[0].players[0].protectionWarrior={};delete tankFixture.raid.parties[0].players[0].dpsWarrior;
 const guildTank=combat.combatGuildScenario(tankFixture,"spec-3","guild-5x50k");
 assert.equal(guildTank.raid.parties[0].players[0].inFrontOfTarget,true);
 assert.deepEqual(guildTank.raid.tanks,[{type:"Player",index:0}]);
