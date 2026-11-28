@@ -118,12 +118,19 @@ function feralDpsReady(id,weights){
  return Number(w[specific?key:"武器DPS"])>0;
 }
 
-const weaponHandProfiles=[["武器戰士","致死打擊、猛擊等雙手傷害；怒氣影響循環。","雙手構築無副手。","雙手每擊、速度、怒氣、命中。",0],["狂怒戰士","主手普攻、英勇打擊、順劈；嗜血另看攻強。","副手普攻與怒氣；強化旋風斬主副手各自攻擊。","雙手DPS、速度、怒氣、觸發各自比較。",0],["防護戰士","主手普攻與英勇打擊；盾牌猛擊不只看武器DPS。","盾牌是護甲、格擋及技能裝備，不是副手攻擊。","TPS、DTPS、死亡率與速度。",0],["神聖聖騎士","聖光術、聖光閃現依治療屬性。","盾牌或持有型副手只提供屬性與效果。","有效HPS、續航；聖擊不當治療。",1],["防護聖騎士","聖擊取主手正規化傷害；憤怒聖印偏好快武器。","盾牌影響格擋及神聖之盾；不是雙持。","速度、法傷、命中、TPS與生存。",1],["懲戒聖騎士","聖擊取主手正規化傷害；普攻、聖印與法傷另算。","雙手構築無副手；神聖震擊混合流另比較副手屬性。","每擊、速度、聖印切換與法傷。",1],["獸王獵人","射擊用遠程武器；寵物獨立。","近戰主副手主要提供屬性，近戰普攻需實際使用才計。","遠程DPS、攻強、寵物。",2],["射擊獵人","瞄準、多重射擊取遠程正規化傷害；秘法射擊取遠程攻強。","近戰雙持主要作屬性裝；近戰DPS不加到射擊。","遠程速度、DPS、彈藥、命中。",2],["生存獵人","猛禽一擊取主手實際傷害；貓鼬撕咬取主手正規化傷害。","雙持副手普攻另計；近遠穿插與純近戰須分開。","主手每擊、遠程DPS、循環比例。",2],["刺殺盜賊","截肢需雙匕首，兩手各自傷害；終結技另看連擊點與攻強。","Shank取副手，毒藥與副手截肢段皆須計入。","主副手DPS、速度、毒藥、能量。",3],["戰鬥盜賊","邪惡攻擊、背刺取主手正規化傷害；背刺需匕首。","Shank取副手，副手普攻、毒藥另計；劍刃亂舞可複製Shank。","慢主快副只是候選，觸發可能改變排序。",3],["敏銳盜賊","背刺／伏擊主手匕首；出血流另比較主手。","Shank、副手普攻、毒藥；流血與終結技不直接套副手DPS。","依構築分開兩手收益。",3],["戒律牧師","護盾、治療與法術依屬性及天賦。","持有型副手不攻擊；魔杖獨立射擊。","吸收、有效治療及法力。",0],["神聖牧師","直接與範圍治療不使用武器傷害。","持有型副手提供治療及法力。","法杖 vs 主副手有效HPS及續航。",0],["暗影牧師","精神鞭笞、心靈震爆等依法傷。","持有型副手法傷；魔杖另計。","暗影法傷、命中、持續傷害。",0],["元素薩滿","閃電箭、閃電鏈及震擊使用法術係數。","盾牌或持有型副手提供屬性；無雙持。","法傷、命中、爆擊及法力。",4],["增強薩滿","風暴打擊取主手正規化傷害；11/10熱修改100%武器傷害、8秒冷卻。","標準雙手構築無副手，永恆無雙持。","雙手每擊、速度、風怒、漩渦武器與法傷。",4],["恢復薩滿","治療波、治療鏈依治療屬性。","盾牌或持有型副手提供治療及生存。","有效HPS、回魔、法力。",4],["秘法法師","秘法技能依法傷及法力策略。","持有型副手屬性；魔杖獨立射擊。","秘法／混合流命中、法傷、續航。",4],["火法師","火球術、炎爆依法傷、爆擊與觸發。","持有型副手法傷；魔杖非火球DPS。","法傷、命中、爆擊、循環。",4],["冰法師","寒冰箭、暴風雪依法傷及控制狀態。","持有型副手法術屬性；魔杖另計。","法傷、命中與目標情境。",4],["痛苦術士","腐蝕術、詛咒與引導技能依暗影法傷。","持有型副手屬性；魔杖獨立。","持續傷害、命中、生命法力轉換。",3],["惡魔術士","本體法術與惡魔傷害分開。","持有型副手屬性，非寵物副手傷害。","法傷、命中、寵物繼承及構築。",3],["毀滅術士","暗影箭、獻祭、火焰直傷依各法術係數。","持有型副手法傷；魔杖非施法傷害。","火焰／暗影及寵物構築分開。",3],["平衡德魯伊","憤怒、星火術、月火術依法傷、日月蝕。","持有型副手與塑像提供屬性或效果；無雙持。","法傷、命中、法力，非野性DPS。",2],["野性貓德","裝備武器DPS決定形態基礎普攻DPS；技能另有形態係數與攻強。","不雙持；持有型副手只提供屬性及效果。","武器DPS、力量、敏捷、觸發；原攻速非形態攻速。",2],["野性熊坦","武器DPS影響形態普攻；槌擊另看怒氣及技能係數。","不雙持、不裝盾牌；持有型副手僅提供屬性。","武器DPS、護甲、耐力、閃躲、TPS/DTPS。",2],["恢復德魯伊","回春、癒合等依治療屬性。","持有型副手與塑像提供屬性及效果。","有效HPS、法力、溢補；不沿用貓熊。",2]];
+const weaponHandProfiles=[["武器戰士","致死打擊、猛擊等雙手傷害；怒氣影響循環。","雙手構築無副手。","雙手每擊、速度、怒氣、命中。",0],["狂怒戰士","主手普攻、英勇打擊、順劈；嗜血另看攻強。","副手普攻與怒氣；強化旋風斬主副手各自攻擊。","雙手DPS、速度、怒氣、觸發各自比較。",0],["防護戰士","主手普攻與英勇打擊；盾牌猛擊不只看武器DPS。","盾牌是護甲、格擋及技能裝備，不是副手攻擊。","TPS、DTPS、死亡率與速度。",0],["神聖聖騎士","聖光術、聖光閃現依治療屬性。","盾牌或持有型副手只提供屬性與效果。","有效HPS、續航；聖擊不當治療。",1],["防護聖騎士","聖擊取主手正規化傷害；憤怒聖印偏好快武器。","盾牌影響格擋及神聖之盾；不是雙持。","速度、法傷、命中、TPS與生存。",1],["懲戒聖騎士","聖擊取主手正規化傷害；普攻、聖印與法傷另算。","雙手構築無副手；神聖震擊混合流另比較副手屬性。","每擊、速度、聖印切換與法傷。",1],["獸王獵人","射擊用遠程武器；寵物獨立。","近戰主副手主要提供屬性，近戰普攻需實際使用才計。","遠程DPS、攻強、寵物。",2],["射擊獵人","瞄準、多重射擊取遠程正規化傷害；秘法射擊取遠程攻強。","近戰雙持主要作屬性裝；近戰DPS不加到射擊。","遠程速度、DPS、彈藥、命中。",2],["生存獵人","猛禽一擊取主手實際傷害；貓鼬撕咬取主手正規化傷害。","雙持副手普攻另計；近遠穿插與純近戰須分開。","主手每擊、遠程DPS、循環比例。",2],["刺殺盜賊","截肢需雙匕首，兩手各自傷害；終結技另看連擊點與攻強。","Shank取副手，毒藥與副手截肢段皆須計入。","主副手DPS、速度、毒藥、能量。",3],["戰鬥盜賊","邪惡攻擊、背刺取主手正規化傷害；背刺需匕首。","Shank取副手，副手普攻、毒藥另計；劍刃亂舞可複製Shank。","慢主快副只是候選，觸發可能改變排序。",3],["敏銳盜賊","背刺／伏擊主手匕首；出血流另比較主手。","Shank、副手普攻、毒藥；流血與終結技不直接套副手DPS。","依構築分開兩手收益。",3],["戒律牧師","護盾、治療與法術依屬性及天賦。","持有型副手不攻擊；魔杖獨立射擊。","吸收、有效治療及法力。",0],["神聖牧師","直接與範圍治療不使用武器傷害。","持有型副手提供治療及法力。","法杖 vs 主副手有效HPS及續航。",0],["暗影牧師","精神鞭笞、心靈震爆等依法傷。","持有型副手法傷；魔杖另計。","暗影法傷、命中、持續傷害。",0],["元素薩滿","閃電箭、閃電鏈及震擊使用法術係數。","盾牌或持有型副手提供屬性；不納入尚未證實的薩滿雙持。","法傷、命中、爆擊及法力。",4],["增強薩滿","風暴打擊取主手正規化傷害；11/10熱修改100%武器傷害、8秒冷卻。","標準雙手構築無副手，薩滿雙持尚無可靠實裝證據，本站不納入。","雙手每擊、速度、風怒、漩渦武器與法傷。",4],["恢復薩滿","治療波、治療鏈依治療屬性。","盾牌或持有型副手提供治療及生存。","有效HPS、回魔、法力。",4],["秘法法師","秘法技能依法傷及法力策略。","持有型副手屬性；魔杖獨立射擊。","秘法／混合流命中、法傷、續航。",4],["火法師","火球術、炎爆依法傷、爆擊與觸發。","持有型副手法傷；魔杖非火球DPS。","法傷、命中、爆擊、循環。",4],["冰法師","寒冰箭、暴風雪依法傷及控制狀態。","持有型副手法術屬性；魔杖另計。","法傷、命中與目標情境。",4],["痛苦術士","腐蝕術、詛咒與引導技能依暗影法傷。","持有型副手屬性；魔杖獨立。","持續傷害、命中、生命法力轉換。",3],["惡魔術士","本體法術與惡魔傷害分開。","持有型副手屬性，非寵物副手傷害。","法傷、命中、寵物繼承及構築。",3],["毀滅術士","暗影箭、獻祭、火焰直傷依各法術係數。","持有型副手法傷；魔杖非施法傷害。","火焰／暗影及寵物構築分開。",3],["平衡德魯伊","憤怒、星火術、月火術依法傷、日月蝕。","持有型副手與塑像提供屬性或效果；無雙持。","法傷、命中、法力，非野性DPS。",2],["野性貓德","裝備武器DPS決定形態基礎普攻DPS；技能另有形態係數與攻強。","不雙持；持有型副手只提供屬性及效果。","武器DPS、力量、敏捷、觸發；原攻速非形態攻速。",2],["野性熊坦","武器DPS影響形態普攻；槌擊另看怒氣及技能係數。","不雙持、不裝盾牌；持有型副手僅提供屬性。","武器DPS、護甲、耐力、閃躲、TPS/DTPS。",2],["恢復德魯伊","回春、癒合等依治療屬性。","持有型副手與塑像提供屬性及效果。","有效HPS、法力、溢補；不沿用貓熊。",2]];
 const weaponHandSources=["https://worldofwarcraft.blizzard.com/en-us/news/24301514","https://worldofwarcraft.blizzard.com/en-us/news/24302099","https://worldofwarcraft.blizzard.com/en-us/news/24301515","https://us.forums.blizzard.com/en/wow/t/wow-forever-beta-development-notes-%E2%80%93-updated-november-2/2360696","https://worldofwarcraft.blizzard.com/en-us/news/24302097"];
 function weaponHandProfile(id){return /^spec-(?:[1-9]|1[0-9]|2[0-8])$/.test(String(id))?weaponHandProfiles[Number(id.split("-")[1])-1]:null;}
 function isTwoHand(type){return /雙手|two.hand|法杖|長柄|staff|staves|polearm/i.test(type||"");}
 function classWeaponGate(id,x){
  const n=Number(String(id).split("-")[1]),slot=String(x.slot||""),type=String(x.type||"");
+ // Screen known weapon types in legacy candidate cards as well as the full catalog.
+ if(/主手|副手|雙手|單手|武器|遠程|遠距|魔杖|聖物|main.hand|off.hand|ranged/i.test(slot)){
+  const cls=Math.min(8,Math.floor((n-1)/3)),two=isTwoHand(type);
+  const kind=/法杖|staff|staves/i.test(type)?"staff":/長柄|長矛|polearm|spear/i.test(type)?"polearm":/匕首|dagger/i.test(type)?"dagger":/拳套|拳刃|fist/i.test(type)?"fist":/劍|sword/i.test(type)?(two?"2sword":"sword"):/斧|axe/i.test(type)?(two?"2axe":"axe"):/錘|鎚|槌|mace/i.test(type)?(two?"2mace":"mace"):/魔杖|wand/i.test(type)?"wand":/弓|弩|槍械|投擲|bow|crossbow|gun|thrown/i.test(type)?"ranged":"";
+  const prof=[["staff","polearm","dagger","fist","sword","2sword","axe","2axe","mace","2mace","ranged"],["polearm","sword","2sword","axe","2axe","mace","2mace"],["staff","polearm","dagger","fist","sword","2sword","axe","2axe","ranged"],["dagger","fist","sword","axe","mace","ranged"],["staff","dagger","mace","wand"],["staff","dagger","fist","axe","2axe","mace","2mace"],["staff","dagger","sword","wand"],["staff","dagger","sword","wand"],["staff","polearm","dagger","fist","mace","2mace"]][cls];
+  if(kind&&prof&&!prof.includes(kind))return "職業武器類型資格不符";
+ }
  if(!/副手|盾牌|off.hand/i.test(slot))return "";
  if(/盾牌|shield/i.test(type)&&![1,2,3,4,5,6,16,17,18].includes(n))return "此職業無盾牌資格";
  if(/持有|副手物品|法器|書籍|held in off.hand|off.hand frill|盾牌|shield/i.test(type))return "";
@@ -512,9 +519,9 @@ function weaponSets(items,eligible,kind){
  }
  return rows;
 }
-function weaponSetScore(items,weights,hit={}){
+function weaponSetScore(items,weights,hit={},id=""){
  const parts={};let incomplete=false,rawHit=0;
- for(const x of items){const result=modelScore(x,weights,{});incomplete||=result.incomplete;for(const [k,v] of Object.entries(result.parts))if(k!=="命中機率")parts[k]=(parts[k]||0)+v;
+ for(const x of items){const result=modelScore(x,weights,{},id);incomplete||=result.incomplete;for(const [k,v] of Object.entries(result.parts))if(k!=="命中機率")parts[k]=(parts[k]||0)+v;
  if(Number.isFinite(x.stats?.["命中機率"]))rawHit+=x.stats["命中機率"];}
  const base=(Number.isFinite(hit.base)?Math.max(0,hit.base):0)+(Number.isFinite(hit.talent)?Math.max(0,hit.talent):0);
  const usable=Number.isFinite(hit.cap)?Math.min(rawHit,Math.max(0,hit.cap-base)):rawHit;
@@ -532,7 +539,7 @@ function weaponSetView(spec,model){
   out.replaceChildren();if(!rows.length){out.append(node("p","尚無符合目前構築的完整武器組合。"));return;}
   if(!model){out.append(node("p","尚未儲存此構築的權重，不產生武器組合分數或新排名。以下依既有候選順序供查證。","gt-muted"));}
   const hit={base:Math.max(0,Number(base.value)||0),talent:Math.max(0,Number(talent.value)||0),cap:cap.value===""?null:Math.max(0,Number(cap.value)||0)};
-  const list=rows.map(r=>({...r,review:r.items.some(x=>!!x.review),score:model?weaponSetScore(r.items,effectiveGearWeights(id,model.weights),hit):null}));
+  const list=rows.map(r=>({...r,review:r.items.some(x=>!!x.review),score:model?weaponSetScore(r.items,effectiveGearWeights(id,model.weights),hit,id):null}));
   if(model)list.sort((a,b)=>Number(a.review)-Number(b.review)||Number(a.score.incomplete)-Number(b.score.incomplete)||b.score.total-a.score.total);
   out.append(node("p","符合條件的武器組合："+list.length+" 組","gt-muted"));
   for(const [i,r] of list.slice(0,limit).entries()){
@@ -2046,7 +2053,7 @@ function combatGearView(parent,id,build,nativeView){
  const spec=bySpec.get(id);if(!spec)return;
  const c=box(parent,"配裝匯出與原生模擬串接","由本站候選選擇裝備，匯出固定 17 格 EquipmentSpec，或替換已取得的個人 RaidSimRequest 的裝備；不自動宣稱 BiS。");
  const saved=savedModel(id),weights=effectiveGearWeights(id,saved?.weights||{}),hasModel=!!saved&&Object.values(weights).some(v=>v>0);
- const compare=(a,b)=>Number(!!a.review)-Number(!!b.review)||(hasModel?Number(a.model.incomplete)-Number(b.model.incomplete)||b.model.total-a.model.total:0)||Number(!!b.priority)-Number(!!a.priority)||(a.rank||999)-(b.rank||999);
+ const compare=(a,b)=>Number(!!a.review)-Number(!!b.review)||(hasModel?Number(a.model.incomplete)-Number(b.model.incomplete)||(!a.model.incomplete&&!b.model.incomplete?b.model.total-a.model.total:0):0)||Number(!!b.priority)-Number(!!a.priority)||(a.rank||999)-(b.rank||999);
  const slots=[...expandCandidateSlots(spec)].map(([name,items])=>({name,items:items.filter(x=>allowed(id,x)).map(x=>hasModel?{...x,model:modelScore(x,weights,saved.hitBySlot?.[name],id)}:x).sort(compare)}));
  const partition=auditWeaponGroups(slots,compare),mode=select((partition.modes.length?partition.modes:["one"]).map(m=>[m,m==="two"?"雙手武器":"單手／副手"]));
  const key="gt-combat-gear-v1:"+id+":"+build,output=node("textarea"),request=node("textarea"),msg=node("p","","gt-muted"),editor=node("div"),selected=new Map(),modifiers=new Map();
@@ -2284,7 +2291,7 @@ function nativeWeaponVariants(before,after,meta){
 // Compare only actions present in both engine outputs; absent actions are not
 // assumed to be zero, because some engines omit metrics or truncate action rows.
 function combatActionDelta(a,b,metric,duration){
- if(!Array.isArray(a)||!Array.isArray(b)||!["damage","threat","healing"].includes(metric)||!Number.isFinite(duration)||duration<=0)return [];
+ if(!Array.isArray(a)||!Array.isArray(b)||!["damage","threat","healing","shielding"].includes(metric)||!Number.isFinite(duration)||duration<=0)return [];
  const key=x=>JSON.stringify([x.owner,x.kind,x.id,x.tag??0,x.rank??0,x.passive===true]);
  function index(rows){const m=new Map();for(const x of rows){if(!x||!Number.isFinite(x[metric])||x[metric]<0)continue;const k=key(x);if(m.has(k))m.set(k,null);else m.set(k,x);}return m;}
  const am=index(a),bm=index(b),out=[];
@@ -2382,10 +2389,11 @@ function nativeBrowserView(parent,id){
     if(batch.weaponComparison===true){
      const baseActions=batchActions.get(group.key+":0"),metric=summary.role==="tank"?"threat":summary.role==="heal"?"healing":"damage";
      for(const x of group.comparisons){
-      const d=node("details"),rows=combatActionDelta(baseActions,batchActions.get(group.key+":"+x.variant),metric,x.duration);
-      add(d,node("summary",x.name+"｜逐技能每秒差異"),node("p","每場平均技能總量除以戰鬥秒數；同技能ID／等級／tag／角色或寵物配對。缺少或重複記錄不當0；未計逐技能統計誤差。","gt-muted"));
-      for(const row of rows){const l=node("p"),label=row.owner+"｜"+(row.kind==="spellId"?"技能":row.kind==="itemId"?"物品":"動作")+" "+row.id+(row.tag?"［tag "+row.tag+"］":"")+(row.rank?" 等級 "+row.rank:"");if(["spellId","itemId"].includes(row.kind))l.append(link(label,"https://www.wowhead.com/forever/tw/"+(row.kind==="spellId"?"spell=":"item=")+row.id));else l.append(node("span",label));l.append(node("span","｜"+row.a.toFixed(2)+" → "+row.b.toFixed(2)+"（"+(row.delta>=0?"+":"")+row.delta.toFixed(2)+"／秒）"));d.append(l);}
-      if(!rows.length)d.append(node("p","沒有可配對的技能數據。","gt-muted"));part.append(d);
+      const d=node("details"),pick=select([["damage","技能傷害"],["threat","技能仇恨"],["healing","技能治療"],["shielding","護盾吸收"]]),out=node("div");pick.value=metric;
+      add(d,node("summary",x.name+"｜逐技能每秒差異"),field("技能比較指標",pick),node("p","每場平均技能總量除以戰鬥秒數；同技能ID／等級／tag／角色或寵物配對。缺少或重複記錄不當0；未計逐技能統計誤差。","gt-muted"),out);
+      function draw(){out.replaceChildren();const rows=combatActionDelta(baseActions,batchActions.get(group.key+":"+x.variant),pick.value,x.duration);
+      for(const row of rows){const l=node("p"),label=row.owner+"｜"+(row.kind==="spellId"?"技能":row.kind==="itemId"?"物品":"動作")+" "+row.id+(row.tag?"［tag "+row.tag+"］":"")+(row.rank?" 等級 "+row.rank:"");if(["spellId","itemId"].includes(row.kind))l.append(link(label,"https://www.wowhead.com/forever/tw/"+(row.kind==="spellId"?"spell=":"item=")+row.id));else l.append(node("span",label));l.append(node("span","｜"+row.a.toFixed(2)+" → "+row.b.toFixed(2)+"（"+(row.delta>=0?"+":"")+row.delta.toFixed(2)+"／秒）"));out.append(l);}
+      if(!rows.length)out.append(node("p","沒有可配對的技能數據。","gt-muted"));}pick.addEventListener("change",draw);draw();part.append(d);
      }
     }
     const ignored=group.rows.filter(x=>x.error||x.variant>0&&!group.comparisons.some(y=>y.variant===x.variant));if(ignored.length)part.append(node("p","無法比較："+ignored.map(x=>x.name).join("、"),"gt-muted"));
