@@ -28,7 +28,7 @@ const server=http.createServer((req,res)=>{
   await page.route("**/combat-requests/spec-26-0123456789abcdef.json",route=>route.fulfill({json:{type:"SimTypeIndividual",raid:{parties:[{players:[{feralCatDruid:{},rotation:{type:"TypeAPL"},equipment:{items:Array.from({length:17},()=>({}))},talentsString:"fixture"}]}]},encounter:{duration:180,targets:[{}]},simOptions:{iterations:1000}}}));
   // Explicit UI-only fixtures. Real engine runs in wasm-browser-smoke.cjs.
   await page.route("**/native-engine/manifest.json",route=>route.fulfill({json:{format:"tomb-wasm/1",commit:"3b9c125a9b1387cd53ce2bb12969e0c6b54b813e",verified:true,browserVerified:true}}));
-  await page.route("**/native-engine/items.json",route=>route.fulfill({json:{items:{...Object.fromEntries(Array.from({length:1001},(_,i)=>[100000+i,[1,0,0,2]])),19323:[13,4,4,0],19106:[13,4,6,0],123456789:[1,0,0,2]},enchants:{22:true},suffixes:{"-15":true}}}));
+  await page.route("**/native-engine/items.json",route=>route.fulfill({json:{metadataVersion:2,items:{...Object.fromEntries(Array.from({length:1001},(_,i)=>[100000+i,[1,0,0,2,0,60]])),19323:[13,4,4,0,0,60],19106:[13,4,6,0,0,60],123456789:[1,0,0,2,0,60],123456788:[13,4,9,0,0,60]},enchants:{22:true},suffixes:{"-15":true}}}));
   await page.route("**/combat-templates.json",route=>route.fulfill({json:{commit:"3b9c125a9b1387cd53ce2bb12969e0c6b54b813e",templates:[{spec:"spec-26",label:"貓德測試範本",requestFile:"combat-requests/spec-26-0123456789abcdef.json"}]}}));
   await page.route("**/item-icons.json",route=>route.fulfill({json:{build:"1.60.1.71139",items:{"19323":"fixture_mace","252484":"fixture_missing"}}}));
   await page.route("https://wow.zamimg.com/images/wow/icons/medium/fixture_mace.jpg",route=>route.fulfill({contentType:"image/svg+xml",body:'<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36"><rect width="36" height="36" fill="green"/></svg>'}));
@@ -381,6 +381,11 @@ const server=http.createServer((req,res)=>{
   assert.equal(await lab.getByRole("button",{name:"在本站開始模擬",exact:true}).isDisabled(),false);
   await lab.getByText("核對17格裝備與附魔",{exact:true}).click();
   assert.ok(await lab.getByText(/詞綴 -15/).isVisible());
+  assert.ok(await lab.getByText(/已啟用物品等級、職業限定及武器類型檢查/).isVisible());
+  await characterArea.fill(JSON.stringify({class:"druid",spec:"feral",flavor:"forever",level:60,gear:{items:[{id:123456788}]}}));
+  await lab.getByRole("button",{name:"匯入並核對角色",exact:true}).click();
+  await lab.getByText(/匯入失敗：近戰武器類型不符職業資格/).waitFor({state:"visible"});
+  assert.equal(await lab.getByRole("button",{name:"在本站開始模擬",exact:true}).isDisabled(),true);
   // A stale file read must never overwrite a newer manual paste.
   const upload=lab.getByLabel("上傳角色 JSON",{exact:true});
   await upload.evaluate(input=>{
