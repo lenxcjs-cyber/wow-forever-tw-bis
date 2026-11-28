@@ -1451,3 +1451,7 @@ assert.equal(canonicalRow.stats["致命一擊等級"],14);assert.equal(canonical
 assert.equal(expansion.gearType({slot:"Finger",subclass:"Miscellaneous"}),"戒指");
 assert.equal(weaponDisplay.auditEquipmentChoices([{name:"頭部",items:[{id:1,model:{total:0}},{id:2,model:{total:10}}]}])[0].featured.id,2);
 console.log("PASS: unified role spell-power scoring, canonical legacy stats and farmable BoE budget path");
+
+const suffixRef=expansion.referenceCatalogAudit({id:"spec-1"},[{specs:["spec-1"],items:[{slot:"head",id:9301,suffix:"of_strength"}]}],referenceFixture);assert.ok(suffixRef[0].reason.includes("隨機詞綴"));
+const numericSuffixRef=expansion.referenceCatalogAudit({id:"spec-1"},[{specs:["spec-1"],items:[{slot:"head",id:9301,randomSuffix:-5}]}],referenceFixture);assert.ok(numericSuffixRef[0].reason.includes("隨機詞綴"));
+console.log("PASS: upstream random suffix references remain unranked until verified");

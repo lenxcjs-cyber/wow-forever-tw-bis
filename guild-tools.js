@@ -1181,6 +1181,7 @@ function referenceCatalogAudit(spec,sets,data){
    else if(catalogRoleReason(spec.id,item))reason=catalogRoleReason(spec.id,item);
    else if(catalogPreRaidReason(item))reason=catalogPreRaidReason(item);
    else if(!catalogSourceRecorded(item))reason="來源未確認、數值推定或資料衝突";
+   else if(ref.suffix||ref.randomSuffix)reason="隨機詞綴需核對實際屬性，不能以無詞綴物品計分";
    else if(seen.has(String(item.id))||questChoiceConflicts(item.id,seen))reason="重複、唯一群組或任務互斥";
    if(item&&!reason)seen.add(String(item.id));
    rows.push({set,ref,item,position,reason});
@@ -1193,7 +1194,7 @@ function catalogLegacyReview(spec,slots,data,profile="theory"){
  for(const [slot,items] of slots){
   out.set(slot,items.flatMap(x=>{
    const record=index.get(String(x.id)),roleReason=catalogRoleReason(spec.id,record||x)||catalogRoleReason(spec.id,x),phaseReason=catalogPreRaidReason(record||x)||catalogPreRaidReason(x);
-   if(roleReason||phaseReason||catalogFactionReason(record||x)||catalogFactionReason(x)||profile==="budget"&&(!record||!catalogPlanSourceAllowed(record,{profile})))return [];
+   if(roleReason||phaseReason||catalogFactionReason(record||x)||catalogFactionReason(x)||profile==="budget"&&(!record||!catalogPlanSourceAllowed(record,{profile})||catalogBudgetReason(x)))return [];
    if(!data)return [x];
    if(!record)return [{...x,review:x.review||"客戶端全目錄未找到；舊資料只供查證"}];
    const position=candidateCatalogPosition(x,record);
@@ -1720,7 +1721,7 @@ function bisReferenceView(spec){
    for(const list of groups.values()){
     const {set}=list[0],detail=node("details"),passed=list.filter(r=>!r.reason).length;
     add(detail,node("summary",set.variant+"｜"+({default:"預設",reference:"參考",budget:"預算","pre-raid":"團本前"}[set.kind]||"參考")+"｜"+passed+"/"+list.length),link("固定版本原始整套檔案","https://github.com/wowsims/forever/blob/"+refs.commit+"/"+set.path),node("p","目前構築："+buildFor(spec.id)+"；上游天賦、種族、陣營、套裝門檻和目標仍須獨立比對。","gt-muted"));
-    for(const row of list){const p=node("div",undefined,"gt-card");add(p,node("p",(row.position||row.ref.slot)+"｜"+(row.reason?"未通過："+row.reason:"通過有限資格及來源檢查"+(known.has(String(row.item.id))?"｜本站已收錄":"｜本站尚未收錄，建議比較")),"gt-muted"));if(row.item)add(p,link(zhItem(row.item)+"（"+row.item.id+"）","https://www.wowhead.com/forever/tw/item="+row.item.id),node("p",row.item.source_summary||"取得來源待核","gt-muted"));else p.append(node("p",String(row.ref.id||row.ref.key||"未知物品")));if(row.item&&!row.reason)p.append(button("送入實戰單件比較",()=>queueCatalogCandidate(spec,row.item,row.position)));detail.append(p);}
+    for(const row of list){const p=node("div",undefined,"gt-card");add(p,node("p",(row.position||row.ref.slot)+"｜"+(row.reason?"未通過："+row.reason:"通過有限資格及來源檢查"+(known.has(String(row.item.id))?"｜本站已收錄":"｜本站尚未收錄，建議比較")),"gt-muted"));if(row.item)add(p,link(zhItem(row.item)+"（"+row.item.id+"）","https://www.wowhead.com/forever/tw/item="+row.item.id),node("p",row.item.source_summary||"取得來源待核","gt-muted"));else p.append(node("p",String(row.ref.id||row.ref.key||"未知物品")));if(row.ref.suffix||row.ref.randomSuffix)p.append(node("p","原始隨機詞綴："+String(row.ref.suffix||row.ref.randomSuffix)+"；須核對實際裝備，不可自動套用。","gt-muted"));if(row.item&&!row.reason)p.append(button("送入實戰單件比較",()=>queueCatalogCandidate(spec,row.item,row.position)));detail.append(p);}
     out.append(detail);
    }
   }catch(e){started=false;out.replaceChildren(node("p","核對資料暫時無法讀取；收合再開可重試。","gt-muted"));}
@@ -1729,7 +1730,7 @@ function bisReferenceView(spec){
 }
 function bisSourceReviewView(spec){
  const d=node("details",undefined,"gt-card gt-bis-source-review");add(d,node("summary","11/29 BiS 交叉查證與推薦原則"),node("p","團本前候選；攻略、權重計算及模擬分開看。外部網站可能使用不同版本、陣營、構築或63級目標，不直接抄排名。","gt-muted"));
- for(const [label,url] of [...(bisReviewSources[spec.id]||[]),["Method 職業指南總覽","https://www.method.gg/wow-forever/class-guides"],["The Forever Era 全職業權重清單","https://theforeverera.com/zh-tw/bis/"],["ForeverWoW.gg 繁中清單","https://foreverwow.gg/tw/"],["METAMMO 團本前清單","https://metammo.com/wow-forever/bis"],["Forever BiS（11/27，1.60.1.71139）","https://foreverbis.net/"],["Zockify（11/27，分陣營）","https://www.zockify.com/forever/bis/"],["WoWForeverBiS（11/28，全28專精）","https://wowforeverbis.com/bis/"],["Infinity Sims（原生引擎參考）","https://infinitysims.org/"],["WoWSims 固定版本原始資料","https://github.com/wowsims/forever/tree/"+combatPresetCommit+"/ui/specs"],["Method 貨幣飾品唯一裝備規則","https://www.method.gg/wow-forever/tarnished-undermine-reals-in-wow-forever-how-to-farm-them-and-all-items"],["RaidDex 套裝、聲望及聖物參考","https://raiddex.com/en/wow-forever/guides/pre-raid-bis"]])add(d,link(label,url),node("p",""));
+ for(const [label,url] of [...(bisReviewSources[spec.id]||[]),["Method 職業指南總覽","https://www.method.gg/wow-forever/class-guides"],["The Forever Era 全職業權重清單","https://theforeverera.com/zh-tw/bis/"],["ForeverWoW.gg 繁中清單","https://foreverwow.gg/tw/"],["METAMMO 團本前清單","https://metammo.com/wow-forever/bis"],["Forever BiS（11/27，1.60.1.71139）","https://foreverbis.net/"],["MMONerds（11/28 貓德配裝與替代裝備）","https://mmonerds.com/guides/wow-forever-feral-druid-dps-bis/"],["增強薩滿玩家模擬（尚在更新）","https://mobalytics.gg/wow-forever/profile/nicktew/guides/enhance-pre-raid-bis"],["Zockify（11/27，分陣營）","https://www.zockify.com/forever/bis/"],["WoWForeverBiS（11/28，全28專精）","https://wowforeverbis.com/bis/"],["Infinity Sims（原生引擎參考）","https://infinitysims.org/"],["WoWSims 固定版本原始資料","https://github.com/wowsims/forever/tree/"+combatPresetCommit+"/ui/specs"],["Method 貨幣飾品唯一裝備規則","https://www.method.gg/wow-forever/tarnished-undermine-reals-in-wow-forever-how-to-farm-them-and-all-items"],["RaidDex 套裝、聲望及聖物參考","https://raiddex.com/en/wow-forever/guides/pre-raid-bis"]])add(d,link(label,url),node("p",""));
  if(feralSpec(spec.id))add(d,node("p","官方已確認野性形態採裝備武器DPS；不要使用仍宣稱貓形態武器傷害無效的舊經典版攻略。","gt-muted"),link("暴雪官方機制","https://worldofwarcraft.blizzard.com/en-us/news/24301515"));
  return d;
 }

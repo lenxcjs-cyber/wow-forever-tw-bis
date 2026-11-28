@@ -37,28 +37,58 @@ SETS = [
 ([26],"druid/feralcat","pre_raid","cat","pre-raid"),
 ([27],"druid/feralbear","default","bear","default"),
 ]
+EXTRA = [
+([15],"ui/specs/priest/dps/defaults.siml","shadow","default"),
+([17],"ui/specs/shaman/enhancement/builds/default.build.json","enhancement","default"),
+([25],"ui/specs/druid/balance/defaults.siml","balance","default"),
+]
 def read_gear(path):
     if path.suffix == ".json":
-        items = json.loads(path.read_text())["items"]
-        if len(items) != 17:
+        raw = json.loads(path.read_text())
+        items = raw.get("items")
+        if items is None:
+            items = raw["player"]["equipment"]["items"]
+        if not isinstance(items,list) or len(items) != 17:
             raise ValueError("expected 17 positions")
-        return [{"slot": slot, "id": x["id"]} for slot,x in zip(SLOTS,items)
-                if isinstance(x,dict) and type(x.get("id")) is int and x["id"] > 0]
+        rows=[]
+        for slot,x in zip(SLOTS,items):
+            if not isinstance(x,dict) or type(x.get("id")) is not int or x["id"] <= 0:
+                continue
+            row={"slot":slot,"id":x["id"]}
+            if type(x.get("randomSuffix")) is int and x["randomSuffix"]:
+                row["randomSuffix"]=x["randomSuffix"]
+            rows.append(row)
+        return rows
+    lines=path.read_text().splitlines()
+    # Full SIML contains several sections: read only gear, not item uses or swaps.
+    gear_header=next((i for i,l in enumerate(lines) if l.strip()=="gear:"),None)
+    if gear_header is not None:
+        lines=lines[gear_header+1:]
+        end=next((i for i,l in enumerate(lines) if l and not l[0].isspace()),len(lines))
+        lines=lines[:end]
     rows=[]
-    for line in path.read_text().splitlines():
+    for line in lines:
         match=re.match(r"^\s*(\w+)\s+([a-z0-9_]+)(?:\s|$)",line,re.I)
         if match and match[1] in SLOTS:
-            rows.append({"slot":match[1],"key":match[2]})
+            row={"slot":match[1],"key":match[2]}
+            rest=line[match.end():].strip()
+            suffix=re.match(r"^(of_[a-z0-9_]+)(?:\s|$)",rest,re.I)
+            if suffix:
+                row["suffix"]=suffix[1]
+            rows.append(row)
     if len({r["slot"] for r in rows}) != len(rows):
         raise ValueError("duplicate position")
     return rows
 
 def build(root):
     sets,missing=[],[]
+    jobs=[]
     for specs,folder,name,variant,kind in SETS:
         stem=Path("ui/specs")/folder/"gear_sets"/(name+".gear")
         paths=[stem.with_suffix(".gear"+ext) for ext in (".json",".siml")]
-        path=next((p for p in paths if (root/p).is_file()),None)
+        jobs.append((specs,next((p for p in paths if (root/p).is_file()),None),variant,kind))
+    jobs.extend((specs,Path(path),variant,kind) for specs,path,variant,kind in EXTRA)
+    for specs,path,variant,kind in jobs:
         try:
             if path is None: raise ValueError("missing file")
             items=read_gear(root/path)
@@ -67,7 +97,9 @@ def build(root):
                          "kind":kind,"path":str(path),"items":items})
         except (ValueError,KeyError,TypeError,OSError) as e:
             missing.append({"variant":variant,"reason":str(e)})
-    return {"format":1,"commit":COMMIT,"sets":sets,"missing":missing}
+    covered={spec for row in sets for spec in row["specs"]}
+    return {"format":1,"commit":COMMIT,"sets":sets,"missing":missing,
+            "uncovered":[f"spec-{n}" for n in range(1,29) if f"spec-{n}" not in covered]}
 
 if __name__=="__main__":
     data=build(Path(sys.argv[1]))
