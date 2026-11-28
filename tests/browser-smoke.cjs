@@ -92,6 +92,24 @@ const server=http.createServer((req,res)=>{
     assert.ok(expected.length,"missing catalog "+id);
     await page.waitForFunction(({expected})=>{const e=document.getElementById("gt-build-select");return !!e&&JSON.stringify(Array.from(e.options).map(o=>o.value).sort())===JSON.stringify(expected);},{expected});
     await page.locator('#guild-tools button[data-tab="audit"]').click();
+    const caster=[15,16,19,20,21,22,23,24,25].includes(Number(id.split("-")[1]));
+    if(caster){
+     const state=page.locator(".gt-caster-catalog-status");
+     await state.waitFor({state:"visible"});
+     await page.waitForFunction(()=>["ready","failed"].includes(document.querySelector(".gt-caster-catalog-status")?.dataset.state),null,{timeout:45000});
+     const ready=await state.getAttribute("data-state");
+     const cards=await page.locator(".gt-bis-slot .gt-bis-name").evaluateAll(nodes=>nodes.map(n=>n.getAttribute("href")));
+     assert.ok(cards.every(h=>h?.includes("wowhead.com/forever/tw/item=")),id+" legacy gear must not reappear");
+     if(ready==="failed")assert.equal(cards.length,0,id+" failed catalog must not show old recommendations");
+     if(fs.existsSync(path.join(root,"gear-catalog.json"))){
+      assert.equal(ready,"ready",id+" generated catalog must load");
+      const actual=JSON.parse(fs.readFileSync(path.join(root,"gear-catalog.json"),"utf8"));
+      const byId=new Map(actual.items.map(x=>[String(x.id),x]));
+      for(const h of cards){const item=byId.get(h.split("item=")[1]);assert.ok(item,id+" recommendation must exist in catalog");assert.ok(!(Number(item.healing)>0),id+" dedicated healing item "+item.id);}
+      const featured=await page.locator(".gt-bis-slot[data-featured-id]").count();
+      assert.ok(featured>0,id+" no output replacements from available catalog");
+     }
+    }
     assert.ok(await page.locator(".gt-bis-slot").count()>0,"missing candidate cards "+id);
     const weaponMode=page.locator("#gt-gear-weapon-mode");
     const verifyWeaponView=async()=>{const names=await page.locator(".gt-bis-slot h4").allTextContents();assert.ok(!(names.some(n=>/雙手武器/.test(n))&&names.some(n=>/主手武器|副手物品/.test(n))),"mutually exclusive weapon slots rendered together "+id);
