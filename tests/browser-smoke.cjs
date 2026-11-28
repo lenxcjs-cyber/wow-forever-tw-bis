@@ -28,7 +28,7 @@ const server=http.createServer((req,res)=>{
   await page.route("**/combat-requests/spec-26-0123456789abcdef.json",route=>route.fulfill({json:{type:"SimTypeIndividual",raid:{parties:[{players:[{feralCatDruid:{},rotation:{type:"TypeAPL"},equipment:{items:Array.from({length:17},()=>({}))},talentsString:"fixture"}]}]},encounter:{duration:180,targets:[{}]},simOptions:{iterations:1000}}}));
   // Explicit UI-only fixtures. Real engine runs in wasm-browser-smoke.cjs.
   await page.route("**/native-engine/manifest.json",route=>route.fulfill({json:{format:"tomb-wasm/1",commit:"3b9c125a9b1387cd53ce2bb12969e0c6b54b813e",verified:true,browserVerified:true}}));
-  await page.route("**/native-engine/items.json",route=>route.fulfill({json:{items:{...Object.fromEntries(Array.from({length:1001},(_,i)=>[100000+i,[1,0,0,2]])),19323:[13,4,4,0],123456789:[1,0,0,2]},enchants:{22:true},suffixes:{"-15":true}}}));
+  await page.route("**/native-engine/items.json",route=>route.fulfill({json:{items:{...Object.fromEntries(Array.from({length:1001},(_,i)=>[100000+i,[1,0,0,2]])),19323:[13,4,4,0],19106:[13,4,6,0],123456789:[1,0,0,2]},enchants:{22:true},suffixes:{"-15":true}}}));
   await page.route("**/combat-templates.json",route=>route.fulfill({json:{commit:"3b9c125a9b1387cd53ce2bb12969e0c6b54b813e",templates:[{spec:"spec-26",label:"貓德測試範本",requestFile:"combat-requests/spec-26-0123456789abcdef.json"}]}}));
   await page.route("**/item-icons.json",route=>route.fulfill({json:{build:"1.60.1.71139",items:{"19323":"fixture_mace","252484":"fixture_missing"}}}));
   await page.route("https://wow.zamimg.com/images/wow/icons/medium/fixture_mace.jpg",route=>route.fulfill({contentType:"image/svg+xml",body:'<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36"><rect width="36" height="36" fill="green"/></svg>'}));
@@ -416,6 +416,32 @@ const server=http.createServer((req,res)=>{
   await handButton.click();
   assert.ok(await lab.getByText("武器比較失敗：沒有武器變更",{exact:true}).isVisible());
   console.log("PASS: weapon hand research and controlled comparison entry rejects unchanged weapons");
+  // Mock ONLY the worker output to exercise the new UI/download path. The actual
+  // engine is separately tested by wasm-browser-smoke.cjs.
+  await page.evaluate(()=>{
+   window.gtRealWorker=window.Worker;
+   window.Worker=class{
+    constructor(){this.stopped=false;setTimeout(()=>{if(!this.stopped)this.onmessage?.({data:{type:"ready"}});},0);}
+    terminate(){this.stopped=true;}
+    postMessage(msg){
+     const req=JSON.parse(msg.request),p=req.raid.parties.flatMap(q=>q.players||[]).find(x=>x.feralCatDruid),n=req.simOptions.iterations,d=req.encounter.duration,changed=p.equipment.items[14].id===19106;
+     const result={iterationsDone:n,avgIterationDuration:d,raidMetrics:{parties:[{players:[{name:"測試角色",dps:{avg:changed?150:100,stdev:1},actions:[{id:{spellId:5221,tag:14},targets:[{damage:n*d*(changed?15:10)}]}]}]}]}};
+     setTimeout(()=>{if(!this.stopped)this.onmessage?.({data:{type:"result",jobId:msg.jobId,result}});},0);
+    }
+   };
+  });
+  await lab.getByLabel("雙手武器",{exact:true}).selectOption("19106");
+  await handButton.click();
+  const reportBtn=lab.getByRole("button",{name:"下載武器逐技能比較報告",exact:true});
+  await reportBtn.waitFor({state:"visible"});
+  await lab.getByText("只換雙手武器｜逐技能每秒差異",{exact:true}).click();
+  assert.ok(await lab.getByText(/成功配對 1｜僅原始 0｜僅候選 0/).isVisible());
+  const handReportDownload=page.waitForEvent("download");await reportBtn.click();
+  const handReport=JSON.parse(fs.readFileSync(await (await handReportDownload).path(),"utf8"));
+  assert.equal(handReport.format,"tomb-weapon-actions/1");assert.equal(handReport.finished,true);
+  assert.equal(handReport.comparisons.length,1);assert.equal(handReport.comparisons[0].metrics.damage.rows[0].delta,5);
+  await page.evaluate(()=>{window.Worker=window.gtRealWorker;delete window.gtRealWorker;});
+  console.log("PASS: fixture-only browser weapon result rendering and downloadable per-skill delta");
   // Exercise navigation/validation only: actual worker execution is a separate real test.
   await lab.locator(".gt-combat-presets").getByText("DPS 123.45",{exact:true}).waitFor({state:"visible"});
   assert.ok(await lab.getByText("全28專精原生案例覆蓋：2 / 28",{exact:true}).isVisible());
