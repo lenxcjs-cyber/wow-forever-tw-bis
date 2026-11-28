@@ -685,6 +685,8 @@ assert.throws(()=>combat.combatEquipmentSpec([{name:"雙手武器",id:"1"},{name
 assert.throws(()=>combat.combatEquipmentSpec([{name:"戒指 1",id:"101"},{name:"戒指 2",id:"101"}],"one"));
 assert.throws(()=>combat.combatEquipmentSpec([{name:"肩部",id:"-1"}],"one"));
 assert.throws(()=>combat.combatEquipmentSpec([{name:"肩部",id:"1"},{name:"肩部",id:"2"}],"one"));
+for(const modifier of [{enchant:"12"},{randomSuffix:"-15"},{enchant:true}])assert.throws(()=>combat.combatEquipmentSpec([{name:"頭部",id:"",...modifier}],"one"),/空裝備欄/);
+assert.deepEqual(combat.combatEquipmentSpec([{name:"頭部",id:"",enchant:"0",randomSuffix:"0"}],"one").items[0],{});
 const gearRequest={type:"SimTypeIndividual",raid:{parties:[{players:[{dpsWarrior:{},rotation:{type:"TypeAPL"},equipment:{items:Array.from({length:17},(_,i)=>i===10?{id:101,enchant:88,randomSuffix:9}:i===14?{id:333,enchant:77}:{})},talentsString:"fixture",consumables:{foodId:12}}]}]},encounter:{targets:[{}],duration:180},simOptions:{iterations:1000}};
 const modifiedGear=combat.combatApplyEquipment(gearRequest,gearExport,"spec-1");
 const player=modifiedGear.raid.parties[0].players[0];
@@ -738,6 +740,8 @@ const twoCleared=combat.combatGearTrial(offhandTrial,gearExport,"spec-1","two",t
 assert.deepEqual(twoCleared.candidate.raid.parties[0].players[0].equipment.items[15],{});
 const nestedSwap=JSON.parse(JSON.stringify(gearRequest));nestedSwap.raid.parties[0].players[0].rotation.groups=[{actions:[{itemSwap:{}}]}];
 assert.throws(()=>combat.combatApplyEquipment(nestedSwap,gearExport,"spec-1"));
+const snakeSwap=JSON.parse(JSON.stringify(gearRequest));snakeSwap.raid.parties[0].players[0].rotation.groups=[{actions:[{item_swap:{}}]}];
+assert.throws(()=>combat.combatApplyEquipment(snakeSwap,gearExport,"spec-1"),/換裝/);
 console.log("PASS: catalog-to-combat gear bridge, explicit enchant/affix, A/B partial swap and weapon-mode guard");
 
 // Exact simultaneous minimum-piece constraints across disjoint sets, including two ring slots.
@@ -1056,6 +1060,8 @@ const actionB=[{...actionA[0],damage:720},{...actionA[1],damage:60},{owner:"角�
 assert.deepEqual(nativeImport.combatActionDelta(actionA,actionB,"damage",60).map(x=>[x.tag,x.a,x.b,x.delta]),[[1,10,12,2],[2,2,1,-1]]);
 assert.equal(nativeImport.combatActionDelta([...actionA,actionA[0]],actionB,"damage",60).length,1);
 assert.equal(nativeImport.combatActionDelta(actionA,actionB,"damage",0).length,0);
+assert.equal(nativeImport.combatActionDelta([{...actionA[0],damage:1e308}],[{...actionA[0],damage:1e308}],"damage",0.01).length,0);
+assert.equal(nativeImport.combatActionDelta([{...actionA[0],passive:true}],[{...actionB[0],passive:true}],"damage",60)[0].passive,true);
 assert.equal(nativeImport.combatActionDelta([{...actionA[0],shielding:120}],[{...actionB[0],shielding:180}],"shielding",60)[0].delta,1);
 assert.equal(nativeImport.combatActionDelta([{...actionA[0],owner:"寵物"}],actionB,"damage",60).length,0);
 assert.equal(nativeImport.combatActionDelta([{...actionA[0],rank:3}],actionB,"damage",60).length,0);
@@ -1123,6 +1129,15 @@ assert.throws(()=>nativeImport.nativeCharacterRequest({...addon,level:59},gearRe
 assert.throws(()=>nativeImport.nativeCharacterRequest({...addon,class:"mage"},gearRequest,"spec-1",metadata));
 assert.throws(()=>nativeImport.nativeCharacterRequest({...addon,spec:"fury"},gearRequest,"spec-1",metadata));
 const localReq=nativeImport.nativeBrowserRequest(imported.request,"spec-1","guild-5x50k",50);
+assert.deepEqual(nativeImport.nativeBrowserRequest(imported.request,"spec-1","guild-50k",50,1,metadata).raid.parties[0].players[0].equipment,nativeGear);
+const badGearRequest=JSON.parse(JSON.stringify(imported.request));badGearRequest.raid.parties[0].players[0].equipment.items[14].id=999999;
+assert.throws(()=>nativeImport.nativeBrowserRequest(badGearRequest,"spec-1","guild-50k",50,1,metadata),/缺少物品 ID/);
+for(const patch of [{enableItemSwap:true},{enable_item_swap:true},{itemSwap:{items:[{id:1}]}},{item_swap:{swap_sets:[{}]}},{rotation:{actions:[{item_swap:{}}]}}]){
+ const swapped=JSON.parse(JSON.stringify(imported.request));Object.assign(swapped.raid.parties[0].players[0],patch);
+ assert.throws(()=>nativeImport.nativeBrowserRequest(swapped,"spec-1","guild-50k",50),/換裝/);
+}
+const multipleSpecs=JSON.parse(JSON.stringify(imported.request));multipleSpecs.raid.parties[0].players[0].mage={};
+assert.throws(()=>nativeImport.nativeBrowserRequest(multipleSpecs,"spec-1","guild-50k",50),/職業/);
 assert.equal(localReq.simOptions.iterations,50);assert.equal(localReq.encounter.targets.length,5);
 assert.equal(localReq.raid.parties[0].players[0].inFrontOfTarget,false);
 assert.throws(()=>nativeImport.nativeBrowserRequest(imported.request,"spec-1","guild-50k",1001));
