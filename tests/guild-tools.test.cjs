@@ -115,7 +115,7 @@ const restored=new Function("localStorage",section("const rogueProfiles=","funct
 for(const id of ["spec-26","spec-27"]){assert.equal(restored.buildFor(id),"feral_onehand");assert.equal(restored.skillGate(id,{slot:"主手",type:"單手錘"}),"");assert.ok(restored.skillGate(id,{slot:"主手",type:"雙手錘"}));}
 console.log("PASS: feral alternative builds persist after reload");
 
-const expansion=new Function(section("const rogueProfiles=","function syncWeaponCards")+section("const expandedGear=","let gearCatalogPromise=")+";return {expandedGear,expandCandidateSlots,gearCatalogEligible,gearCatalogTags,gearClassIndex,gearType,catalogDiff,catalogWeightScore,catalogWeightCoverage,catalogSameSlot,catalogCandidateFilter,catalogSourceRecorded,normalizeGearCatalog,validGearCatalog,catalogSlotCheck,candidateCatalogPosition,catalogHasSpecial,catalogPlanSourceAllowed,catalogArmorPlan,catalogSetPools,catalogSetOptions,catalogSetAlternative,catalogSetCounts,catalogSetTradeoff,catalogPlanText,catalogWeaponPlan,catalogWeaponScore,catalogRankableWeights,catalogPositionRankScore,catalogPositionCompare,effectiveGearWeights,omittedFeralWeights,feralDpsReady,candidateCatalogCheck,acquisitionMatches,allowed,buildChoice};")();
+const expansion=new Function(section("const rogueProfiles=","function syncWeaponCards")+section("const expandedGear=","let gearCatalogPromise=")+";return {expandedGear,expandCandidateSlots,gearCatalogEligible,gearCatalogTags,gearClassIndex,gearType,catalogDiff,catalogWeightScore,catalogWeightCoverage,catalogSameSlot,catalogCandidateFilter,catalogSourceRecorded,normalizeGearCatalog,validGearCatalog,catalogSlotCheck,candidateCatalogPosition,catalogHasSpecial,catalogPlanSourceAllowed,catalogArmorPlan,catalogSetPools,catalogSetOptions,catalogSetAlternative,catalogSetCounts,catalogSetTradeoff,catalogPlanText,catalogWeaponPlan,catalogWeaponScore,catalogRankableWeights,catalogPositionRankScore,catalogPositionCompare,effectiveGearWeights,omittedFeralWeights,feralDpsReady,weaponHandProfile,omittedRoleWeaponWeights,candidateCatalogCheck,acquisitionMatches,allowed,buildChoice};")();
 const cat={id:"spec-26",slots:new Map([["主手 / 單手武器",[]],["雙手武器",[]],["戒指1",[]],["戒指2",[]],["胸部",[]]])};
 const catSlots=expansion.expandCandidateSlots(cat);
 assert.equal(catSlots.get("雙手武器").find(x=>x.id==="19323").wm["每秒傷害"],"56.5");
@@ -428,7 +428,7 @@ console.log("PASS: strict weapon slot reconciliation and empty effect handling")
 const feralWeights={"敏捷":1,"武器DPS":10,"雙手DPS":2};
 assert.deepEqual(expansion.effectiveGearWeights("spec-26",feralWeights),feralWeights);
 assert.deepEqual(expansion.effectiveGearWeights("spec-27",feralWeights),feralWeights);
-assert.deepEqual(expansion.effectiveGearWeights("spec-28",feralWeights),feralWeights);
+assert.deepEqual(expansion.effectiveGearWeights("spec-28",feralWeights),{"敏捷":1});
 assert.deepEqual(expansion.omittedFeralWeights("spec-26",{...feralWeights,"副手DPS":1,"遠程DPS":2}),["副手DPS","遠程DPS"]);
 assert.deepEqual(expansion.effectiveGearWeights("spec-26",{...feralWeights,"副手DPS":1,"遠程DPS":2}),feralWeights);
 const feralWeapons=[{...weaponForPlan(501,"Two-Hand","Two-Handed Mace",100),agility:1},{...weaponForPlan(502,"Two-Hand","Two-Handed Mace",10),agility:20}];
@@ -450,6 +450,15 @@ assert.equal(reasons.bisItemReason("spec-26",{id:19323}).refs.length,2);
 assert.ok(reasons.bisItemReason("spec-27",{id:18531}).reason.includes("護甲"));
 assert.ok(reasons.bisItemReason("spec-11",{id:871}).reason.includes("觸發"));
 console.log("PASS: recommendation reasons for every spec and cited weapon alternatives");
+for(let i=1;i<=28;i++){const p=expansion.weaponHandProfile("spec-"+i);assert.ok(p&&p.slice(0,4).every(x=>typeof x==="string"&&x.length>0));}
+assert.equal(expansion.weaponHandProfile("spec-29"),null);
+for(const i of [4,13,14,15,16,18,19,20,21,22,23,24,25,28])assert.deepEqual(expansion.effectiveGearWeights("spec-"+i,{"法術能量":2,"武器DPS":1,"主手DPS":2,"副手DPS":3,"雙手DPS":4,"遠程DPS":5}),{"法術能量":2});
+for(const i of [7,8]){assert.deepEqual(expansion.effectiveGearWeights("spec-"+i,{"武器DPS":2,"敏捷":1}),{"敏捷":1,"遠程DPS":2});assert.deepEqual(expansion.effectiveGearWeights("spec-"+i,{"主手DPS":3,"遠程DPS":2}),{"遠程DPS":2});}
+assert.deepEqual(expansion.effectiveGearWeights("spec-2",{"武器DPS":2}),{"主手DPS":2,"副手DPS":2});
+assert.deepEqual(expansion.effectiveGearWeights("spec-17",{"武器DPS":2,"副手DPS":3}),{});
+assert.deepEqual(expansion.effectiveGearWeights("spec-3",{"武器DPS":1}),{"主手DPS":1});
+assert.ok(expansion.omittedRoleWeaponWeights("spec-15",{"武器DPS":2}).includes("武器DPS"));
+console.log("PASS: all 28 weapon profiles and role-specific weapon weight mapping");
 
 const sourceItems=[itemForPlan(601,"Head","Plate",50,{required_reputation:"Frostwolf - Exalted",source_summary:"Vendor"}),itemForPlan(602,"Head","Leather",20,{bonding:"Binds when equipped"}),itemForPlan(603,"Head","Plate",30,{bonding:"Binds when picked up"})];
 assert.equal(expansion.catalogArmorPlan({id:"spec-2"},sourceItems,planProf,{"敏捷":1}).total,50);
@@ -1003,7 +1012,7 @@ console.log("PASS: equal-slot coverage for set wins, duplicate bonus rejection, 
 
 // Forever addon exports can be compact and carry signed random_suffix IDs.
 // Use the pinned native item types rather than guessing positional slots.
-const nativeImport=new Function("const gearClassIndex=id=>Math.min(8,Math.floor((Number(id.split('-')[1])-1)/3));"+section("function questChoiceGroup(","function questSourceText(")+section("const combatPaths=","function nativeBrowserView(")+";return {nativeImportGear,nativeCharacterRequest,nativeBrowserRequest,nativeBrowserResult,nativeBrowserBatchJobs,nativeCanonicalJSON,combatEquipmentSpec,combatModifierValid,combatCandidateReplacement,combatBrowserActionRows};")();
+const nativeImport=new Function("const gearClassIndex=id=>Math.min(8,Math.floor((Number(id.split('-')[1])-1)/3));"+section("function questChoiceGroup(","function questSourceText(")+section("const combatPaths=","function nativeBrowserView(")+";return {nativeImportGear,nativeCharacterRequest,nativeBrowserRequest,nativeBrowserResult,nativeBrowserBatchJobs,nativeCanonicalJSON,combatEquipmentSpec,combatModifierValid,combatCandidateReplacement,combatBrowserActionRows,nativeWeaponVariants,combatActionDelta};")();
 const metadata={items:{1:[1,0,0,4],2:[11,0,0,0],3:[11,0,0,0],4:[12,0,0,0],5:[12,0,0,0],6:[13,4,9,0],7:[14,0,0,0],8:[13,3,7,0],9:[13,2,9,0]},enchants:{99:true},suffixes:{"-15":true}};
 const compactGear={items:[{id:1,random_suffix:-15},{id:2},{id:3},{id:4},{id:5},{id:6,enchant:99},{id:7}]};
 const nativeGear=nativeImport.nativeImportGear(compactGear,metadata);
@@ -1012,6 +1021,26 @@ assert.equal(nativeGear.items[10].id,2);assert.equal(nativeGear.items[11].id,3);
 assert.equal(nativeGear.items[12].id,4);assert.equal(nativeGear.items[13].id,5);
 assert.equal(nativeGear.items[14].id,6);assert.equal(nativeGear.items[15].id,undefined);assert.equal(nativeGear.items[16].id,7);
 assert.deepEqual(nativeImport.nativeImportGear(nativeGear,metadata),nativeGear);
+const weaponMeta={...metadata,items:{...metadata.items,10:[13,2,9,0],11:[13,2,9,0],12:[14,0,0,0],13:[13,4,9,0]}};
+const gearA=nativeImport.nativeImportGear({items:[{id:1},{id:9},{id:10},{id:7}]},weaponMeta);
+const gearB=nativeImport.nativeImportGear({items:[{id:1},{id:11},{id:8},{id:12}]},weaponMeta);
+const handPlan=nativeImport.nativeWeaponVariants(gearA,gearB,weaponMeta);
+assert.equal(handPlan.variants.length,4);
+assert.deepEqual(handPlan.variants.map(v=>v.name),["只換主手","只換副手","只換遠程／聖物","全部武器欄變更"]);
+for(const [i,v] of handPlan.variants.slice(0,3).entries()){assert.deepEqual(v.equipment.items.slice(0,14),gearA.items.slice(0,14));assert.equal(v.equipment.items[14+i].id,gearB.items[14+i].id);assert.equal(v.equipment.items.filter((x,j)=>x.id!==gearA.items[j].id).length,1);}
+const twoB=nativeImport.nativeImportGear({items:[{id:1},{id:13},{id:7}]},weaponMeta);
+assert.equal(nativeImport.nativeWeaponVariants(gearA,twoB,weaponMeta).variants[0].name,"主副手整組轉換");
+assert.equal(nativeImport.nativeWeaponVariants(gearA,twoB,weaponMeta).variants[0].equipment.items[15].id,undefined);
+const exchanged={items:gearA.items.map((x,i)=>i===14?gearA.items[15]:i===15?gearA.items[14]:x)};
+const exchangePlan=nativeImport.nativeWeaponVariants(gearA,exchanged,weaponMeta);assert.equal(exchangePlan.skipped.length,2);assert.equal(exchangePlan.variants.length,1);
+assert.throws(()=>nativeImport.nativeWeaponVariants(gearA,gearA,weaponMeta),/沒有武器變更/);
+assert.throws(()=>nativeImport.nativeWeaponVariants(gearA,{items:gearB.items.map((x,i)=>i===0?{}:x)},weaponMeta),/其他14格/);
+const actionA=[{owner:"角色",kind:"spellId",id:50,tag:1,rank:2,damage:600},{owner:"角色",kind:"spellId",id:50,tag:2,rank:2,damage:120},{owner:"角色",kind:"spellId",id:51,damage:500}];
+const actionB=[{...actionA[0],damage:720},{...actionA[1],damage:60},{owner:"角色",kind:"spellId",id:52,damage:500}];
+assert.deepEqual(nativeImport.combatActionDelta(actionA,actionB,"damage",60).map(x=>[x.tag,x.a,x.b,x.delta]),[[1,10,12,2],[2,2,1,-1]]);
+assert.equal(nativeImport.combatActionDelta([...actionA,actionA[0]],actionB,"damage",60).length,1);
+assert.equal(nativeImport.combatActionDelta(actionA,actionB,"damage",0).length,0);
+console.log("PASS: isolated hand swaps, atomic two-hand transitions, duplicate exchange safeguards and per-skill deltas");
 const gapGear={items:Array.from({length:17},(_,i)=>i===11?{id:3}:i===15?{id:9}:{})};
 assert.deepEqual(nativeImport.nativeImportGear(gapGear,metadata),gapGear);
 assert.throws(()=>nativeImport.nativeImportGear({items:[{id:6},{id:8}]},metadata));
