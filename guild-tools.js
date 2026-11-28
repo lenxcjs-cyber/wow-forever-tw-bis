@@ -669,7 +669,7 @@ function expandedSlot(kind,slots){
 let casterCatalogData=null;
 function expandCandidateSlots(spec){
  if(casterDpsSpec(spec.id))return casterCatalogSlots(spec,casterCatalogData,savedModel(spec.id)?.weights);
- return legacyCandidateSlots(spec);
+ return catalogLegacyReview(spec,legacyCandidateSlots(spec),casterCatalogData);
 }
 function legacyCandidateSlots(spec){
  const result=new Map(Array.from(spec.slots,([k,items])=>[k,items.filter(x=>String(x.id)!=="2915")]));
@@ -835,7 +835,7 @@ function catalogPreRaidReason(x){
 function catalogRoleReason(id,x){
  const n=Number(String(id).split("-")[1]);
  if(casterDpsSpec(id)&&casterHealingGear(x))return "法系輸出禁止推薦專用治療裝";
- if([1,2,6,7,8,9,10,11,12,17,26].includes(n)&&casterHealingGear(x))return "輸出構築排除專用治療裝";
+ if([1,2,6,7,8,9,10,11,12,17,26].includes(n)&&(Number(x?.healing)>0||casterHealingReview(x?.stats)||/increases? (?:your )?healing|healing done by|heal(?:s)? (?:an ally|a friendly target)|提高治療|增加治療/i.test(String(x?.effects||"").replace(/damage and healing/ig,"shared spell power"))))return "輸出構築排除專用治療裝";
  return "";
 }
 function catalogPlanSourceAllowed(x,options={}){
@@ -1157,19 +1157,19 @@ function referenceCatalogAudit(spec,sets,data){
  return rows;
 }
 function catalogLegacyReview(spec,slots,data){
- if(!data)return slots;
- const index=referenceCatalogIndex(data.items).ids,out=new Map();
+ const index=referenceCatalogIndex(data?.items||[]).ids,out=new Map();
  for(const [slot,items] of slots){
   out.set(slot,items.flatMap(x=>{
-   const record=index.get(String(x.id)),roleReason=catalogRoleReason(spec.id,record||x),phaseReason=catalogPreRaidReason(record||x);
+   const record=index.get(String(x.id)),roleReason=catalogRoleReason(spec.id,record||x)||catalogRoleReason(spec.id,x),phaseReason=catalogPreRaidReason(record||x)||catalogPreRaidReason(x);
    if(roleReason||phaseReason)return [];
+   if(!data)return [x];
    if(!record)return [{...x,review:x.review||"客戶端全目錄未找到；舊資料只供查證"}];
    const position=candidateCatalogPosition(x,record);
    if(!gearCatalogEligible(spec,record,data.prof,position)||catalogSlotCheck(x,record)!==true)return [];
    if(!catalogSourceRecorded(record))return [{...x,review:x.review||"客戶端來源或數值未核，不列推薦"}];
    const check=candidateCatalogCheck(x,record);
    if(check.differences.length)return [{...x,review:x.review||"舊卡數值與客戶端不一致，請改用全目錄比較",catalogMismatch:true}];
-   return [{...x,catalogVerified:true}];
+   return [{...x,catalogVerified:check.compared>0}];
   }));
  }
  return out;
@@ -1591,9 +1591,39 @@ function weaponHandReviewView(id){
  for(const file of files)add(d,node("p",""),link("固定版本引擎："+file.split("/").at(-1),"https://github.com/wowsims/forever/blob/"+combatPresetCommit+"/sim/"+file));
  return d;
 }
+let bisReferencePromise=null;
+function loadBisReferences(){
+ if(!bisReferencePromise)bisReferencePromise=fetch("bis-reference-sets.json",{cache:"no-cache"}).then(r=>{if(!r.ok)throw Error("HTTP "+r.status);return r.json();}).then(data=>{if(data?.format!==1||data.commit!==combatPresetCommit||!Array.isArray(data.sets))throw Error("參考資料版本不符");return data;}).catch(()=>{bisReferencePromise=null;return null;});
+ return bisReferencePromise;
+}
+function bisReferenceView(spec){
+ const d=node("details",undefined,"gt-card gt-reference-sets"),out=node("div");
+ add(d,node("summary","外部整套配裝逐件交叉核對（固定 WoWSims 版本）"),node("p","以物品 ID 或唯一英文名稱核對目錄、手位、構築、團本前來源及治療排除規則。上游預設套裝不是獨立實測 BiS，也不是當前角色的必然最佳組合。","gt-muted"),out);
+ let started=false;
+ d.addEventListener("toggle",async()=>{
+  if(!d.open||started)return;started=true;out.replaceChildren(node("p","正在交叉核對…"));
+  try{
+   const [data,refs]=await Promise.all([loadGearCatalog(),loadBisReferences()]);
+   if(!d.isConnected)return;
+   if(!refs){started=false;out.replaceChildren(node("p","固定版本整套參考未成功產生。請使用上方外部攻略及全目錄；收合再開可重試。","gt-muted"));return;}
+   const rows=referenceCatalogAudit(spec,refs.sets,data),groups=new Map();
+   for(const row of rows){const key=row.set.path;if(!groups.has(key))groups.set(key,[]);groups.get(key).push(row);}
+   out.replaceChildren(node("p","客戶端 "+data.meta.client_build+"｜上游 "+refs.commit.slice(0,12)+"｜"+groups.size+" 套參考／"+rows.length+" 筆位置｜通過有限資格與來源檢查 "+rows.filter(r=>!r.reason).length+" 筆","gt-muted"));
+   if(!groups.size){out.append(node("p","此專精尚無固定上游整套檔案；不可使用其他專精配裝替代。請查看本專精外部來源。","gt-muted"));return;}
+   const known=catalogCandidateIds(spec);
+   for(const list of groups.values()){
+    const {set}=list[0],detail=node("details"),passed=list.filter(r=>!r.reason).length;
+    add(detail,node("summary",set.variant+"｜"+({default:"預設",reference:"參考",budget:"預算","pre-raid":"團本前"}[set.kind]||"參考")+"｜"+passed+"/"+list.length),link("固定版本原始整套檔案","https://github.com/wowsims/forever/blob/"+refs.commit+"/"+set.path),node("p","目前構築："+buildFor(spec.id)+"；上游天賦、種族、陣營、套裝門檻和目標仍須獨立比對。","gt-muted"));
+    for(const row of list){const p=node("div",undefined,"gt-card");add(p,node("p",(row.position||row.ref.slot)+"｜"+(row.reason?"未通過："+row.reason:"通過有限資格及來源檢查"+(known.has(String(row.item.id))?"｜本站已收錄":"｜本站尚未收錄，建議比較")),"gt-muted"));if(row.item)add(p,link(zhItem(row.item)+"（"+row.item.id+"）","https://www.wowhead.com/forever/tw/item="+row.item.id),node("p",row.item.source_summary||"取得來源待核","gt-muted"));else p.append(node("p",String(row.ref.id||row.ref.key||"未知物品")));if(row.item&&!row.reason)p.append(button("送入實戰單件比較",()=>queueCatalogCandidate(spec,row.item,row.position)));detail.append(p);}
+    out.append(detail);
+   }
+  }catch(e){started=false;out.replaceChildren(node("p","核對資料暫時無法讀取；收合再開可重試。","gt-muted"));}
+ });
+ return d;
+}
 function bisSourceReviewView(spec){
  const d=node("details",undefined,"gt-card gt-bis-source-review");add(d,node("summary","11/29 BiS 交叉查證與推薦原則"),node("p","團本前候選；攻略、權重計算及模擬分開看。外部網站可能使用不同版本、陣營、構築或63級目標，不直接抄排名。","gt-muted"));
- for(const [label,url] of [...(bisReviewSources[spec.id]||[]),["Method 職業指南總覽","https://www.method.gg/wow-forever/class-guides"],["The Forever Era 全職業權重清單","https://theforeverera.com/zh-tw/bis/"],["ForeverWoW.gg 繁中清單","https://foreverwow.gg/tw/"],["METAMMO 團本前清單","https://metammo.com/wow-forever/bis"]])add(d,link(label,url),node("p",""));
+ for(const [label,url] of [...(bisReviewSources[spec.id]||[]),["Method 職業指南總覽","https://www.method.gg/wow-forever/class-guides"],["The Forever Era 全職業權重清單","https://theforeverera.com/zh-tw/bis/"],["ForeverWoW.gg 繁中清單","https://foreverwow.gg/tw/"],["METAMMO 團本前清單","https://metammo.com/wow-forever/bis"],["Forever BiS（11/27，1.60.1.71139）","https://foreverbis.net/"],["Zockify（11/27，分陣營）","https://www.zockify.com/forever/bis/"],["WoWForeverBiS（11/28，全28專精）","https://wowforeverbis.com/bis/"],["Infinity Sims（原生引擎參考）","https://infinitysims.org/"],["WoWSims 固定版本原始資料","https://github.com/wowsims/forever/tree/"+combatPresetCommit+"/ui/specs"]])add(d,link(label,url),node("p",""));
  if(feralSpec(spec.id))add(d,node("p","官方已確認野性形態採裝備武器DPS；不要使用仍宣稱貓形態武器傷害無效的舊經典版攻略。","gt-muted"),link("暴雪官方機制","https://worldofwarcraft.blizzard.com/en-us/news/24301515"));
  return d;
 }
@@ -1603,8 +1633,8 @@ function audit(){
  const q=inp("搜尋裝備、部位、來源或物品 ID（可用空格分隔）"),mode=select([["all","全部部位"],["missing","僅顯示缺資料候選"]]),acq=select([["","全部取得方式"],["聲望","聲望"],["世界掉落","世界掉落"],["製作","專業製作"],["裝綁","裝備綁定／拍賣場"],["任務","任務"],["商人","商人／兌換"],["其他","其他（含副本）"]]),out=node("div");acq.id="gt-acquisition-filter";acq.setAttribute("aria-label","取得方式");
  const saved=savedModel(spec.id),effective=effectiveGearWeights(spec.id,saved?.weights||{}),model=saved&&Object.values(effective).some(v=>v>0)?{...saved,weights:effective}:null;
  const workspace=node("div",undefined,"gt-build-workspace"),left=node("section",undefined,"gt-build-column"),right=node("section",undefined,"gt-build-column"),gearScroll=node("div",undefined,"gt-gear-scroll"),gearFilters=node("div",undefined,"gt-gear-filters"),jump=select([["","跳至裝備部位"]]),compact=select([["full","完整屬性"],["compact","精簡裝備列表"]]);
- const caster=casterDpsSpec(spec.id),casterStatus=node("p",casterCatalogData?"全來源輸出裝候選已重新計算｜客戶端 "+casterCatalogData.meta.client_build+"｜排除治療專用物品 "+casterCatalogData.items.filter(x=>casterHealingGear(x)).length+" 件（全目錄統計）。":"正在核對全來源裝備；舊版法系 BiS 已停用，不以治療裝補空欄。","gt-muted gt-caster-catalog-status");
- if(caster)casterStatus.dataset.state=casterCatalogData?"ready":"loading";
+ const caster=casterDpsSpec(spec.id),catalogStatus=node("p",casterCatalogData?"客戶端目錄已核對舊候選；不同來源或數值有衝突的物品不作首選。":"正在核對客戶端目錄；目前為舊候選，並非已驗證 BiS。","gt-muted gt-all-catalog-status"),casterStatus=node("p",casterCatalogData?"全來源輸出裝候選已重新計算｜客戶端 "+casterCatalogData.meta.client_build+"｜排除治療專用物品 "+casterCatalogData.items.filter(x=>casterHealingGear(x)).length+" 件（全目錄統計）。":"正在核對全來源裝備；舊版法系 BiS 已停用，不以治療裝補空欄。","gt-muted gt-caster-catalog-status");
+ catalogStatus.dataset.state=casterCatalogData?"ready":"loading";if(caster)casterStatus.dataset.state=casterCatalogData?"ready":"loading";
  const candidateSlots=caster?casterCatalogSlots(spec,casterCatalogData,saved?.weights):expandCandidateSlots(spec);
  const compare=(a,b)=>(caster?(Number(b.catalogScore||0)-Number(a.catalogScore||0)):0)||Number(!!a.review)-Number(!!b.review)||(model?(Number(a.model.incomplete)-Number(b.model.incomplete)||(!a.model.incomplete&&!b.model.incomplete?b.model.total-a.model.total:0)):0)||Number(!!b.priority)-Number(!!a.priority)||(a.rank||999)-(b.rank||999);
  const slots=[...candidateSlots].sort((a,b)=>auditSlotOrder(a[0])-auditSlotOrder(b[0])).map(([name,items])=>({name,items:items.filter(x=>allowed(spec.id,x)).map(x=>model?{...x,model:modelScore(x,model.weights,model.hitBySlot?.[name],spec.id)}:x).sort(compare)}));
@@ -1666,11 +1696,11 @@ function audit(){
  jump.addEventListener("change",()=>{const target=Array.from(out.querySelectorAll(".gt-bis-slot")).find(c=>c.dataset.slot===jump.value);if(target)gearScroll.scrollTop+=target.getBoundingClientRect().top-gearScroll.getBoundingClientRect().top-8;});
  const moreFilters=node("details",undefined,"gt-gear-more-filters"),moreFields=node("div",undefined,"gt-gear-more-fields");add(moreFields,field("取得方式",acq),field("篩選",mode),field("顯示密度",compact),button("清除篩選",()=>{q.value="";acq.value="";mode.value="all";draw();}));add(moreFilters,node("summary","更多篩選與顯示設定"),moreFields);add(gearFilters,field("搜尋",q),field("跳至部位",jump),...(partition.modes.length>1?[field("武器配置（擇一）",weaponMode)]:[]),moreFilters);add(gearScroll,out);add(left,leftHead,frame);add(right,rightHead,gearFilters,gearScroll);add(workspace,left,right);
  const research=node("details",undefined,"gt-card gt-audit-research"),tools=node("details",undefined,"gt-card gt-audit-tools");
- add(research,node("summary","配裝研究與資料核對"),bisSourceReviewView(spec),bisReasonView(spec),...(spec.id==="spec-26"?[feralSetView(spec)]:[]),...(spec.id==="spec-26"&&feralWeaponMode(spec.id)==="twohand"?[catWeaponResearch(spec)]:[]),communityEvidenceView(spec,slots),candidateAuditView(spec,slots),candidateDataCoverageView(all),excludedDetails,node("p","構築排除 "+excluded.length+" 筆不適用候選。","gt-muted"),metrics,progress,node("p","完整度僅統計已列部位及文字資料，不代表已驗證。","gt-muted"));
+ add(research,node("summary","配裝研究與資料核對"),bisSourceReviewView(spec),bisReferenceView(spec),bisReasonView(spec),...(spec.id==="spec-26"?[feralSetView(spec)]:[]),...(spec.id==="spec-26"&&feralWeaponMode(spec.id)==="twohand"?[catWeaponResearch(spec)]:[]),communityEvidenceView(spec,slots),candidateAuditView(spec,slots),candidateDataCoverageView(all),excludedDetails,node("p","構築排除 "+excluded.length+" 筆不適用候選。","gt-muted"),metrics,progress,node("p","完整度僅統計已列部位及文字資料，不代表已驗證。","gt-muted"));
  const armorPlan=catalogArmorPlanView(spec,()=>weaponMode.value||"auto"),questReview=catalogQuestView(spec),fullCatalog=gearCatalogView(spec);add(tools,node("summary","進階配裝與全裝備查詢"),armorPlan,questReview,fullCatalog,...(model&&feralWeaponMode(spec.id)!=="twohand"?[weaponSetView(spec,model)]:[]));
  if(!caster)nativeSetTrialView(panel,spec.id);
- add(panel,weaponHandReviewView(spec.id),...(casterDpsSpec(spec.id)?[node("p","法系輸出硬性規則：任何獨立治療屬性或專用治療效果的裝備均排除，即使另有法傷。通用法術能量／法傷與治療共用屬性不等於專用治療裝。全來源同部位重新選取，無合格資料時保留空欄。","gt-muted"),link("暴雪官方裝備屬性規則","https://worldofwarcraft.blizzard.com/en-us/news/24303313/world-of-warcraft-forever-deep-dive-panel-recap")]:[]),...(caster?[casterStatus]:[]),workspace,node("p",(caster?(casterDamageWeight(saved?.weights)?"排序：本構築部分面板權重（專用治療裝排除）":"排序：全來源實際法傷／法術能量（非完整實戰BiS）"):model?"排序："+(model.source||"本機權重")+"（部分面板試算）":"排序：既有候選及外部攻略，非實戰BiS。")+(omittedRoleWeaponWeights(spec.id,saved?.weights).length?" 已排除不適用的原始武器DPS權重。":""),"gt-muted"),button("前往實戰模擬／配裝 JSON 匯出",()=>show("combat")),button("掃描任務獎勵 BiS 候選",()=>{tools.open=true;questReview.open=true;questReview.scrollIntoView({block:"start"});}),...(casterDpsSpec(spec.id)?[button("整套法系輸出裝候選",()=>{tools.open=true;armorPlan.open=true;armorPlan.scrollIntoView({block:"start"});}),button("查詢各部位實際法傷裝備",()=>{tools.open=true;fullCatalog.open=true;fullCatalog.scrollIntoView({block:"start"});})]:[]),tools,research);draw();attachLegacy(spec);
- if(caster&&!casterCatalogData)loadGearCatalog().then(()=>{if(casterStatus.isConnected&&active==="audit"&&getSpec()===spec.id)show("audit");}).catch(()=>{if(!casterStatus.isConnected)return;casterStatus.dataset.state="failed";casterStatus.replaceChildren(node("span","全來源裝備暫時無法載入，保留空欄，不恢復舊版推薦。"),button("重新讀取輸出裝",()=>show("audit")));});
+ add(panel,weaponHandReviewView(spec.id),...(casterDpsSpec(spec.id)?[node("p","法系輸出硬性規則：任何獨立治療屬性或專用治療效果的裝備均排除，即使另有法傷。通用法術能量／法傷與治療共用屬性不等於專用治療裝。全來源同部位重新選取，無合格資料時保留空欄。","gt-muted"),link("暴雪官方裝備屬性規則","https://worldofwarcraft.blizzard.com/en-us/news/24303313/world-of-warcraft-forever-deep-dive-panel-recap")]:[]),...(caster?[casterStatus]:[catalogStatus]),workspace,node("p",(caster?(casterDamageWeight(saved?.weights)?"排序：本構築部分面板權重（專用治療裝排除）":"排序：全來源實際法傷／法術能量（非完整實戰BiS）"):model?"排序："+(model.source||"本機權重")+"（部分面板試算）":"排序：既有候選及外部攻略，非實戰BiS。")+(omittedRoleWeaponWeights(spec.id,saved?.weights).length?" 已排除不適用的原始武器DPS權重。":""),"gt-muted"),button("前往實戰模擬／配裝 JSON 匯出",()=>show("combat")),button("掃描任務獎勵 BiS 候選",()=>{tools.open=true;questReview.open=true;questReview.scrollIntoView({block:"start"});}),...(casterDpsSpec(spec.id)?[button("整套法系輸出裝候選",()=>{tools.open=true;armorPlan.open=true;armorPlan.scrollIntoView({block:"start"});}),button("查詢各部位實際法傷裝備",()=>{tools.open=true;fullCatalog.open=true;fullCatalog.scrollIntoView({block:"start"});})]:[]),tools,research);draw();attachLegacy(spec);
+ if(!casterCatalogData){const state=caster?casterStatus:catalogStatus;loadGearCatalog().then(()=>{if(state.isConnected&&active==="audit"&&getSpec()===spec.id)show("audit");}).catch(()=>{if(!state.isConnected)return;state.dataset.state="failed";state.replaceChildren(node("span",caster?"全來源裝備暫時無法載入，保留空欄，不恢復舊版推薦。":"全來源裝備暫時無法載入；舊版候選僅供研究，不是已驗證 BiS。"),button("重新核對目錄",()=>show("audit")));});}
 }
 function talentPageURL(embedded=false){
  const id=getSpec(),p=new URLSearchParams();
