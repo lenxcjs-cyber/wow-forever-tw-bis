@@ -26,6 +26,12 @@ for(const bad of ["-42.5","42-50","approx 42","0","NaN","42.5.1"]){
  const result=score({...x,wm:{DPS:bad}},w);assert.equal(result.incomplete,true);assert.equal(result.parts["武器DPS"],undefined);
 }
 assert.equal(score({...x,wm:{DPS:"42.5 DPS"}},w).total,52.5);
+for(const bad of [null,"10",true,NaN,Infinity,{}]){
+ const result=score({...x,stats:{力量:bad}},{"力量":2});assert.equal(result.incomplete,true);assert.equal(result.total,0);
+}
+assert.equal(score({...x,stats:{"力量":1e308}},{"力量":1e308}).incomplete,true);
+assert.equal(score(x,{"主手DPS":1e308}).incomplete,true);
+assert.equal(score({...x,stats:{"力量":1e308,"敏捷":1e308}},{"力量":1,"敏捷":1}).total,0);
 for(const name of ["rogueTalentBuilds","plateTalentBuilds","hunterShamanTalentBuilds","casterFeralTalentBuilds","variantTalentBuilds"]){
  const match=src.match(new RegExp("const "+name+"=(.*?);"));
  assert.ok(match,name);
@@ -355,6 +361,8 @@ assert.equal(shieldPlan.melee.kind,"主手＋盾牌");assert.deepEqual(shieldPla
 assert.equal(expansion.catalogWeaponPlan({id:"spec-3"},wpItems.filter(x=>x.id!==206),wp,{"主手DPS":1}).melee,null);
 assert.equal(expansion.catalogWeaponScore(wpItems[5],"副手",{"武器DPS":5,"護甲":1}).total,100);
 assert.equal(expansion.catalogWeaponScore(wpItems[4],"主手",{"武器DPS":1}).incomplete,true);
+for(const bad of [true,[],[50],{},null,"0x40","1e2","-42","50 DPS",""]){assert.equal(expansion.catalogWeaponScore({...wpItems[0],dps:bad},"主手",{"武器DPS":1}).incomplete,true);}
+assert.equal(expansion.catalogWeaponScore({...wpItems[0],dps:"50.5"},"主手",{"武器DPS":2}).total,101);
 assert.equal(expansion.catalogWeaponPlan({id:"spec-10"},[weaponForPlan(211,"One-Hand","Dagger",50)],wp,{"武器DPS":1}).melee,null);
 console.log("PASS: full catalog weapon configurations and hand-specific DPS");
 
@@ -902,6 +910,9 @@ assert.deepEqual(duplicateTier.missing,[2]);
 assert.equal(tierLogic.nativeSetComparison({cases:[nativeTier.cases[0],nativeTier.cases[0]]},"dps"),null);
 assert.equal(tierLogic.nativeSetComparison({cases:[nativeTier.cases[0],{pieces:0,error:"failed"},nativeTier.cases[1]]},"dps"),null);
 assert.equal(tierLogic.nativeSetComparison({cases:[{...nativeTier.cases[0],metrics:{dps:0}},nativeTier.cases[1]]},"dps"),null);
+const zeroCandidate=tierLogic.nativeSetComparison({thresholds:[2],cases:[nativeTier.cases[0],{...nativeTier.cases[1],metrics:{dps:0}}]},"dps");
+assert.equal(zeroCandidate.rows.length,1);assert.equal(zeroCandidate.rows[0].percent,-100);assert.equal(zeroCandidate.rows[0].win,false);
+assert.equal(tierLogic.nativeSetComparison({thresholds:[2],cases:[nativeTier.cases[0],{...nativeTier.cases[1],error:"failed"}]},"dps").rows.length,0);
 assert.deepEqual(tierLogic.nativeSetComparison({thresholds:[2,4],cases:[...nativeTier.cases,{pieces:2,error:"failed"}]},"dps").missing,[2]);
 const invalidSurvival={cases:[nativeTier.cases[0],{...nativeTier.cases[1],metrics:{dps:110,tps:110,dtps:-1,death:0}}]};
 assert.equal(tierLogic.nativeSetComparison(invalidSurvival,"tank").firstWin,null);
@@ -1058,6 +1069,20 @@ const shieldMeta={...weaponMeta,items:{...weaponMeta.items,14:[13,3,7,0]}};
 const shieldGear=nativeImport.nativeImportGear({items:[{id:1},{id:9},{id:14}]},shieldMeta);
 for(const n of [1,2,3,4,5,6,16,17,18])assert.equal(nativeImport.nativeValidateEquipmentHands(shieldGear,"spec-"+n,shieldMeta),shieldGear);
 for(const n of [7,8,9,10,11,12,13,14,15,19,20,21,22,23,24,25,26,27,28])assert.throws(()=>nativeImport.nativeValidateEquipmentHands(shieldGear,"spec-"+n,shieldMeta),/盾牌/);
+const metaV2={metadataVersion:2,items:{101:[1,0,0,1,0,60],102:[1,0,0,4,0,60],103:[13,2,9,0,0,60],104:[13,4,8,0,0,60],105:[14,0,0,0,5,60],106:[14,0,0,0,6,60],107:[13,2,4,0,0,61],108:[13,2,4,0,0,60,2],109:[13,2,4,0,0,60],110:[14,0,0,0,1,60],111:[13,4,9,0,0,60],112:[1,0,0,1]},enchants:{},suffixes:{}};
+const v2gear=(...ids)=>nativeImport.nativeImportGear({items:ids.map(id=>({id}))},metaV2);
+for(const n of [1,7,10,19,22])assert.equal(nativeImport.nativeValidateEquipmentHands(v2gear(101,103),"spec-"+n,metaV2).items[14].id,103);
+for(const n of [13,16,25,28])assert.throws(()=>nativeImport.nativeValidateEquipmentHands(v2gear(101,103),"spec-"+n,metaV2),/近戰武器/);
+assert.throws(()=>nativeImport.nativeValidateEquipmentHands(v2gear(102,104),"spec-19",metaV2),/護甲/);
+assert.throws(()=>nativeImport.nativeValidateEquipmentHands(v2gear(101,107),"spec-4",metaV2),/需求等級/);
+assert.throws(()=>nativeImport.nativeValidateEquipmentHands(v2gear(101,108),"spec-1",metaV2),/職業限定/);
+assert.equal(nativeImport.nativeValidateEquipmentHands(v2gear(101,108),"spec-4",metaV2).items[14].id,108);
+assert.throws(()=>nativeImport.nativeValidateEquipmentHands(v2gear(101,104,105),"spec-26",metaV2),/遠程/);
+assert.equal(nativeImport.nativeValidateEquipmentHands(v2gear(101,104,106),"spec-26",metaV2).items[16].id,106);
+assert.throws(()=>nativeImport.nativeValidateEquipmentHands(v2gear(101,103,110),"spec-19",metaV2),/遠程/);
+assert.equal(nativeImport.nativeValidateEquipmentHands(v2gear(101,103,110),"spec-8",metaV2).items[16].id,110);
+assert.throws(()=>nativeImport.nativeValidateEquipmentHands(v2gear(101,111),"spec-11",metaV2),/近戰武器/);
+assert.throws(()=>nativeImport.nativeValidateEquipmentHands(v2gear(112),"spec-1",metaV2),/索引不完整/);
 console.log("PASS: isolated hand swaps, atomic two-hand transitions, duplicate exchange safeguards and per-skill deltas");
 const gapGear={items:Array.from({length:17},(_,i)=>i===11?{id:3}:i===15?{id:9}:{})};
 assert.deepEqual(nativeImport.nativeImportGear(gapGear,metadata),gapGear);
