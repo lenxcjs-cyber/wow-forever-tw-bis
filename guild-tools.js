@@ -683,7 +683,8 @@ function gearCatalogEligible(spec,x,prof,position=""){
  if(!x||typeof x!=="object"||Array.isArray(x))return false;
  if(String(x.id)==="2915"&&(x.slot!=="Two-Hand"||x.subclass!=="Two-Handed Mace"))return false;
  const index=gearClassIndex(spec?.id);if(index<0)return false;const cls=gearCatalogClasses[index],bit=1<<(gearClassBits[index]-1),p=prof?.[cls]||prof?.[cls?.toLowerCase()];
- const required=Number(x.required_level??0),mask=Number(x.class_mask??-1);
+ const integerField=(v,fallback)=>v==null?fallback:typeof v==="number"||typeof v==="string"&&/^-?\d+$/.test(v.trim())?Number(v):NaN;
+ const required=integerField(x.required_level,0),mask=integerField(x.class_mask,-1);
  if(!p||!gearSlotNames[x.slot]||!Number.isInteger(required)||required<0||required>60||!["Weapon","Armor"].includes(x.item_class))return false;
  if(!Number.isSafeInteger(mask)||mask< -1||mask>4294967295||mask!==-1&&mask!==0&&!(mask&bit))return false;
  // The API's proficiency list is explicitly Classic-era; Forever added rogue axes and druid polearms.
@@ -744,7 +745,7 @@ function catalogSourceRecorded(x){return !!x&&!x.catalogConflict&&!Number(x.esti
 function normalizeGearCatalog(d){
  const map=new Map();let invalid=0,duplicates=0,conflicts=0;
  for(const row of d.items){
-  if(!row||typeof row!=="object"||Array.isArray(row)||!/^[1-9]\d{0,8}$/.test(String(row.id))){invalid++;continue;}
+  if(!row||typeof row!=="object"||Array.isArray(row)||!(typeof row.id==="number"||typeof row.id==="string")||!/^[1-9]\d{0,8}$/.test(String(row.id))){invalid++;continue;}
   const id=String(row.id),old=map.get(id);if(!old){map.set(id,row);continue;}duplicates++;
   if(!!Number(old.estimated)!==!!Number(row.estimated)){if(Number(old.estimated)&&!Number(row.estimated))map.set(id,row);continue;}
   const fields=["item_class","slot","subclass","class_mask","required_level","quality","bonding","is_unique","required_reputation","dps","dps_approx","speed","min_damage","max_damage","item_set","effects","other_stats",...Object.keys(gearStatNames)];
@@ -1836,14 +1837,15 @@ function combatRequestPlayer(request,id){
  if(!combatEngineURL(id)||!field||!request||typeof request!=="object"||request.type!=="SimTypeIndividual"&&request.type!==1)throw Error("請提供對應專精的個人 RaidSimRequest");
  const parties=request.raid?.parties;
  if(!Array.isArray(parties)||parties.length<1||parties.length>5||parties.some(p=>p?.players!=null&&(!Array.isArray(p.players)||p.players.length>5)))throw Error("RaidSimRequest 隊伍格式不合法（最多5隊，每隊5人）");
- const players=parties.flatMap(p=>p?.players||[]).filter(p=>p&&typeof p==="object"&&Object.keys(p).length);
+ if(parties.some(p=>p!=null&&(typeof p!=="object"||Array.isArray(p))||(p?.players||[]).some(x=>x!=null&&(typeof x!=="object"||Array.isArray(x)))))throw Error("RaidSimRequest 隊伍或角色格式不合法");
+ const players=parties.flatMap(p=>p?.players||[]).filter(p=>p&&Object.keys(p).length);
  if(players.length!==1||!players[0][field]||typeof players[0][field]!=="object"||Array.isArray(players[0][field])||[...new Set(combatPlayerFields)].some(k=>k!==field&&players[0][k]!=null)||!players[0].rotation||!Array.isArray(request.encounter?.targets)||!request.encounter.targets.length||!request.simOptions)throw Error("引擎請求的職業、技能策略或遭遇不符");
  return players[0];
 }
 function combatHasItemSwap(p){
  if(p.enableItemSwap||p.enable_item_swap)return true;
  for(const swap of [p.itemSwap,p.item_swap]){
-  if(swap!=null&&(typeof swap!=="object"||Array.isArray(swap)||swap.items!=null&&!Array.isArray(swap.items)||swap.items?.some(x=>x?.id)||swap.swapSets!=null&&!Array.isArray(swap.swapSets)||swap.swap_sets!=null&&!Array.isArray(swap.swap_sets)||swap.swapSets?.length||swap.swap_sets?.length))return true;
+  if(swap!=null&&(typeof swap!=="object"||Array.isArray(swap)||swap.items!=null&&!Array.isArray(swap.items)||swap.items?.some(x=>!x||typeof x!=="object"||Array.isArray(x)||x.id!=null&&x.id!==0)||swap.swapSets!=null&&!Array.isArray(swap.swapSets)||swap.swap_sets!=null&&!Array.isArray(swap.swap_sets)||swap.swapSets?.length||swap.swap_sets?.length))return true;
  }
  return /"(?:itemSwap|item_swap)"\s*:/.test(JSON.stringify(p.rotation)||"");
 }
@@ -1851,10 +1853,17 @@ function combatApplyEquipment(request,equipment,id,keepMatching=true,preserveEmp
  const copy=JSON.parse(JSON.stringify(request)),p=combatRequestPlayer(copy,id);
  if(combatHasItemSwap(p))throw Error("原請求含換裝；請在引擎停用換裝後再匯入，避免破壞技能策略");
  if(!Array.isArray(equipment?.items)||equipment.items.length!==17)throw Error("須為17格 EquipmentSpec");
+ const validateSlot=x=>{
+  if(x==null)return {};
+  if(typeof x!=="object"||Array.isArray(x)||x.id!=null&&(!Number.isSafeInteger(x.id)||x.id<0||x.id>999999999))throw Error("無效裝備欄位");
+  for(const k of ["enchant","randomSuffix"])if(Object.hasOwn(x,k)&&(!Number.isSafeInteger(x[k])||Math.abs(x[k])>2147483647||k==="enchant"&&x[k]<0||!x.id&&x[k]!==0))throw Error("附魔或詞綴 ID 不合法");
+  if(Object.keys(x).some(k=>!["id","enchant","randomSuffix"].includes(k)))throw Error("未支援的裝備欄位");
+  return x;
+ };
  const seen=new Set();
  p.equipment={items:equipment.items.map((x,i)=>{
-  const old=p.equipment?.items?.[i];
-  const item=preserveEmpty&&!x?.id?old:x;
+  const old=validateSlot(p.equipment?.items?.[i]);x=validateSlot(x);
+  const item=preserveEmpty&&!x.id?old:x;
   if(!item?.id)return {};
   if(!Number.isSafeInteger(item.id)||item.id<1||item.id>999999999||seen.has(item.id))throw Error("無效或重複的物品 ID");
   if(questChoiceConflicts(item.id,seen))throw Error("黑石塔任務三選一飾品不能同時裝備");
@@ -2258,7 +2267,7 @@ function nativeValidateEquipmentHands(gear,id,meta){
  return gear;
 }
 function nativeValidatePlayer(p,id){
- if(p.database)throw Error("本站不接受匯入自訂引擎資料庫");
+ if(p.database!=null)throw Error("本站不接受匯入自訂引擎資料庫");
  const expectedClass=nativeClassNames[gearClassIndex(id)],classId=[1,2,3,4,5,7,8,9,11][gearClassIndex(id)];
  if(p.class!=null&&p.class!==classId&&String(p.class).toLowerCase()!=="class"+expectedClass)throw Error("原生角色職業與專精不符");
  if(!p.rotation||typeof p.rotation!=="object"||Array.isArray(p.rotation))throw Error("缺少技能優先序");
