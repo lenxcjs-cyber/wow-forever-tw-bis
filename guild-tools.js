@@ -1071,12 +1071,15 @@ function candidateCatalogCheck(candidate,record){
  if(record.catalogConflict)return {state:"目錄重複數值衝突待核",differences:[]};
  if(Number(record.estimated))return {state:"經典推定",differences:[]};
  const differences=[];let compared=0;
- const baseFields=catalogWeightFields;
- for(const [key,label] of Object.entries(baseFields)){
-  const a=candidate.stats?.[label],b=record[key];if(Number.isFinite(a)&&Number.isFinite(b)){compared++;if(a!==b)differences.push({label,old:a,current:b});}
- }
- const wd=Object.entries(candidate.wm||{}).find(([k])=>/每秒傷害|DPS/i.test(k));const a=wd?Number(wd[1]):NaN,b=record.dps;
- if(Number.isFinite(a)&&Number.isFinite(b)&&!Number(record.dps_approx)){compared++;if(Math.abs(a-b)>0.11)differences.push({label:"武器DPS",old:a,current:b});}
+ const numeric=v=>typeof v==="number"&&Number.isFinite(v)?v:typeof v==="string"&&/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(v.trim())&&Number.isFinite(Number(v))?Number(v):null;
+ const compare=(label,a,b,tolerance=0)=>{if(a!==null&&b!==null){compared++;if(Math.abs(a-b)>tolerance+1e-9)differences.push({label,old:a,current:b});}};
+ for(const [key,label] of Object.entries(catalogWeightFields))compare(label,numeric(candidate.stats?.[label]),numeric(record[key]));
+ const wm=Object.entries(candidate.wm||{}),find=re=>wm.find(([k])=>re.test(k))?.[1];
+ const wd=find(/每秒傷害|DPS/i),speed=find(/速度|speed/i),damage=find(/傷害範圍|武器傷害|^傷害$|^damage$/i);
+ if(!Number(record.dps_approx))compare("武器DPS",numeric(typeof wd==="string"?wd.trim().replace(/\s*DPS$/i,""):wd),numeric(record.dps),0.11);
+ compare("武器速度",numeric(typeof speed==="string"?speed.trim().replace(/\s*(?:秒|s)$/i,""):speed),numeric(record.speed),0.01);
+ const range=typeof damage==="string"?damage.trim().match(/^(\d+(?:\.\d+)?)\s*[-–—~～至]\s*(\d+(?:\.\d+)?)$/):null;
+ if(range&&Number(range[1])<=Number(range[2])){compare("最小傷害",numeric(range[1]),numeric(record.min_damage),0.01);compare("最大傷害",numeric(range[2]),numeric(record.max_damage),0.01);}
  return {state:differences.length?"數值差異待核":compared?"已比對（有限欄位）":"沒有可直接比較的數值",compared,differences};
 }
 let gearCatalogPromise=null;
@@ -1087,7 +1090,7 @@ function loadGearCatalog(){
  })().catch(e=>{gearCatalogPromise=null;throw e;});return gearCatalogPromise;
 }
 function candidateAuditView(spec,slots){
- const d=node("details",undefined,"gt-card gt-catalog-audit");add(d,node("summary","BiS 候選與客戶端資料交叉核對"),node("p","以物品ID比對既有候選，檢查職業資格、武器DPS及可明確對應的基本屬性。來源記載不等於當前可取得；不自動覆寫有衝突的數字或排行。","gt-muted"));
+ const d=node("details",undefined,"gt-card gt-catalog-audit");add(d,node("summary","BiS 候選與客戶端資料交叉核對"),node("p","以物品ID比對既有候選，檢查職業資格、武器DPS、攻速、每擊傷害範圍及可明確對應的基本屬性。來源記載不等於當前可取得；不自動覆寫有衝突的數字或排行。","gt-muted"));
  const out=node("div");d.append(out);let started=false;
  d.addEventListener("toggle",async()=>{if(!d.open||started)return;started=true;out.replaceChildren(node("p","正在核對物品資料…"));
  try{const data=await loadGearCatalog();if(!d.isConnected)return;const index=new Map(data.items.map(x=>[String(x.id),x]));
