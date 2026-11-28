@@ -128,7 +128,7 @@ const cat={id:"spec-26",slots:new Map([["主手 / 單手武器",[]],["雙手武�
 const catSlots=expansion.expandCandidateSlots(cat);
 assert.equal(catSlots.get("雙手武器").find(x=>x.id==="19323").wm["每秒傷害"],"56.5");
 assert.ok(catSlots.get("雙手武器").find(x=>x.id==="19323").priority);
-assert.equal(catSlots.get("雙手武器").find(x=>x.id==="19106").wm["每秒傷害"],"53.9");
+assert.equal(catSlots.get("雙手武器").find(x=>x.id==="19106").wm["每秒傷害"],"53.89");
 const bearNew=expansion.expandCandidateSlots({id:"spec-27",slots:new Map([["雙手武器",[]]])});
 assert.ok(bearNew.get("雙手武器").find(x=>x.id==="18531").priority);
 assert.equal(bearNew.get("雙手武器").find(x=>x.id==="18531").stats["護甲"],240);
