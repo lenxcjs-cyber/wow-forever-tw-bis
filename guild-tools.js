@@ -825,8 +825,21 @@ function catalogHasEffect(value){
  return !["","0","[]","{}","null","false","none","n/a","unknown","待查","無"].includes(String(value).trim().toLowerCase());
 }
 function catalogHasSpecial(x){return !!catalogSetName(x)||catalogHasEffect(x.effects)||catalogHasEffect(x.other_stats);}
+// Explicit raid-only or unavailable source text is not an obtainable pre-raid candidate.
+function catalogPreRaidReason(x){
+ const text=[x?.source_summary,x?.source,x?.availability,x?.source_status,x?.availability_status].filter(Boolean).join(" ");
+ if(/\b(?:not yet released|not released in (?:the )?game|unreleased|not obtainable|unobtainable|not available yet|source unknown|unknown source)\b|尚未開放|尚未實裝|目前無法取得|未釋出/i.test(text))return "尚未開放或取得狀態明確不符";
+ if(/\b(?:Molten Core|Blackwing Lair|Naxxramas|Zul['’]?Gurub|Ahn['’]?Qiraj|Onyxia['’]s Lair|Barrow Deeps|Hyjal Summit|Scarlet Enclave|The Tainted Scar)\b|熔火之心|黑翼之巢|納克薩瑪斯|祖爾格拉布|安其拉神廟|安其拉廢墟|奧妮克希亞的巢穴/i.test(text))return "含團本來源；團本前可取得資格須另證";
+ return "";
+}
+function catalogRoleReason(id,x){
+ const n=Number(String(id).split("-")[1]);
+ if(casterDpsSpec(id)&&casterHealingGear(x))return "法系輸出禁止推薦專用治療裝";
+ if([1,2,6,7,8,9,10,11,12,17,26].includes(n)&&casterHealingGear(x))return "輸出構築排除專用治療裝";
+ return "";
+}
 function catalogPlanSourceAllowed(x,options={}){
- if(!catalogSourceRecorded(x))return false;
+ if(!catalogSourceRecorded(x)||catalogPreRaidReason(x))return false;
  const tags=gearCatalogTags(x);
  if(options.excludeReputation&&(catalogHasEffect(x.required_reputation)||tags.includes("聲望")))return false;
  if(options.boeOnly&&!tags.includes("裝綁"))return false;
@@ -850,7 +863,7 @@ function catalogSetPools(spec,records,prof,weights,options={}){
  for(const x of records){
   const slot=gearSlotNames[x.slot],id=String(x.id??"");
   if(!id||seen.has(id)||!pools.has(slot)||!catalogPlanSourceAllowed(x,options)||!gearCatalogEligible(spec,x,prof)||Number(x.quality||0)<Number(options.minQuality||0))continue;
-  if(options.excludeEffects&&catalogHasSpecial(x))continue;
+  if(options.excludeEffects&&catalogHasSpecial(x)||catalogRoleReason(spec.id,x))continue;
   const score=catalogWeightScore(x,weights);if(!score.used||score.incomplete||!Number.isFinite(score.total)||casterDpsSpec(spec.id)&&casterHealingGear(x))continue;
   seen.add(id);pools.get(slot).push({item:x,score});
  }
@@ -1084,9 +1097,9 @@ function catalogRankableWeights(weights){
 }
 function catalogPositionRankScore(x,position,weights,id=""){
  const score=catalogWeaponScore(x,position,id?catalogRoleWeights(id,weights):weights);
- const healingUnverified=casterDpsSpec(id)&&casterHealingGear(x);
+ const healingUnverified=!!id&&!!catalogRoleReason(id,x);
  const incomplete=healingUnverified||score.incomplete||!!id&&feralSpec(id)&&x.item_class==="Weapon"&&["主手","雙手武器"].includes(position)&&!feralDpsReady(id,weights);
- return {...score,incomplete,rankable:catalogSourceRecorded(x)&&!incomplete&&Number.isFinite(score.total)&&score.total>0};
+ return {...score,incomplete,rankable:catalogSourceRecorded(x)&&!catalogPreRaidReason(x)&&!incomplete&&Number.isFinite(score.total)&&score.total>0};
 }
 // Rebuild the caster paper doll from the complete catalog; never fall back to legacy BiS cards.
 function casterCatalogSlots(spec,data,weights,limit=12){
@@ -1105,6 +1118,62 @@ function casterCatalogSlots(spec,data,weights,limit=12){
  for(const [slot,rows] of out)out.set(slot,rows.sort((a,b)=>b.catalogScore-a.catalogScore||Number(a.id)-Number(b.id)).slice(0,limit));
  return out;
 }
+// Match SIML names only if unique; numeric aliases require a matching item name.
+const referencePositions={head:"頭部",neck:"頸部",shoulder:"肩部",back:"背部",chest:"胸部",wrist:"手腕",hands:"手部",waist:"腰部",legs:"腿部",feet:"腳部",finger1:"戒指",finger2:"戒指",trinket1:"飾品",trinket2:"飾品",main_hand:"主手",off_hand:"副手",ranged:"遠程"};
+function referenceNameKey(name){return String(name||"").normalize("NFKD").toLowerCase().replace(/['’]/g,"").replace(/[^a-z0-9]+/g,"_").replace(/^_|_$/g,"");}
+function referenceCatalogIndex(records){
+ const ids=new Map(),names=new Map();
+ for(const item of records){ids.set(String(item.id),item);const k=referenceNameKey(item.name);if(!k)continue;if(!names.has(k))names.set(k,[]);names.get(k).push(item);}
+ return {ids,names};
+}
+function resolveReferenceItem(ref,index){
+ if(Number.isSafeInteger(ref.id)&&ref.id>0)return index.ids.get(String(ref.id))||null;
+ const key=String(ref.key||"");let found=index.names.get(key)||[];
+ if(found.length===1)return found[0];
+ const level=key.match(/^(.*)_ilvl(\d+)$/);
+ if(level){found=(index.names.get(level[1])||[]).filter(x=>Number(x.item_level)===Number(level[2]));if(found.length===1)return found[0];}
+ const suffix=key.match(/^(.*)_(\d+)$/);
+ if(suffix){const x=index.ids.get(suffix[2]);if(x&&referenceNameKey(x.name)===suffix[1])return x;}
+ return null;
+}
+function referenceCatalogAudit(spec,sets,data){
+ const index=referenceCatalogIndex(data.items),rows=[];
+ for(const set of sets){
+  if(!set.specs?.includes(spec.id)||!Array.isArray(set.items))continue;
+  const seen=new Set();
+  for(const ref of set.items){
+   const item=resolveReferenceItem(ref,index),position=ref.slot==="main_hand"&&item?.slot==="Two-Hand"?"雙手武器":ref.slot==="ranged"&&item?.slot==="Relic"?"聖物":referencePositions[ref.slot];
+   let reason="";
+   if(!item)reason="客戶端目錄缺少物品或名稱不唯一";
+   else if(!position||!gearCatalogEligible(spec,item,data.prof,position))reason="職業、手位或構築資格不符";
+   else if(catalogRoleReason(spec.id,item))reason=catalogRoleReason(spec.id,item);
+   else if(catalogPreRaidReason(item))reason=catalogPreRaidReason(item);
+   else if(!catalogSourceRecorded(item))reason="來源未確認、數值推定或資料衝突";
+   else if(seen.has(String(item.id))||questChoiceConflicts(item.id,seen))reason="重複或任務互斥";
+   if(item&&!reason)seen.add(String(item.id));
+   rows.push({set,ref,item,position,reason});
+  }
+ }
+ return rows;
+}
+function catalogLegacyReview(spec,slots,data){
+ if(!data)return slots;
+ const index=referenceCatalogIndex(data.items).ids,out=new Map();
+ for(const [slot,items] of slots){
+  out.set(slot,items.flatMap(x=>{
+   const record=index.get(String(x.id)),roleReason=catalogRoleReason(spec.id,record||x),phaseReason=catalogPreRaidReason(record||x);
+   if(roleReason||phaseReason)return [];
+   if(!record)return [{...x,review:x.review||"客戶端全目錄未找到；舊資料只供查證"}];
+   const position=candidateCatalogPosition(x,record);
+   if(!gearCatalogEligible(spec,record,data.prof,position)||catalogSlotCheck(x,record)!==true)return [];
+   if(!catalogSourceRecorded(record))return [{...x,review:x.review||"客戶端來源或數值未核，不列推薦"}];
+   const check=candidateCatalogCheck(x,record);
+   if(check.differences.length)return [{...x,review:x.review||"舊卡數值與客戶端不一致，請改用全目錄比較",catalogMismatch:true}];
+   return [{...x,catalogVerified:true}];
+  }));
+ }
+ return out;
+}
 function catalogPositionCompare(a,b){
  return Number(b.rankable)-Number(a.rankable)||(a.rankable&&b.rankable?b.total-a.total:0);
 }
@@ -1113,7 +1182,7 @@ function catalogWeaponPlan(spec,records,prof,weights,options={}){
  const pools=new Map(["主手","副手","雙手武器","遠程","聖物"].map(k=>[k,[]])),seen=new Set();
  const kind=variantFor(spec.id)?.[4]||buildFor(spec.id),rogue=gearClassIndex(spec.id)===3,feral=feralWeaponMode(spec.id),requirePair=rogue||["dual","shield","mutilate","backstab","hemo"].includes(kind)||feral==="onehand",requireTwo=feral==="twohand"||["twohand","weaving"].includes(kind),allowTwo=!requirePair&&options.weaponMode!=="one",allowOne=!requireTwo&&options.weaponMode!=="two";
  for(const x of records){
-  if(!String(x.id??"")||!catalogPlanSourceAllowed(x,options)||Number(x.quality||0)<Number(options.minQuality||0)||options.excludeEffects&&catalogHasSpecial(x))continue;
+  if(!String(x.id??"")||!catalogPlanSourceAllowed(x,options)||catalogRoleReason(spec.id,x)||Number(x.quality||0)<Number(options.minQuality||0)||options.excludeEffects&&catalogHasSpecial(x))continue;
   for(const [position,pool] of pools){
    const id=position+":"+x.id;
    if(seen.has(id)||!gearCatalogEligible(spec,x,prof,position))continue;
