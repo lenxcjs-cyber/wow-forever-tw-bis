@@ -465,7 +465,7 @@ function optimizer(){
  if(!sorted.length){result.append(node("p","本站沒有符合此構築的候選裝備，請查證外部資料。"));return;}
  for(const [i,x] of sorted.entries()){const c=box(result,(x.review?"待複核 · ":"比較 "+(i+1)+" · ")+zhItem(x),"試算分："+x.calc.toFixed(2));add(c,node("p",x.source),node("p",x.review||"未觸發適用性警示；非已驗證","gt-muted"));if(x.missingDps)add(c,node("p","缺武器DPS資料或適用權重，分數不完整，不代表優先推薦","gt-muted"));const d=node("details");d.append(node("summary","查看各屬性分數貢獻"));for(const [k,v] of Object.entries(x.parts))if(v!==0)d.append(node("p",k+"："+v.toFixed(2)));add(c,d,link("物品來源",x.url));}}
  slot.addEventListener("change",()=>{const h=saved?.hitBySlot?.[slot.value];current.value=String(h?.base??0);target.value=h?.cap??"";talentHit.value=String(h?.talent??0);draw();});for(const el of [current,target,talentHit])el.addEventListener("input",draw);
- add(out,specLabel(),node("p",research?"權重研究："+research[2]:"尚無研究資料","gt-muted"),node("p","構築："+(rogueProfiles[id]?.find(x=>x[0]===profile)?.[1]||"既有專精／待建立完整構築")),indicator,...(feralSpec(id)?[node("p","暴雪已確認永恆版貓／熊形態使用裝備武器DPS。請輸入適用構築的武器DPS權重；舊版未計武器DPS的模型不宜沿用。副手持有物與聖物不算武器DPS。","gt-muted")]:[]),field("比較部位",slot),field("其他部位命中 (%)；不含下方天賦命中",current),field("額外天賦命中 (%)；已包含於上方則填0",talentHit),...((referenceTalent(id)?.[1]?.Precision||0)>0?[button("套用參考配點的精準命中 +"+(referenceTalent(id)[1].Precision||0)+"%",()=>{talentHit.value=String(referenceTalent(id)[1].Precision||0);draw();})]:[]),field("命中目標 (%)",target),weightBox,node("p","各手位DPS權重可獨立輸入；只要有一項手位權重非零，就完全改用手位權重（其他手位0代表不計分）；全為0才沿用通用DPS。盾牌、法器、聖物不計武器DPS。未計套裝、觸發、整套互斥或完整技能循環。","gt-muted"),result,link("WoWSims Forever","https://wowsims.com/forever/"),node("p",""),link("VoidSim 屬性權重","https://voidsim.io/forever"));panel.append(out);draw();
+ add(out,specLabel(),node("p",research?"權重研究："+research[2]:"尚無研究資料","gt-muted"),node("p","構築："+(rogueProfiles[id]?.find(x=>x[0]===profile)?.[1]||"既有專精／待建立完整構築")),indicator,...(feralSpec(id)?[node("p","暴雪已確認永恆版貓／熊形態使用裝備武器DPS。請輸入適用構築的武器DPS權重；舊版未計武器DPS的模型不宜沿用。副手持有物與聖物不算武器DPS。","gt-muted")]:[]),field("比較部位",slot),field("其他部位命中 (%)；不含下方天賦命中",current),field("額外天賦命中 (%)；已包含於上方則填0",talentHit),...((referenceTalent(id)?.[1]?.Precision||0)>0?[button("套用參考配點的精準命中 +"+(referenceTalent(id)[1].Precision||0)+"%",()=>{talentHit.value=String(referenceTalent(id)[1].Precision||0);draw();})]:[]),field("命中目標 (%)",target),weightBox,node("p","各手位DPS權重可獨立輸入；通用DPS只映射至此職責適用欄位。法系／治療不計原始武器DPS，獸王／射擊只計遠程DPS。盾牌、法器、聖物不計武器DPS；若要研究魔杖或近戰特殊流派，請用原生模擬。未計套裝、觸發或完整循環。","gt-muted"),result,link("WoWSims Forever","https://wowsims.com/forever/"),node("p",""),link("VoidSim 屬性權重","https://voidsim.io/forever"));panel.append(out);draw();
 }
 // Saved simulation weights are local to the selected specialization and build.
 function savedModel(id){
@@ -1108,7 +1108,7 @@ function catalogArmorPlanView(spec,displayMode=()=> "auto"){
   try{
    const [data,effectRows]=await Promise.all([loadGearCatalog(),loadSetEffects()]);if(!d.isConnected)return;
    const quality=select([["0","不限品質"],["2","優良以上"],["3","精良以上"],["4","史詩以上"]]),effect=select([["all","保留特殊效果與套裝（不計效果）"],["plain","排除有特殊效果或套裝文字的物品"]]),sourceFilter=select([["all","所有已記載來源"],["no-rep","排除已標記聲望裝備"],["boe","只看已標記裝備綁定"],["quest","只看已標記任務獎勵"]]),planWeapon=select([["follow","沿用上方武器配置"],["auto","比較所有合法配置"],["two","僅雙手武器"],["one","僅單手／副手"]]),rows=node("div");
-   const omitted=[...catalogWeightCoverage(weights).filter(k=>!Object.values(catalogDpsKeys).includes(k)&&k!=="武器DPS"),...omittedFeralWeights(spec.id,model?.weights).map(k=>k+"（野性無副手／遠程武器傷害）")];out.replaceChildren(node("p","權重來源："+(model.source||"使用者設定")+"｜資料版本："+data.meta.client_build,"gt-muted"),node("p","未計入權重："+(omitted.join("、")||"無其他已設定欄位")+"；尚未計算命中門檻、套裝、特殊效果、陣營、職業以外限制及戰鬥環境。","gt-muted"),field("品質",quality),field("取得條件（依來源標記，非開放驗證）",sourceFilter),field("特殊效果範圍",effect),field("武器配置",planWeapon),rows);
+   const omitted=[...catalogWeightCoverage(weights).filter(k=>!Object.values(catalogDpsKeys).includes(k)&&k!=="武器DPS"),...omittedRoleWeaponWeights(spec.id,model?.weights).map(k=>k+"（非本職責武器傷害）")];out.replaceChildren(node("p","權重來源："+(model.source||"使用者設定")+"｜資料版本："+data.meta.client_build,"gt-muted"),node("p","未計入權重："+(omitted.join("、")||"無其他已設定欄位")+"；尚未計算命中門檻、套裝、特殊效果、陣營、職業以外限制及戰鬥環境。","gt-muted"),field("品質",quality),field("取得條件（依來源標記，非開放驗證）",sourceFilter),field("特殊效果範圍",effect),field("武器配置",planWeapon),rows);
    function draw(){
     const options={minQuality:Number(quality.value),excludeEffects:effect.value==="plain",excludeReputation:sourceFilter.value==="no-rep",boeOnly:sourceFilter.value==="boe",questOnly:sourceFilter.value==="quest",weaponMode:planWeapon.value==="follow"?displayMode():planWeapon.value},plan=catalogArmorPlan(spec,data.items,data.prof,weights,options),weapon=catalogWeaponPlan(spec,data.items,data.prof,weights,options);
     rows.replaceChildren(node("p","已選 "+plan.filled+" / "+plan.expected+" 個部位｜防具與飾品分 "+plan.total.toFixed(2)+"｜武器與遠程／聖物分 "+weapon.total.toFixed(2)+"｜合計 "+(plan.total+weapon.total).toFixed(2)+"（非整套BiS）","gt-muted"));
@@ -1513,7 +1513,7 @@ function audit(){
  add(research,node("summary","配裝研究與資料核對"),bisSourceReviewView(spec),bisReasonView(spec),...(spec.id==="spec-26"?[feralSetView(spec)]:[]),...(spec.id==="spec-26"&&feralWeaponMode(spec.id)==="twohand"?[catWeaponResearch(spec)]:[]),communityEvidenceView(spec,slots),candidateAuditView(spec,slots),candidateDataCoverageView(all),excludedDetails,node("p","構築排除 "+excluded.length+" 筆不適用候選。","gt-muted"),metrics,progress,node("p","完整度僅統計已列部位及文字資料，不代表已驗證。","gt-muted"));
  const armorPlan=catalogArmorPlanView(spec,()=>weaponMode.value||"auto"),questReview=catalogQuestView(spec);add(tools,node("summary","進階配裝與全裝備查詢"),armorPlan,questReview,gearCatalogView(spec),...(model&&feralWeaponMode(spec.id)!=="twohand"?[weaponSetView(spec,model)]:[]));
  nativeSetTrialView(panel,spec.id);
- add(panel,weaponHandReviewView(spec.id),workspace,node("p",(model?"排序："+(model.source||"本機權重")+"（部分面板試算）":"排序：既有候選及外部攻略，非實戰BiS。")+(omittedFeralWeights(spec.id,saved?.weights).length?" 野性不計副手／遠程DPS。":""),"gt-muted"),button("前往實戰模擬／配裝 JSON 匯出",()=>show("combat")),button("掃描任務獎勵 BiS 候選",()=>{tools.open=true;questReview.open=true;questReview.scrollIntoView({block:"start"});}),tools,research);draw();attachLegacy(spec);
+ add(panel,weaponHandReviewView(spec.id),workspace,node("p",(model?"排序："+(model.source||"本機權重")+"（部分面板試算）":"排序：既有候選及外部攻略，非實戰BiS。")+(omittedRoleWeaponWeights(spec.id,saved?.weights).length?" 已排除不適用的原始武器DPS權重。":""),"gt-muted"),button("前往實戰模擬／配裝 JSON 匯出",()=>show("combat")),button("掃描任務獎勵 BiS 候選",()=>{tools.open=true;questReview.open=true;questReview.scrollIntoView({block:"start"});}),tools,research);draw();attachLegacy(spec);
 }
 function talentPageURL(embedded=false){
  const id=getSpec(),p=new URLSearchParams();
@@ -2132,7 +2132,11 @@ function combatGearView(parent,id,build,nativeView){
    msg.textContent="比較 "+result.changes.length+" 個裝備位置；下載的是同一基準設定的 A／B 請求，並非模擬結果。";
   }catch(e){msg.textContent="比較失敗："+e.message;}
  }
- add(details,node("summary","選擇配裝與匯出（17 格）"),pendingBox,field("武器配置",mode),importBox,button("載入本站首列候選（非已驗證 BiS）",()=>{const rows=auditEquipmentChoices(auditEquipmentSlots(partition,mode.value,compare));for(const x of rows){selected.get(x.name).value=x.featured?String(x.featured.id):"";modifiers.get(x.name).enchant.value="";modifiers.get(x.name).randomSuffix.value="";}refresh();}),editor,button("儲存此構築配裝",save),output,button("下載 EquipmentSpec JSON",()=>{try{combatDownloadJSON(current(),"tomb-"+id+"-equipment.json");}catch(e){msg.textContent=e.message;}}),node("h4","套用至原生個人模擬請求"),node("p","匯入成功案例的完整請求或自行準備的請求。保留請求中的天賦、技能策略、消耗品與遭遇；預設未選欄位清空原裝備，也可改為保留。同職業不同專精可能共用引擎欄位，請手動核對天賦與武器。可將替換配裝送回上方站內原生模擬。","gt-muted"),request,combatFileInput(request,msg,"上傳原生模擬請求 JSON"),scenario,add(node("label",undefined,"gt-check"),keep,node("span","保留同欄同 ID 原有附魔及詞綴")),add(node("label",undefined,"gt-check"),preserve,node("span","未選欄位保留原裝備（單件替換模式）")),button("預覽 A／B 配裝變更",compareGear),button("在本站執行所選標準遭遇 A／B",()=>{try{if(!nativeView)throw Error("站內引擎介面未載入");if(!guildPick.value||durationPick.value)throw Error("請選公會標準目標，並將名義戰鬥時間設為沿用原遭遇；自訂時間請使用請求匯出。");if(!trial().changes.length)throw Error("裝備、附魔與詞綴均未變更，不需要重複運算 A／B。");const batch=combatGuildBatch(combatReadJSON(request.value),id,[{name:"目前替換配裝",mode:mode.value,equipment:current(),keepMatching:keep.checked,preserveEmpty:preserve.checked}],[guildPick.value]);nativeView.runBatch(batch);}catch(e){msg.textContent=e.message;}}),preview,button("將替換配裝送至本站原生模擬",async()=>{const rev=requestRevision;try{if(!nativeView)throw Error("站內引擎介面未載入");const ok=await nativeView.load(trial().candidate);if(c.isConnected&&rev===requestRevision)msg.textContent=ok?"已送往站內原生模擬區，請核對後開始。":"未完成角色匯入，請查看原生模擬區的提示。";}catch(e){if(c.isConnected&&rev===requestRevision)msg.textContent=e.message;}}),batchBox,button("下載替換配裝後的 RaidSimRequest",()=>{try{const data=trial().candidate;combatDownloadJSON(data,"tomb-"+id+"-request.json");msg.textContent="已產生請求；請核對構築、附魔、空欄及 APL 再用原生 CLI 執行。";}catch(e){msg.textContent="無法產生請求："+e.message;}}),msg);
+ add(details,node("summary","選擇配裝與匯出（17 格）"),pendingBox,field("武器配置",mode),importBox,button("載入本站首列候選（非已驗證 BiS）",()=>{const rows=auditEquipmentChoices(auditEquipmentSlots(partition,mode.value,compare));for(const x of rows){selected.get(x.name).value=x.featured?String(x.featured.id):"";modifiers.get(x.name).enchant.value="";modifiers.get(x.name).randomSuffix.value="";}refresh();}),editor,button("儲存此構築配裝",save),output,button("下載 EquipmentSpec JSON",()=>{try{combatDownloadJSON(current(),"tomb-"+id+"-equipment.json");}catch(e){msg.textContent=e.message;}}),node("h4","套用至原生個人模擬請求"),node("p","匯入成功案例的完整請求或自行準備的請求。保留請求中的天賦、技能策略、消耗品與遭遇；預設未選欄位清空原裝備，也可改為保留。同職業不同專精可能共用引擎欄位，請手動核對天賦與武器。可將替換配裝送回上方站內原生模擬。","gt-muted"),request,combatFileInput(request,msg,"上傳原生模擬請求 JSON"),scenario,add(node("label",undefined,"gt-check"),keep,node("span","保留同欄同 ID 原有附魔及詞綴")),add(node("label",undefined,"gt-check"),preserve,node("span","未選欄位保留原裝備（單件替換模式）")),button("預覽 A／B 配裝變更",compareGear),button("在本站執行所選標準遭遇 A／B",()=>{try{if(!nativeView)throw Error("站內引擎介面未載入");if(!guildPick.value||durationPick.value)throw Error("請選公會標準目標，並將名義戰鬥時間設為沿用原遭遇；自訂時間請使用請求匯出。");if(!trial().changes.length)throw Error("裝備、附魔與詞綴均未變更，不需要重複運算 A／B。");const batch=combatGuildBatch(combatReadJSON(request.value),id,[{name:"目前替換配裝",mode:mode.value,equipment:current(),keepMatching:keep.checked,preserveEmpty:preserve.checked}],[guildPick.value]);nativeView.runBatch(batch);}catch(e){msg.textContent=e.message;}}),preview,button("只比較主手／副手／遠程技能差異",()=>{try{
+  if(!nativeView||!guildPick.value)throw Error("請選擇公會標準遭遇及站內原生引擎");
+  const t=trial(),plan=nativeView.runWeaponBatch(t.baseline,t.candidate,guildPick.value);
+  msg.textContent="武器專項候選："+plan.variants.map(v=>v.name).join("、")+(plan.skipped.length?"；無法獨立替換："+plan.skipped.join("；"):"")+"；其他14格、天賦與戰鬥設定固定。";
+ }catch(e){msg.textContent="武器比較失敗："+e.message;}}),node("p","武器專項：先匯入原始角色，只改武器、盾牌、副手或遠程／聖物欄，再選標準遭遇。自動建立個別替換與整組比較；雙手轉換不可拆成不合法的單欄。結果附逐技能每秒差異。","gt-muted"),button("將替換配裝送至本站原生模擬",async()=>{const rev=requestRevision;try{if(!nativeView)throw Error("站內引擎介面未載入");const ok=await nativeView.load(trial().candidate);if(c.isConnected&&rev===requestRevision)msg.textContent=ok?"已送往站內原生模擬區，請核對後開始。":"未完成角色匯入，請查看原生模擬區的提示。";}catch(e){if(c.isConnected&&rev===requestRevision)msg.textContent=e.message;}}),batchBox,button("下載替換配裝後的 RaidSimRequest",()=>{try{const data=trial().candidate;combatDownloadJSON(data,"tomb-"+id+"-request.json");msg.textContent="已產生請求；請核對構築、附魔、空欄及 APL 再用原生 CLI 執行。";}catch(e){msg.textContent="無法產生請求："+e.message;}}),msg);
  mode.addEventListener("change",()=>{const old=stored.slots||{},rows=all();stored={...stored,mode:mode.value,slots:{...old,...Object.fromEntries(rows.map(x=>[x.name,x.id]))},mods:{...stored.mods,...Object.fromEntries(rows.map(x=>[x.name,{enchant:x.enchant,randomSuffix:x.randomSuffix}]))}};draw();});c.append(details);draw();if(pending)details.open=true;if(stored.source){details.open=true;msg.textContent="已帶入："+stored.source+"；請核對裝備與附魔。";}
  const receiveNative=e=>{if(!c.isConnected){parent.removeEventListener("gt-native-request",receiveNative);return;}requestRevision++;try{const p=combatRequestPlayer(e.detail.request,id);request.value=JSON.stringify(e.detail.request,null,2);details.open=true;importMode.value=e.detail.mode;imported.value=JSON.stringify(p.equipment,null,2);imported.dispatchEvent(new Event("input",{bubbles:true}));if(!loadEquipment())throw Error("角色配裝未能載入編輯器，請核對匯入資料");preserve.checked=false;batchVariants.splice(0);drawBatch();request.dispatchEvent(new Event("input",{bubbles:true}));msg.textContent="已帶入角色原生請求與現有裝備；修改想測試的部位後加入批次。舊批次已清空。";c.scrollIntoView({block:"start"});}catch(err){msg.textContent=err.message;}};parent.addEventListener("gt-native-request",receiveNative);
  return async path=>{
@@ -2256,6 +2260,37 @@ function nativeCanonicalJSON(value){
  if(value&&typeof value==="object")return "{"+Object.keys(value).sort().map(k=>JSON.stringify(k)+":"+nativeCanonicalJSON(value[k])).join(",")+"}";
  return JSON.stringify(value);
 }
+// Build single-slot counterfactuals from the two complete gear sets.
+// Two-hand transitions are atomic; exchanging the same weapon between hands is
+// likewise not a valid independent swap if it creates duplicate IDs.
+function nativeWeaponVariants(before,after,meta){
+ const a=nativeImportGear(before,meta),b=nativeImportGear(after,meta),changes=combatEquipmentDiff(a,b);
+ if(!changes.length)throw Error("沒有武器變更");
+ if(changes.some(x=>x.index<14))throw Error("武器專項比較須保持其他14格裝備不變");
+ const isTwo=g=>meta.items[g.items[14]?.id]?.[1]===4;
+ const groups=isTwo(a)!==isTwo(b)?[[14,15]]:changes.filter(x=>x.index<16).map(x=>[x.index]);
+ if(changes.some(x=>x.index===16))groups.push([16]);
+ const variants=[],skipped=[];
+ function addVariant(indices,name){
+  const items=a.items.map((x,i)=>({...((indices.includes(i)?b:a).items[i]||{})}));
+  try{const equipment=nativeImportGear({items},meta);variants.push({name,equipment,mode:isTwo(equipment)?"two":"one",keepMatching:false,preserveEmpty:false});}
+  catch(e){skipped.push(name+"："+e.message);}
+ }
+ for(const g of groups)addVariant(g,g.length===2?"主副手整組轉換":g[0]===14?(isTwo(b)?"只換雙手武器":"只換主手"):g[0]===15?"只換副手":"只換遠程／聖物");
+ if(groups.length>1)addVariant([14,15,16],"全部武器欄變更");
+ if(!variants.length)throw Error(skipped.join("；")||"沒有合法的武器候選");
+ return {variants,skipped};
+}
+// Compare only actions present in both engine outputs; absent actions are not
+// assumed to be zero, because some engines omit metrics or truncate action rows.
+function combatActionDelta(a,b,metric,duration){
+ if(!Array.isArray(a)||!Array.isArray(b)||!["damage","threat","healing"].includes(metric)||!Number.isFinite(duration)||duration<=0)return [];
+ const key=x=>JSON.stringify([x.owner,x.kind,x.id,x.tag??0,x.rank??0,x.passive===true]);
+ function index(rows){const m=new Map();for(const x of rows){if(!x||!Number.isFinite(x[metric])||x[metric]<0)continue;const k=key(x);if(m.has(k))m.set(k,null);else m.set(k,x);}return m;}
+ const am=index(a),bm=index(b),out=[];
+ for(const [k,x] of am){const y=bm.get(k);if(!x||!y)continue;const delta=(y[metric]-x[metric])/duration;if(Number.isFinite(delta))out.push({owner:x.owner,kind:x.kind,id:x.id,tag:x.tag,rank:x.rank,a:x[metric]/duration,b:y[metric]/duration,delta});}
+ return out.sort((x,y)=>Math.abs(y.delta)-Math.abs(x.delta)).slice(0,40);
+}
 function nativeBrowserBatchJobs(batch,id,meta,n){
  if(batch?.format!=="tomb-guild-batch/1"||batch.commit!==combatPresetCommit||batch.spec!==id||!Array.isArray(batch.cases))throw Error("無效配裝批次");
  const keys=combatBatchScenarios(batch.scenarios),expected=batch.cases.length/keys.length,seen=new Set(),jobs=[];
@@ -2333,7 +2368,7 @@ function nativeBrowserView(parent,id){
   const token=++active,n=Number(iterations.value),keys=scenario.value==="all"?Object.keys(guildScenarios):[scenario.value];
   let jobs;try{jobs=batch?nativeBrowserBatchJobs(batch,id,metadata,n):keys.map(k=>({scenario:k,name:"匯入角色",request:nativeBrowserRequest(character.request,id,k,n)}));}catch(e){status.textContent=e.message;return;}
   upload.invalidatePendingRead();results.replaceChildren();
-  const batchRows=[];let successful=0;
+  const batchRows=[],batchActions=new Map();let successful=0;
   function reportBatch(){
    if(!batch)return;
    const payload={format:"tomb-guild-results/1",commit:combatPresetCommit,spec:id,...(batch.scenarios?{scenarios:combatBatchScenarios(batch.scenarios)}:{}),cases:batchRows,expectedCases:jobs.length,finished:batchRows.length===jobs.length};
@@ -2344,6 +2379,15 @@ function nativeBrowserView(parent,id){
     if(!group.base){part.append(node("p","缺少成功基準，不排名。","gt-muted"));continue;}
     const m=summary.metric.toUpperCase();part.append(node("p","原始配裝 "+m+" "+group.base.metrics[summary.metric].toFixed(2)));
     for(const x of group.comparisons){part.append(node("p",x.name+" ｜ "+m+" "+x.metrics[summary.metric].toFixed(2)+" ｜ "+(x.delta>=0?"+":"")+x.delta.toFixed(2)+(x.percent===null?"":"（"+(x.percent>=0?"+":"")+x.percent.toFixed(2)+"%）")+(x.uncertainty===null?" ｜ 波動未知":" ｜ 近似波動 ±"+x.uncertainty.toFixed(2))+(x.confirmed?" ｜ 超出波動門檻":!x.tankOK?" ｜ 生存不符":" ｜ 未證實勝出")));if(summary.role==="tank")part.append(node("p","DTPS "+(Number.isFinite(x.metrics.dtps)?x.metrics.dtps.toFixed(2):"未知")+" ｜ 死亡 "+(Number.isFinite(x.metrics.death)?(100*x.metrics.death).toFixed(2)+"%":"未知"),"gt-muted"));}
+    if(batch.weaponComparison===true){
+     const baseActions=batchActions.get(group.key+":0"),metric=summary.role==="tank"?"threat":summary.role==="heal"?"healing":"damage";
+     for(const x of group.comparisons){
+      const d=node("details"),rows=combatActionDelta(baseActions,batchActions.get(group.key+":"+x.variant),metric,x.duration);
+      add(d,node("summary",x.name+"｜逐技能每秒差異"),node("p","每場平均技能總量除以戰鬥秒數；同技能ID／等級／tag／角色或寵物配對。缺少或重複記錄不當0；未計逐技能統計誤差。","gt-muted"));
+      for(const row of rows){const l=node("p"),label=row.owner+"｜"+(row.kind==="spellId"?"技能":row.kind==="itemId"?"物品":"動作")+" "+row.id+(row.tag?"［tag "+row.tag+"］":"")+(row.rank?" 等級 "+row.rank:"");if(["spellId","itemId"].includes(row.kind))l.append(link(label,"https://www.wowhead.com/forever/tw/"+(row.kind==="spellId"?"spell=":"item=")+row.id));else l.append(node("span",label));l.append(node("span","｜"+row.a.toFixed(2)+" → "+row.b.toFixed(2)+"（"+(row.delta>=0?"+":"")+row.delta.toFixed(2)+"／秒）"));d.append(l);}
+      if(!rows.length)d.append(node("p","沒有可配對的技能數據。","gt-muted"));part.append(d);
+     }
+    }
     const ignored=group.rows.filter(x=>x.error||x.variant>0&&!group.comparisons.some(y=>y.variant===x.variant));if(ignored.length)part.append(node("p","無法比較："+ignored.map(x=>x.name).join("、"),"gt-muted"));
     part.append(node("p",group.best?"本次最高已證實候選："+group.best.name:"未確認候選勝出。","gt-muted"));
    }
@@ -2370,7 +2414,7 @@ function nativeBrowserView(parent,id){
     if(m.death!==null)part.append(node("p","死亡機率 "+(m.death*100).toFixed(2)+"%"));
     const targets=raw.encounterMetrics?.targets;
     if(Array.isArray(targets))combatNativeTargetView(part,targets.map((t,i)=>({index:i,health:cfg.health,dps:t?.dtps?.avg})),cfg);
-    combatNativeActionView(part,combatBrowserActionRows(raw,m.playerKey),id);
+    const actionRows=combatBrowserActionRows(raw,m.playerKey);combatNativeActionView(part,actionRows,id);if(batch?.weaponComparison===true)batchActions.set(job.scenario+":"+job.variant,actionRows);
     if(m.logs){const d=node("details"),pre=node("pre");pre.className="gt-combat-log";pre.textContent=m.logs;add(d,node("summary","首次迭代戰鬥紀錄"),pre);part.append(d);}
     add(part,node("p","固定時間原生模擬；不是血量歸零停止的真實擊殺時間。","gt-muted"),button("下載此原生結果",()=>combatDownloadJSON(raw,"tomb-"+id+"-"+job.scenario+"-"+(job.variant??0)+"-result.json")));
     successful++;
@@ -2395,7 +2439,12 @@ function nativeBrowserView(parent,id){
  }).catch(e=>{if(!c.isConnected)return;readyText.textContent="站內原生引擎尚未發布或載入失敗："+e.message+"。不以自訂模型冒充原生模擬。";status.textContent="目前無法在本站執行原生引擎。";sync();});
  // Stop CPU work if the user navigates away from the combat view.
  const watch=new MutationObserver(()=>{if(!c.isConnected){watch.disconnect();if(worker)stop("頁面切換，已停止。");}});watch.observe(document.body,{childList:true,subtree:true});
- return {load:raw=>{if(worker)throw Error("請先停止目前運算。");if(!ready)throw Error("站內原生引擎尚未可用。");area.value=JSON.stringify(raw,null,2);clear();c.scrollIntoView({block:"start"});return importCharacter(false);},runBatch:batch=>{if(worker){status.textContent="請先停止目前運算。";return;}c.scrollIntoView({block:"start"});return run(batch);}};
+ return {load:raw=>{if(worker)throw Error("請先停止目前運算。");if(!ready)throw Error("站內原生引擎尚未可用。");area.value=JSON.stringify(raw,null,2);clear();c.scrollIntoView({block:"start"});return importCharacter(false);},runBatch:batch=>{if(worker){status.textContent="請先停止目前運算。";return;}c.scrollIntoView({block:"start"});return run(batch);},runWeaponBatch:(baseline,candidate,key)=>{
+  if(worker||!ready)throw Error("請先確認引擎已載入且沒有執行中運算");
+  const plan=nativeWeaponVariants(combatRequestPlayer(baseline,id).equipment,combatRequestPlayer(candidate,id).equipment,metadata);
+  const batch={...combatGuildBatch(baseline,id,plan.variants,[key]),weaponComparison:true};
+  c.scrollIntoView({block:"start"});run(batch);return plan;
+ }};
 }
 function combatLab(){
  title("實戰模擬","站內原生引擎、角色匯入與三種公會遭遇；另保留獨立自訂簡化模型。");
