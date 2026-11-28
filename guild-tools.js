@@ -101,9 +101,11 @@ const weaponSpellOnlySpecs=new Set([4,13,14,15,16,18,19,20,21,22,23,24,25,28]);
 // Pure caster DPS: healing-only stats are not damage weights.
 function casterDpsSpec(id){return /^spec-(15|16|19|20|21|22|23|24|25)$/.test(String(id));}
 function healingStatKey(k){return /^(?:治療(?:加成|效果|能量|強度|能力|量)?|healing(?: power| done| bonus)?|spell healing(?: done)?)$/i.test(String(k).trim());}
+function casterDamageKey(k){return /^(?:法術傷害(?:與治療|和治療|及治療)?|法術能量|法術強度|法傷|spell (?:damage(?: and healing)?|power))$/i.test(String(k).trim());}
+function casterDamageWeight(weights){return Object.entries(weights||{}).find(([k,v])=>casterDamageKey(k)&&Number.isFinite(v)&&v>0)?.[1]||0;}
 function casterHealingReview(stats){
  let healing=0,damage=0;
- for(const [key,value] of Object.entries(stats||{})){if(!Number.isFinite(value)||value<=0)continue;if(healingStatKey(key))healing+=value;else if(/^(?:法術傷害(?:與治療|和治療|及治療)?|法術能量|法術強度|法傷|spell (?:damage(?: and healing)?|power))$/i.test(key.trim()))damage+=value;}
+ for(const [key,value] of Object.entries(stats||{})){if(!Number.isFinite(value)||value<=0)continue;if(healingStatKey(key))healing+=value;else if(casterDamageKey(key))damage+=value;}
  return healing>0&&healing>2*damage;
 }
 function effectiveGearWeights(id,weights){
@@ -116,6 +118,11 @@ function effectiveGearWeights(id,weights){
  const specific=rawWeaponWeightKeys.slice(1).some(k=>Number(w[k])>0),generic=w["武器DPS"];
  for(const k of rawWeaponWeightKeys)if(!allowed.includes(k))delete w[k];
  if(!specific&&Number(generic)>0)for(const k of allowed)w[k]=generic;
+ return w;
+}
+function catalogRoleWeights(id,weights){
+ const w=effectiveGearWeights(id,weights);
+ if(casterDpsSpec(id)){const damage=casterDamageWeight(w);if(damage>0){if(!Number(w["法術傷害"]))w["法術傷害"]=damage;if(!Number(w["法術能量"]))w["法術能量"]=damage;}}
  return w;
 }
 function omittedRoleWeaponWeights(id,weights){const w=effectiveGearWeights(id,weights);return rawWeaponWeightKeys.filter(k=>Number(weights?.[k])>0&&!Number(w[k])&&!(k==="武器DPS"&&rawWeaponWeightKeys.slice(1).some(x=>Number(w[x])>0)));}
@@ -515,7 +522,7 @@ function weaponDpsKey(x){
 function modelScore(x,weights,hit={},id=""){
  const parts={},base=(Number.isFinite(hit.base)?Math.max(0,hit.base):0)+(Number.isFinite(hit.talent)?Math.max(0,hit.talent):0),cap=Number.isFinite(hit.cap)?Math.max(0,hit.cap):null;
  let invalid=false;
- for(const [k,v] of Object.entries(x.stats||{})){const w=weights?.[k]??0;if(!Number.isFinite(w)||w<0){invalid=true;continue;}if(!w)continue;if(!Number.isFinite(v)){invalid=true;continue;}const qty=k==="命中機率"&&cap!==null?Math.min(v,Math.max(0,cap-base)):v,value=qty*w;if(!Number.isFinite(value)){invalid=true;continue;}parts[k]=value;}
+ for(const [k,v] of Object.entries(x.stats||{})){const caster=!!id&&/^spec-(15|16|19|20|21|22|23|24|25)$/.test(id),w=caster&&healingStatKey(k)?0:caster&&casterDamageKey(k)?weights?.[k]||casterDamageWeight(weights):weights?.[k]??0;if(!Number.isFinite(w)||w<0){invalid=true;continue;}if(!w)continue;if(!Number.isFinite(v)){invalid=true;continue;}const qty=k==="命中機率"&&cap!==null?Math.min(v,Math.max(0,cap-base)):v,value=qty*w;if(!Number.isFinite(value)){invalid=true;continue;}parts[k]=value;}
  const key=weaponDpsKey(x),specific=["主手DPS","副手DPS","雙手DPS","遠程DPS"].some(k=>(weights[k]||0)>0),weight=key?(specific?(weights[key]||0):(weights["武器DPS"]||0)):0;
  const dps=Object.entries(x.wm||{}).find(([k])=>/每秒傷害|DPS/i.test(k));
  const rawDps=dps?String(dps[1]).trim():"",parsedDps=rawDps.match(/^(\d+(?:\.\d+)?)\s*(?:DPS)?$/i),wd=parsedDps?Number(parsedDps[1]):NaN;
@@ -821,7 +828,7 @@ function catalogArmorPlan(spec,records,prof,weights,options={}){
 // Compare an armor-set constraint against the unconstrained additive armor plan.
 function catalogSetName(x){return typeof x.item_set==="string"?x.item_set.trim():"";}
 function catalogSetPools(spec,records,prof,weights,options={}){
- weights=effectiveGearWeights(spec.id,weights);
+ weights=catalogRoleWeights(spec.id,weights);
  const pools=new Map(catalogArmorGroups.map(([slot])=>[slot,[]])),seen=new Set();
  for(const x of records){
   const slot=gearSlotNames[x.slot],id=String(x.id??"");
@@ -1059,7 +1066,7 @@ function catalogRankableWeights(weights){
  return [...Object.values(catalogWeightFields),...Object.values(catalogDpsKeys),"武器DPS"].some(k=>Number.isFinite(weights?.[k])&&weights[k]>0);
 }
 function catalogPositionRankScore(x,position,weights,id=""){
- const score=catalogWeaponScore(x,position,id?effectiveGearWeights(id,weights):weights);
+ const score=catalogWeaponScore(x,position,id?catalogRoleWeights(id,weights):weights);
  const healingUnverified=casterDpsSpec(id)&&Number(x.healing)>0&&!(Number(x.spell_damage)>0||Number(x.spell_power)>0);
  const incomplete=healingUnverified||score.incomplete||!!id&&feralSpec(id)&&x.item_class==="Weapon"&&["主手","雙手武器"].includes(position)&&!feralDpsReady(id,weights);
  return {...score,incomplete,rankable:catalogSourceRecorded(x)&&!incomplete&&Number.isFinite(score.total)&&score.total>0};
@@ -1068,7 +1075,7 @@ function catalogPositionCompare(a,b){
  return Number(b.rankable)-Number(a.rankable)||(a.rankable&&b.rankable?b.total-a.total:0);
 }
 function catalogWeaponPlan(spec,records,prof,weights,options={}){
- weights=effectiveGearWeights(spec.id,weights);
+ weights=catalogRoleWeights(spec.id,weights);
  const pools=new Map(["主手","副手","雙手武器","遠程","聖物"].map(k=>[k,[]])),seen=new Set();
  const kind=variantFor(spec.id)?.[4]||buildFor(spec.id),rogue=gearClassIndex(spec.id)===3,feral=feralWeaponMode(spec.id),requirePair=rogue||["dual","shield","mutilate","backstab","hemo"].includes(kind)||feral==="onehand",requireTwo=feral==="twohand"||["twohand","weaving"].includes(kind),allowTwo=!requirePair&&options.weaponMode!=="one",allowOne=!requireTwo&&options.weaponMode!=="two";
  for(const x of records){
@@ -1144,7 +1151,7 @@ function catalogArmorPlanView(spec,displayMode=()=> "auto"){
  const out=node("div");d.append(out);let started=false;
  d.addEventListener("toggle",async()=>{
   if(!d.open||started)return;
-  const model=savedModel(spec.id),weights=effectiveGearWeights(spec.id,model?.weights||{});
+  const model=savedModel(spec.id),weights=catalogRoleWeights(spec.id,model?.weights||{});
   if(![...Object.values(catalogWeightFields),...Object.values(catalogDpsKeys),"武器DPS"].some(k=>Number.isFinite(weights[k])&&weights[k]>0)){out.replaceChildren(node("p","尚無適用的已儲存面板權重，請先在配裝試算儲存本專精構築的權重。"),button("前往配裝試算",()=>show("v14")));return;}
   started=true;out.replaceChildren(node("p","正在讀取全來源裝備目錄…"));
   try{
@@ -1259,7 +1266,7 @@ function catalogArmorPlanView(spec,displayMode=()=> "auto"){
 }
 // Compare quest rewards to every source at the same legal position, using identical weights.
 function catalogQuestReview(spec,records,prof,weights,limit=10){
- weights=effectiveGearWeights(spec.id,weights||{});
+ weights=catalogRoleWeights(spec.id,weights||{});
  const positions=[...new Set(Object.values(gearSlotNames))],known=new Set(),groups=[],hasWeights=catalogRankableWeights(weights);
  const eligible=records.filter(x=>x&&/^[1-9]\d{0,8}$/.test(String(x.id))&&gearCatalogEligible(spec,x,prof)&&!known.has(String(x.id))&&known.add(String(x.id)));
  const quests=eligible.filter(x=>gearCatalogTags(x).includes("任務"));
@@ -1321,17 +1328,17 @@ function gearCatalogView(spec){
  try{const data=await loadGearCatalog();if(!d.isConnected)return;
  const eligible=data.items.filter(x=>gearCatalogEligible(spec,x,data.prof)),q=inp("名稱、物品ID、來源、屬性"),sl=select([["","全部部位"],...Array.from(new Set(Object.values(gearSlotNames))).map(v=>[v,v])]),kind=select([["","全部取得方式"],...["世界掉落","裝綁","製作","聲望","任務","商人","掉落","寶箱／容器","待查"].map(v=>[v,v])]),scope=select([["live","客戶端數值＋來源記載"],["all","含經典推定及來源待查"]]),sort=select([["item_level","物品等級"],["dps","武器DPS"],...Object.entries(gearStatNames).map(([k,v])=>[k,v])]),quality=select([["","不限品質"],["2","優良以上（綠裝起）"],["3","精良以上（藍裝起）"],["4","史詩以上（紫裝起）"]]),levelMin=inp("最低需求等級（不限）","number"),list=node("div"),comparison=node("div");let limit=40,compareBase=null;const knownIds=catalogCandidateIds(spec),cls=gearCatalogClasses[gearClassIndex(spec.id)],armorFilter=select([["","全部合法護甲（含跨甲）"],["cross","只看跨甲"],["native","排除跨甲"]]);levelMin.min="0";levelMin.max="60";
  const coverageFilter=select([["","全部候選"],["new","只看尚未納入本站的物品"],["known","只看已收錄物品"]]);
- const model=savedModel(spec.id),damageOnly=!model&&casterDpsSpec(spec.id),rankWeights=effectiveGearWeights(spec.id,model?.weights||(damageOnly?{"法術傷害":1,"法術能量":1}:{})),rankable=catalogRankableWeights(rankWeights);
+ const model=savedModel(spec.id),damageOnly=casterDpsSpec(spec.id)&&!casterDamageWeight(model?.weights),rankWeights=catalogRoleWeights(spec.id,damageOnly?{"法術傷害":1}:model?.weights||{}),rankable=catalogRankableWeights(rankWeights);
  if(rankable)sort.add(new Option(damageOnly?"實際法傷優先（僅面板，非BiS）":"已儲存權重（部分面板試算）","weighted"));
   if(damageOnly){sl.value="頭部";sort.value="weighted";}
  const omitted=catalogWeightCoverage(rankWeights).filter(k=>!Object.values(catalogDpsKeys).includes(k)&&k!=="武器DPS");const rankNote=node("p",rankable?(damageOnly?"尚無本構築權重；預設只比較來源明列的法術傷害及法術能量，未計命中、爆擊、學派、套裝及觸發，不是BiS。":"已讀取本構築權重："+(model?.source||"使用者提供")+"。全目錄試算使用明確對應的面板欄位及適用手位武器DPS；法系輸出排除純治療權重，不額外推算治療附帶法傷；不換算命中、爆擊等不同單位。"):"可至配裝試算儲存本構築可對應的面板權重，以解鎖全目錄跨甲比較。","gt-muted");
  const omittedNote=node("p",omitted.length?"本目錄未計入的非零權重："+omitted.join("、")+"。因此分數不是完整配裝結果。":"未計套裝、觸發、唯一裝備限制及完整技能循環。","gt-muted");
  status.textContent="來源版本："+data.meta.client_build+"｜"+eligible.length+" 件符合初步裝備資格（含待查）｜"+eligible.filter(x=>catalogSourceRecorded(x)&&!knownIds.has(String(x.id))).length+" 件有來源記載但尚未納入本站候選"+(data.catalogAudit&&(data.catalogAudit.invalid||data.catalogAudit.duplicates)?"｜資料檢查：無效 "+data.catalogAudit.invalid+" 筆、重複 "+data.catalogAudit.duplicates+" 筆、衝突 "+data.catalogAudit.conflicts+" 件（不計分）":"");
  function draw(){list.replaceChildren();const weighted=sort.value==="weighted";if(weighted&&!sl.value){list.append(node("p","請先選擇同一裝備部位，避免不同部位分數互相比較。","gt-muted"));return;}const terms=q.value.toLowerCase().trim().split(/\s+/).filter(Boolean);const scoreCache=weighted?new Map(eligible.map(x=>[x,catalogPositionRankScore(x,sl.value,rankWeights,spec.id)])):null;const rows=eligible.filter(x=>catalogCandidateFilter(x,knownIds,coverageFilter.value)&&(!armorFilter.value||(armorFilter.value==="cross"?gearCrossArmor(cls,x):!gearCrossArmor(cls,x)))&&(scope.value==="all"||catalogSourceRecorded(x))&&(!quality.value||Number(x.quality)>=Number(quality.value))&&(!levelMin.value||Number(x.required_level||0)>=Number(levelMin.value))&&(!sl.value||gearCatalogEligible(spec,x,data.prof,sl.value))&&(!kind.value||gearCatalogTags(x).includes(kind.value))&&terms.every(t=>[x.name,globalThis.GTLocale?.item(x.id,x.name),x.id,x.source_summary,zhDisplay(x.source_summary||""),x.required_reputation,gearType(x),gearCatalogTags(x).join(" "),gearSlotNames[x.slot],...Object.keys(gearStatNames).filter(k=>x[k]).map(k=>gearStatNames[k])].join(" ").toLowerCase().includes(t))).sort((a,b)=>(weighted?catalogPositionCompare(scoreCache.get(a),scoreCache.get(b)):Number(b[sort.value]||0)-Number(a[sort.value]||0))||Number(b.item_level||0)-Number(a.item_level||0)||a.id-b.id);
- list.append(node("p",rows.length+" 件候選；"+(weighted?"依部分已儲存權重排序（非完整BiS）。":"依單項數值排序，非專精BiS。"),"gt-muted"));
+ list.append(node("p",rows.length+" 件候選；"+(weighted?(damageOnly?"依實際法傷排序（非完整BiS）。":"依部分已儲存權重排序（非完整BiS）。"):"依單項數值排序，非專精BiS。"),"gt-muted"));
  for(const x of rows.slice(0,limit)){const c=node("article",undefined,"gt-card");add(c,add(node("div",undefined,"gt-item-heading"),itemIcon(x.id),link((globalThis.GTLocale?.item(x.id,x.name)||x.name)+"（ID "+x.id+"）","https://www.wowhead.com/forever/tw/item="+x.id)),node("p",(sl.value==="副手"&&x.slot==="One-Hand"?"副手可用（通用單手）":gearSlotNames[x.slot])+"｜"+gearType(x)+(gearCrossArmor(cls,x)?"（跨甲）":"")+"｜"+gearCatalogTags(x).join("・")+"｜"+(Number(x.estimated)?"經典推定":"客戶端資料；取得狀態待逐件確認"),"gt-muted"),node("p",x.source_summary||(catalogSourceRecorded(x)?"結構化來源："+gearCatalogTags(x).join("、")+"（詳細來源待核）":"取得來源待查")));
  const stats=Object.entries(gearStatNames).filter(([k])=>Number(x[k])).map(([k,v])=>v+" "+x[k]);if(x.dps)stats.unshift("武器DPS "+x.dps+(Number(x.dps_approx)?"（估算）":""));if(stats.length)c.append(node("p",stats.join(" · ")));
- if(weighted){const score=scoreCache.get(x);c.append(node("p",score.rankable?"部分面板試算："+score.total.toFixed(2)+"｜"+score.parts.map(v=>v.label+" "+v.value+" × "+v.weight).join("；"):!catalogSourceRecorded(x)?"來源或數值待核，不列入有效順位":score.incomplete?"面板屬性或武器DPS資料不完整，不列入有效順位":"未取得正分，不列入有效順位（仍保留特殊效果供研究）","gt-muted"));}
+ if(weighted){const score=scoreCache.get(x);c.append(node("p",score.rankable?"部分面板試算："+score.total.toFixed(2)+"｜"+score.parts.map(v=>v.label+" "+v.value+" × "+v.weight).join("；"):!catalogSourceRecorded(x)?"來源或數值待核，不列入有效順位":score.incomplete?"面板屬性、實際法傷或武器DPS資料不完整，不列入有效順位":"未取得正分，不列入有效順位（仍保留特殊效果供研究）","gt-muted"));}
  const qualityLabel=["粗糙","普通","優良","精良","史詩","傳說","神器","傳家寶"][Number(x.quality)]||"品質待查";
  add(c,node("p",qualityLabel+"｜需求等級 "+(x.required_level||"未標示")+"｜物品等級 "+(x.item_level||"未標示")+(x.bonding?"｜"+x.bonding:"")+(Number(x.is_unique)?"｜唯一限制（詳見物品提示）":"")+(knownIds.has(String(x.id))?"｜已在本站候選":"｜尚未納入本站候選"),"gt-muted"));
  if(x.speed)add(c,node("p","速度 "+x.speed+" 秒"+(x.min_damage&&x.max_damage?"｜傷害 "+x.min_damage+"–"+x.max_damage:""),"gt-muted"));
@@ -1554,9 +1561,9 @@ function audit(){
  const moreFilters=node("details",undefined,"gt-gear-more-filters"),moreFields=node("div",undefined,"gt-gear-more-fields");add(moreFields,field("取得方式",acq),field("篩選",mode),field("顯示密度",compact),button("清除篩選",()=>{q.value="";acq.value="";mode.value="all";draw();}));add(moreFilters,node("summary","更多篩選與顯示設定"),moreFields);add(gearFilters,field("搜尋",q),field("跳至部位",jump),...(partition.modes.length>1?[field("武器配置（擇一）",weaponMode)]:[]),moreFilters);add(gearScroll,out);add(left,leftHead,frame);add(right,rightHead,gearFilters,gearScroll);add(workspace,left,right);
  const research=node("details",undefined,"gt-card gt-audit-research"),tools=node("details",undefined,"gt-card gt-audit-tools");
  add(research,node("summary","配裝研究與資料核對"),bisSourceReviewView(spec),bisReasonView(spec),...(spec.id==="spec-26"?[feralSetView(spec)]:[]),...(spec.id==="spec-26"&&feralWeaponMode(spec.id)==="twohand"?[catWeaponResearch(spec)]:[]),communityEvidenceView(spec,slots),candidateAuditView(spec,slots),candidateDataCoverageView(all),excludedDetails,node("p","構築排除 "+excluded.length+" 筆不適用候選。","gt-muted"),metrics,progress,node("p","完整度僅統計已列部位及文字資料，不代表已驗證。","gt-muted"));
- const armorPlan=catalogArmorPlanView(spec,()=>weaponMode.value||"auto"),questReview=catalogQuestView(spec);add(tools,node("summary","進階配裝與全裝備查詢"),armorPlan,questReview,gearCatalogView(spec),...(model&&feralWeaponMode(spec.id)!=="twohand"?[weaponSetView(spec,model)]:[]));
+ const armorPlan=catalogArmorPlanView(spec,()=>weaponMode.value||"auto"),questReview=catalogQuestView(spec),fullCatalog=gearCatalogView(spec);add(tools,node("summary","進階配裝與全裝備查詢"),armorPlan,questReview,fullCatalog,...(model&&feralWeaponMode(spec.id)!=="twohand"?[weaponSetView(spec,model)]:[]));
  nativeSetTrialView(panel,spec.id);
- add(panel,weaponHandReviewView(spec.id),...(casterDpsSpec(spec.id)?[node("p","法術輸出校正：純治療數值不當等量法傷；舊版偏治療裝只留待核候選。永恆版治療裝可能附帶約三分之一法傷，依客戶端已列法傷／法術能量計分，避免重複加算。若候選不足，請使用下方全來源裝備目錄的實際法傷排序。","gt-muted"),link("暴雪官方裝備屬性規則","https://worldofwarcraft.blizzard.com/en-us/news/24303313/world-of-warcraft-forever-deep-dive-panel-recap")]:[]),workspace,node("p",(model?"排序："+(model.source||"本機權重")+"（部分面板試算）":"排序：既有候選及外部攻略，非實戰BiS。")+(omittedRoleWeaponWeights(spec.id,saved?.weights).length?" 已排除不適用的原始武器DPS權重。":""),"gt-muted"),button("前往實戰模擬／配裝 JSON 匯出",()=>show("combat")),button("掃描任務獎勵 BiS 候選",()=>{tools.open=true;questReview.open=true;questReview.scrollIntoView({block:"start"});}),tools,research);draw();attachLegacy(spec);
+ add(panel,weaponHandReviewView(spec.id),...(casterDpsSpec(spec.id)?[node("p","法術輸出校正：純治療數值不當等量法傷；舊版偏治療裝只留待核候選。永恆版治療裝可能附帶約三分之一法傷，依客戶端已列法傷／法術能量計分，避免重複加算。若候選不足，請使用下方全來源裝備目錄的實際法傷排序。","gt-muted"),link("暴雪官方裝備屬性規則","https://worldofwarcraft.blizzard.com/en-us/news/24303313/world-of-warcraft-forever-deep-dive-panel-recap")]:[]),workspace,node("p",(model?"排序："+(model.source||"本機權重")+"（部分面板試算）":"排序：既有候選及外部攻略，非實戰BiS。")+(omittedRoleWeaponWeights(spec.id,saved?.weights).length?" 已排除不適用的原始武器DPS權重。":""),"gt-muted"),button("前往實戰模擬／配裝 JSON 匯出",()=>show("combat")),button("掃描任務獎勵 BiS 候選",()=>{tools.open=true;questReview.open=true;questReview.scrollIntoView({block:"start"});}),...(casterDpsSpec(spec.id)?[button("查詢各部位實際法傷裝備",()=>{tools.open=true;fullCatalog.open=true;fullCatalog.scrollIntoView({block:"start"});})]:[]),tools,research);draw();attachLegacy(spec);
 }
 function talentPageURL(embedded=false){
  const id=getSpec(),p=new URLSearchParams();
