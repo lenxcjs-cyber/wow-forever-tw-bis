@@ -1827,7 +1827,7 @@ function combatRequestPlayer(request,id){
 function combatHasItemSwap(p){
  if(p.enableItemSwap||p.enable_item_swap)return true;
  for(const swap of [p.itemSwap,p.item_swap]){
-  if(swap!=null&&(typeof swap!=="object"||Array.isArray(swap)||swap.items!=null&&!Array.isArray(swap.items)||swap.items?.some(x=>x?.id)||swap.swapSets?.length||swap.swap_sets?.length))return true;
+  if(swap!=null&&(typeof swap!=="object"||Array.isArray(swap)||swap.items!=null&&!Array.isArray(swap.items)||swap.items?.some(x=>x?.id)||swap.swapSets!=null&&!Array.isArray(swap.swapSets)||swap.swap_sets!=null&&!Array.isArray(swap.swap_sets)||swap.swapSets?.length||swap.swap_sets?.length))return true;
  }
  return /"(?:itemSwap|item_swap)"\s*:/.test(JSON.stringify(p.rotation)||"");
 }
@@ -2399,6 +2399,7 @@ function nativeBrowserView(parent,id){
  }
  function clear(){upload.invalidatePendingRead();if(worker)stop("角色資料已變更，停止舊模擬。");active++;character=null;preview.replaceChildren();results.replaceChildren();sync();}
  area.addEventListener("input",clear);templatePick.addEventListener("change",clear);
+ for(const control of [scenario,iterations])control.addEventListener("change",()=>{if(worker)return;results.replaceChildren();status.textContent="模擬條件已變更，請重新執行；舊結果已清除。";});
  async function read(url){const res=await fetch(url,{cache:"no-cache",credentials:"same-origin"});if(!res.ok)throw Error("HTTP "+res.status);return res.json();}
  async function importCharacter(useDefault){
   clear();const token=++active;
@@ -2426,7 +2427,7 @@ function nativeBrowserView(parent,id){
     for(const k of ["talentsString","rotation","consumables","buffs"])p[k]=o[k];
     identity.textContent=identityText();
     character.request.raid.buffs=o.raidBuffs;party.buffs=o.partyBuffs;character.request.raid.debuffs=o.debuffs;
-    results.replaceChildren();configMsg.textContent="已套用；重新執行才會取得新結果。";status.textContent="戰鬥設定已更新，請核對天賦與技能策略。";
+    results.replaceChildren();configMsg.textContent="已套用；重新執行才會取得新結果。若已將角色帶入配裝編輯器，請重新帶入以更新基準角色。";status.textContent="戰鬥設定已更新，請核對天賦與技能策略。";
    }catch(e){configMsg.textContent="修改失敗："+e.message;}});
    add(config,node("summary","核對／修改技能策略、消耗品及團隊增益"),node("p","初次使用建議沿用範本。進階使用者可修改原生 JSON；技能與消耗品使用引擎 ID，輸入內容由原生引擎驗證。","gt-muted"),rawPreview,applyConfig,button("還原為目前已套用設定",()=>{rawPreview.value=JSON.stringify(editable(),null,2);configMsg.textContent="已還原未儲存變更。";}),configMsg);preview.append(config);
    status.textContent="已匯入，請確認構築、裝備與戰鬥設定。";
