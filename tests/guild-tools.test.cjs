@@ -123,7 +123,7 @@ const restored=new Function("localStorage",section("const rogueProfiles=","funct
 for(const id of ["spec-26","spec-27"]){assert.equal(restored.buildFor(id),"feral_onehand");assert.equal(restored.skillGate(id,{slot:"主手",type:"單手錘"}),"");assert.ok(restored.skillGate(id,{slot:"主手",type:"雙手錘"}));}
 console.log("PASS: feral alternative builds persist after reload");
 
-const expansion=new Function(section("const rogueProfiles=","function syncWeaponCards")+section("const expandedGear=","let gearCatalogPromise=")+";return {expandedGear,expandCandidateSlots,gearCatalogEligible,gearCatalogTags,gearClassIndex,gearType,catalogDiff,catalogWeightScore,catalogWeightCoverage,catalogSameSlot,catalogCandidateFilter,catalogSourceRecorded,normalizeGearCatalog,validGearCatalog,catalogSlotCheck,candidateCatalogPosition,catalogHasSpecial,catalogPlanSourceAllowed,catalogArmorPlan,catalogSetPools,catalogSetOptions,catalogSetAlternative,catalogSetCounts,catalogSetTradeoff,catalogPlanText,catalogWeaponPlan,catalogWeaponScore,catalogRankableWeights,catalogPositionRankScore,catalogPositionCompare,casterCatalogSlots,casterHealingGear,catalogPreRaidReason,catalogRoleReason,referenceCatalogIndex,resolveReferenceItem,referenceCatalogAudit,catalogLegacyReview,catalogDefaultWeights,catalogSupplementSlots,catalogEffectReview,catalogEffectCandidates,questChoiceGroup,questChoiceConflicts,effectiveGearWeights,omittedFeralWeights,feralDpsReady,weaponHandProfile,omittedRoleWeaponWeights,candidateCatalogCheck,acquisitionMatches,allowed,buildChoice};")();
+const expansion=new Function(section("const rogueProfiles=","function syncWeaponCards")+section("const expandedGear=","let gearCatalogPromise=")+";return {expandedGear,expandCandidateSlots,gearCatalogEligible,gearCatalogTags,gearClassIndex,gearType,catalogDiff,catalogWeightScore,catalogWeightCoverage,catalogSameSlot,catalogCandidateFilter,catalogSourceRecorded,normalizeGearCatalog,validGearCatalog,catalogSlotCheck,candidateCatalogPosition,catalogHasSpecial,catalogPlanSourceAllowed,catalogArmorPlan,catalogSetPools,catalogSetOptions,catalogSetAlternative,catalogSetCounts,catalogSetTradeoff,catalogPlanText,catalogWeaponPlan,catalogWeaponScore,catalogRankableWeights,catalogPositionRankScore,catalogPositionCompare,casterCatalogSlots,casterHealingGear,catalogPreRaidReason,catalogRoleReason,referenceCatalogIndex,resolveReferenceItem,referenceCatalogAudit,catalogLegacyReview,catalogDefaultWeights,catalogSupplementSlots,catalogEffectReview,catalogEffectCandidates,catalogFactionReason,catalogBudgetReason,catalogProfileAllows,questChoiceGroup,questChoiceConflicts,effectiveGearWeights,omittedFeralWeights,feralDpsReady,weaponHandProfile,omittedRoleWeaponWeights,candidateCatalogCheck,acquisitionMatches,allowed,buildChoice};")();
 const cat={id:"spec-26",slots:new Map([["主手 / 單手武器",[]],["雙手武器",[]],["戒指1",[]],["戒指2",[]],["胸部",[]]])};
 const catSlots=expansion.expandCandidateSlots(cat);
 assert.equal(catSlots.get("雙手武器").find(x=>x.id==="19323").wm["每秒傷害"],"56.5");
@@ -1416,3 +1416,26 @@ assert.equal(weaponDisplay.auditEquipmentChoices([{name:"飾品",items:fxSlots.g
 assert.ok(expansion.catalogEffectReview({id:"spec-28"},{slot:"Relic",name:"Idol of Synthesis"}));
 assert.equal(expansion.catalogEffectReview({id:"spec-25"},{slot:"Relic",name:"Idol of Synthesis"}),"");
 console.log("PASS: Undermine four-trinket exclusivity and unranked skill-effect candidates");
+
+// Alliance theory and accessible gear are distinct pools; cost never changes theory score.
+const guildBase=itemForPlan(9601,"Head","Cloth",10,{name:"Dungeon Hood",source_summary:"Drop in dungeon"});
+const guildHigh={...guildBase,id:9602,agility:100,source_summary:"World drop",bonding:"Binds when equipped"};
+const guildHorde={...guildBase,id:9603,agility:500,faction:"Horde"};
+const guildBoth={...guildBase,id:9604,source_summary:"Stormpike Guard / Frostwolf Clan vendor"};
+const guildRep={...guildBase,id:9605,agility:50,source_summary:"Stormpike Guard Exalted vendor"};
+const guildCraft={...guildBase,id:9606,agility:60,source_summary:"Crafted",bonding:"Binds when equipped"};
+const guildRecords=[guildBase,guildHigh,guildHorde,guildRep,guildCraft];
+for(let i=1;i<=28;i++){const id="spec-"+i;assert.ok(expansion.catalogFactionReason(guildHorde),id);assert.equal(expansion.catalogFactionReason(guildBoth),"",id);assert.equal(expansion.catalogFactionReason(guildRep),"",id);assert.ok(expansion.catalogProfileAllows(guildHigh,"theory"),id);assert.equal(expansion.catalogProfileAllows(guildHigh,"budget"),false,id);assert.ok(expansion.catalogProfileAllows(guildBase,"budget"),id);}
+assert.ok(expansion.catalogFactionReason({...guildBase,source_summary:"Frostwolf Clan vendor"}));
+assert.equal(expansion.catalogFactionReason({...guildBase,source_summary:"Stormpike Guard vendor"}),"");
+assert.ok(expansion.catalogBudgetReason(guildRep));assert.ok(expansion.catalogBudgetReason(guildCraft));
+const guildProf={Warrior:{armor:{Cloth:1},weapons:[]},Mage:{armor:{Cloth:1},weapons:[]}},guildData={items:guildRecords,prof:guildProf,meta:{client_build:"fixture"}};
+const guildSpec={id:"spec-1"},guildWeights={"敏捷":1};
+assert.equal(expansion.catalogArmorPlan(guildSpec,guildRecords,guildProf,guildWeights,{profile:"theory"}).groups[0].picks[0].item.id,9602);
+assert.equal(expansion.catalogArmorPlan(guildSpec,guildRecords,guildProf,guildWeights,{profile:"budget"}).groups[0].picks[0].item.id,9601);
+assert.equal(expansion.catalogSupplementSlots(guildSpec,new Map(),guildData,guildWeights,null,1,"theory").get("頭部")[0].id,"9602");
+assert.equal(expansion.catalogSupplementSlots(guildSpec,new Map(),guildData,guildWeights,null,1,"budget").get("頭部")[0].id,"9601");
+const guildCaster={...guildData,items:guildRecords.map(x=>({...x,spell_damage:x.agility}))};
+assert.equal(expansion.casterCatalogSlots({id:"spec-20"},guildCaster,{"法術傷害":1},1,"theory").get("頭部")[0].id,"9602");
+assert.equal(expansion.casterCatalogSlots({id:"spec-20"},guildCaster,{"法術傷害":1},1,"budget").get("頭部")[0].id,"9601");
+console.log("PASS: Alliance eligibility, independent theory and budget pools before truncation, all 28 specs");

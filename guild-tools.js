@@ -667,11 +667,12 @@ function expandedSlot(kind,slots){
  return keys.filter(k=>tests[kind]?.test(k)&&!(kind==="主手"&&/副手|雙手/.test(k)));
 }
 let casterCatalogData=null,epReferenceData=null;
-function expandCandidateSlots(spec){
- if(casterDpsSpec(spec.id))return casterCatalogSlots(spec,casterCatalogData,catalogSelectedWeights(spec,savedModel(spec.id)?.weights,epReferenceData)?.weights);
- const legacy=catalogLegacyReview(spec,legacyCandidateSlots(spec),casterCatalogData);
+function expandCandidateSlots(spec,profile="theory"){
+ if(profile==="budget"&&!casterCatalogData)return new Map();
+ if(casterDpsSpec(spec.id))return casterCatalogSlots(spec,casterCatalogData,catalogSelectedWeights(spec,savedModel(spec.id)?.weights,epReferenceData)?.weights,12,profile);
+ const legacy=catalogLegacyReview(spec,legacyCandidateSlots(spec),casterCatalogData,profile);
  if(!casterCatalogData)return legacy;
- return catalogEffectCandidates(spec,catalogSupplementSlots(spec,legacy,casterCatalogData,savedModel(spec.id)?.weights,epReferenceData),casterCatalogData);
+ return catalogEffectCandidates(spec,catalogSupplementSlots(spec,legacy,casterCatalogData,savedModel(spec.id)?.weights,epReferenceData,12,profile),casterCatalogData,profile);
 }
 function legacyCandidateSlots(spec){
  const result=new Map(Array.from(spec.slots,([k,items])=>[k,items.filter(x=>String(x.id)!=="2915")]));
@@ -698,6 +699,7 @@ function catalogCompatiblePicks(rows,count,selected=[]){
 function questSourceText(value){return /任務|任务|\bquests?\b|\bquestline\b|\bquesting\b/i.test(String(value||""));}
 function acquisitionMatches(x,selected){
  if(!selected)return true;
+ if(String(x.acquisition||"").split(/\s+/).includes(selected))return true;
  const source=String(x.source||""),bond=String(x.bond||"");
  if(selected==="裝綁")return /裝備(?:後)?綁定|裝綁|binds when equipped|\bboe\b/i.test(source+" "+bond)||acquisitionType(x)==="裝綁";
  if(selected==="任務")return x.acquisition==="任務"||questSourceText(source);
@@ -716,8 +718,31 @@ function gearArmorEligible(cls,subclass,p){
  return subclass==="Shield"&&["Warrior","Paladin","Shaman"].includes(cls)&&p?.armor?.Shield!==undefined&&Number(p.armor.Shield)<=60;
 }
 function gearCrossArmor(cls,x){return x.item_class==="Armor"&&Object.hasOwn(gearArmorTier,x.subclass)&&gearArmorTier[x.subclass]<gearArmorMax[cls]&&!["Back"].includes(x.slot);}
+// Guild policy: Alliance is the default; shared items stay eligible.
+function catalogFactionReason(x){
+ const explicit=[x?.faction,x?.required_faction,x?.faction_restriction,x?.side].filter(v=>typeof v==="string").join(" ");
+ const source=[x?.source_summary,x?.source,x?.required_reputation].filter(v=>typeof v==="string").join(" ");
+ const horde=/\b(?:Horde|Frostwolf Clan|Warsong Outriders|Defilers)\b|部落|霜狼氏族|戰歌斥候|污染者/i,alliance=/\b(?:Alliance|Stormpike Guard|Silverwing Sentinels|League of Arathor)\b|聯盟|联盟|雷矛衛隊|銀翼哨兵|阿拉索聯軍/i;
+ if(horde.test(explicit)&&!alliance.test(explicit))return "部落限定，聯盟不適用";
+ if(alliance.test(explicit))return "";
+ if(horde.test(source)&&!alliance.test(source)&&!/\b(?:both factions|neutral|world.drop|crafted)\b|雙方|中立|世界掉落|製作/i.test(source))return "來源僅列部落，聯盟取得方式待核";
+ return "";
+}
+// Budget is a separate acquisition screen, never a deduction from theory score.
+function catalogBudgetReason(x){
+ const source=[x?.source_summary,x?.source,x?.required_reputation].filter(v=>typeof v==="string").join(" ");
+ const tags=gearCatalogTags({...x,source_summary:x.source_summary||x.source||"",bonding:x.bonding||x.bond||""});
+ if(tags.includes("世界掉落"))return "世界掉落／拍賣價格不確定";
+ if(/(?:\bexalted\b|\brevered\b|崇拜|崇敬|\brank\s*(?:[7-9]|1[0-4])\b|高階軍階)/i.test(source))return "高階聲望或軍階";
+ if(tags.includes("聲望")&&!/\b(?:friendly|honored)\b|友善|尊敬/i.test(source))return "聲望門檻未明";
+ if(/\b(?:PvP|battleground|Alterac Valley|Warsong Gulch|Arathi Basin)\b|戰場|奧特蘭克山谷|戰歌峽谷|阿拉希盆地/i.test(source))return "戰場／PvP 取得時間";
+ if(tags.includes("製作")||tags.includes("裝綁"))return "製作／裝綁成本待核；未取得台服價格";
+ if(!tags.some(k=>["任務","商人","掉落","寶箱／容器"].includes(k)))return "未確認可重複刷取或一般任務／商人來源";
+ return "";
+}
+function catalogProfileAllows(x,profile="theory"){return !catalogFactionReason(x)&&(profile!=="budget"||!catalogBudgetReason(x));}
 function gearCatalogEligible(spec,x,prof,position=""){
- if(!x||typeof x!=="object"||Array.isArray(x))return false;
+ if(!x||typeof x!=="object"||Array.isArray(x)||catalogFactionReason(x))return false;
  if(casterDpsSpec(spec?.id)&&casterHealingGear(x))return false;
  if(String(x.id)==="2915"&&(x.slot!=="Two-Hand"||x.subclass!=="Two-Handed Mace"))return false;
  const index=gearClassIndex(spec?.id);if(index<0)return false;const cls=gearCatalogClasses[index],bit=1<<(gearClassBits[index]-1),p=prof?.[cls]||prof?.[cls?.toLowerCase()];
@@ -842,7 +867,7 @@ function catalogRoleReason(id,x){
  return "";
 }
 function catalogPlanSourceAllowed(x,options={}){
- if(!catalogSourceRecorded(x)||catalogPreRaidReason(x))return false;
+ if(!catalogSourceRecorded(x)||catalogPreRaidReason(x)||!catalogProfileAllows(x,options.profile))return false;
  const tags=gearCatalogTags(x);
  if(options.excludeReputation&&(catalogHasEffect(x.required_reputation)||tags.includes("聲望")))return false;
  if(options.boeOnly&&!tags.includes("裝綁"))return false;
@@ -1102,14 +1127,14 @@ function catalogPositionRankScore(x,position,weights,id=""){
  const score=catalogWeaponScore(x,position,id?catalogRoleWeights(id,weights):weights);
  const healingUnverified=!!id&&!!catalogRoleReason(id,x);
  const incomplete=healingUnverified||score.incomplete||!!id&&feralSpec(id)&&x.item_class==="Weapon"&&["主手","雙手武器"].includes(position)&&!feralDpsReady(id,weights);
- return {...score,incomplete,rankable:catalogSourceRecorded(x)&&!catalogPreRaidReason(x)&&!incomplete&&Number.isFinite(score.total)&&score.total>0};
+ return {...score,incomplete,rankable:catalogSourceRecorded(x)&&!catalogPreRaidReason(x)&&!catalogFactionReason(x)&&!incomplete&&Number.isFinite(score.total)&&score.total>0};
 }
 // Rebuild the caster paper doll from the complete catalog; never fall back to legacy BiS cards.
-function casterCatalogSlots(spec,data,weights,limit=12){
+function casterCatalogSlots(spec,data,weights,limit=12,profile="theory"){
  const out=new Map();if(!data||!casterDpsSpec(spec.id))return out;
  const effective=catalogRoleWeights(spec.id,casterDamageWeight(weights)?weights:{"法術傷害":1});
  for(const item of data.items){
-  if(casterHealingGear(item)||!gearCatalogEligible(spec,item,data.prof))continue;
+  if(casterHealingGear(item)||!gearCatalogEligible(spec,item,data.prof)||!catalogPlanSourceAllowed(item,{profile}))continue;
   const slot=gearSlotNames[item.slot],score=catalogPositionRankScore(item,slot,effective,spec.id);
   if(!slot||!score.rankable)continue;
   const stats=Object.fromEntries(Object.entries(gearStatNames).filter(([k])=>Number.isFinite(Number(item[k]))&&Number(item[k])!==0).map(([k,v])=>[catalogWeightFields[k]||v,Number(item[k])]));
@@ -1119,7 +1144,7 @@ function casterCatalogSlots(spec,data,weights,limit=12){
   if(!out.has(slot))out.set(slot,[]);out.get(slot).push(x);
  }
  for(const [slot,rows] of out)out.set(slot,rows.sort((a,b)=>b.catalogScore-a.catalogScore||Number(a.id)-Number(b.id)).slice(0,limit));
- return catalogEffectCandidates(spec,out,data);
+ return catalogEffectCandidates(spec,out,data,profile);
 }
 // Match SIML names only if unique; numeric aliases require a matching item name.
 const referencePositions={head:"頭部",neck:"頸部",shoulder:"肩部",back:"背部",chest:"胸部",wrist:"手腕",hands:"手部",waist:"腰部",legs:"腿部",feet:"腳部",finger1:"戒指",finger2:"戒指",trinket1:"飾品",trinket2:"飾品",main_hand:"主手",off_hand:"副手",ranged:"遠程"};
@@ -1148,6 +1173,7 @@ function referenceCatalogAudit(spec,sets,data){
    const item=resolveReferenceItem(ref,index),position=ref.slot==="main_hand"&&item?.slot==="Two-Hand"?"雙手武器":ref.slot==="ranged"&&item?.slot==="Relic"?"聖物":referencePositions[ref.slot];
    let reason="";
    if(!item)reason="客戶端目錄缺少物品或名稱不唯一";
+   else if(catalogFactionReason(item))reason=catalogFactionReason(item);
    else if(!position||!gearCatalogEligible(spec,item,data.prof,position))reason="職業、手位或構築資格不符";
    else if(catalogRoleReason(spec.id,item))reason=catalogRoleReason(spec.id,item);
    else if(catalogPreRaidReason(item))reason=catalogPreRaidReason(item);
@@ -1159,12 +1185,12 @@ function referenceCatalogAudit(spec,sets,data){
  }
  return rows;
 }
-function catalogLegacyReview(spec,slots,data){
+function catalogLegacyReview(spec,slots,data,profile="theory"){
  const index=referenceCatalogIndex(data?.items||[]).ids,out=new Map();
  for(const [slot,items] of slots){
   out.set(slot,items.flatMap(x=>{
    const record=index.get(String(x.id)),roleReason=catalogRoleReason(spec.id,record||x)||catalogRoleReason(spec.id,x),phaseReason=catalogPreRaidReason(record||x)||catalogPreRaidReason(x);
-   if(roleReason||phaseReason)return [];
+   if(roleReason||phaseReason||catalogFactionReason(record||x)||catalogFactionReason(x)||profile==="budget"&&(!record||!catalogPlanSourceAllowed(record,{profile})))return [];
    if(!data)return [x];
    if(!record)return [{...x,review:x.review||"客戶端全目錄未找到；舊資料只供查證"}];
    const position=candidateCatalogPosition(x,record);
@@ -1214,11 +1240,11 @@ function catalogEffectReview(spec,item){
  if(item.slot==="Trinket"&&(casterDpsSpec(spec.id)&&id==="272438"||[4,13,14,18,28].includes(n)&&id==="272439"||[3,5,27].includes(n)&&["272437","272440"].includes(id)))return "外部資料列入職責相關飾品，主動效果與觸發收益待實戰核對。";
  return "";
 }
-function catalogEffectCandidates(spec,slots,data){
+function catalogEffectCandidates(spec,slots,data,profile="theory"){
  if(!data)return slots;
  const out=new Map(slots);
  for(const item of data.items){const why=catalogEffectReview(spec,item),position=gearSlotNames[item.slot];
-  if(!why||!position||!catalogSourceRecorded(item)||catalogRoleReason(spec.id,item)||catalogPreRaidReason(item)||!gearCatalogEligible(spec,item,data.prof,position))continue;
+  if(!why||!position||!catalogPlanSourceAllowed(item,{profile})||catalogRoleReason(spec.id,item)||!gearCatalogEligible(spec,item,data.prof,position))continue;
   const rows=out.get(position)||[];if(rows.some(x=>String(x.id)===String(item.id)))continue;
   out.set(position,[...rows,{...catalogRecordCard(item,position,data,why),review:why,effectReview:true}]);
  }
@@ -1230,11 +1256,11 @@ function catalogRecordCard(item,position,data,source){
  const tags=gearCatalogTags(item);
  return {id:String(item.id),name:String(item.name||"物品 "+item.id),url:"https://www.wowhead.com/forever/tw/item="+item.id,slot:position,type:gearType(item),stats,wm,source:item.source_summary||tags.join("、")+"（詳細出處待核）",note:source+"；未計全部套裝、觸發、循環、陣營及命中門檻。",evidence:"客戶端 "+data.meta.client_build+"；來源文字不等於當前可取得",rank:0,review:"",catalogCandidate:true,catalogVerified:true,acquisition:tags.join(" "),bond:item.bonding||"",effects:item.effects||"",otherStats:item.other_stats||"",setName:item.item_set||""};
 }
-function catalogSupplementSlots(spec,legacy,data,saved,ep,limit=12){
+function catalogSupplementSlots(spec,legacy,data,saved,ep,limit=12,profile="theory"){
  const selected=catalogSelectedWeights(spec,saved,ep);if(!selected)return legacy;
  const w=catalogRoleWeights(spec.id,selected.weights),pools=new Map(),out=new Map(legacy);
  for(const item of data.items){
-  if(catalogRoleReason(spec.id,item)||catalogPreRaidReason(item)||!catalogSourceRecorded(item))continue;
+  if(catalogRoleReason(spec.id,item)||!catalogPlanSourceAllowed(item,{profile}))continue;
   const first=gearSlotNames[item.slot],positions=item.slot==="One-Hand"?[first,"副手"]:[first];
   for(const position of positions){
    if(!position||!gearCatalogEligible(spec,item,data.prof,position))continue;
@@ -1325,7 +1351,7 @@ function candidateAuditView(spec,slots){
  }catch(e){started=false;out.replaceChildren(node("p","目錄無法載入，收合後可重試。"));}
  });return d;
 }
-function catalogArmorPlanView(spec,displayMode=()=> "auto"){
+function catalogArmorPlanView(spec,displayMode=()=> "auto",profile="theory"){
  const d=node("details",undefined,"gt-card gt-armor-plan");add(d,node("summary","整套裝備 · 面板權重試算（含合法跨甲）"),node("p","從全來源裝備目錄逐部位選擇適用面板權重的最高分；法術輸出若缺少可用法傷權重，暫用實際法傷單項比較（非BiS）；含十個單件部位及兩個戒指、兩個飾品，另比較合法武器組合、遠程與聖物。只列有客戶端資料及來源文字的正分候選，取得階段仍待核對。同一物品ID不重複；已核對守望者戒指群組、Undermine Trinkets 飾品群組與黑石塔任務三選一，其他不同ID唯一群組仍待確認。","gt-muted"));
  const out=node("div");d.append(out);let started=false;
  d.addEventListener("toggle",async()=>{
@@ -1338,8 +1364,8 @@ function catalogArmorPlanView(spec,displayMode=()=> "auto"){
    const quality=select([["0","不限品質"],["2","優良以上"],["3","精良以上"],["4","史詩以上"]]),effect=select([["all","保留特殊效果與套裝（不計效果）"],["plain","排除有特殊效果或套裝文字的物品"]]),sourceFilter=select([["all","所有已記載來源"],["no-rep","排除已標記聲望裝備"],["boe","只看已標記裝備綁定"],["quest","只看已標記任務獎勵"]]),planWeapon=select([["follow","沿用上方武器配置"],["auto","比較所有合法配置"],["two","僅雙手武器"],["one","僅單手／副手"]]),rows=node("div");
    const omitted=[...catalogWeightCoverage(weights).filter(k=>!Object.values(catalogDpsKeys).includes(k)&&k!=="武器DPS"),...omittedRoleWeaponWeights(spec.id,model?.weights).map(k=>k+"（非本職責武器傷害）")];out.replaceChildren(node("p","權重來源："+(model.source||"使用者設定")+"｜資料版本："+data.meta.client_build,"gt-muted"),node("p",(damageOnly?"缺少已核對的專精輸出權重，僅以法傷／法術能量比較，命中、爆擊、學派傷害、觸發及套裝不計入；不能視為最終BiS。":"未計入權重："+(omitted.join("、")||"無其他已設定欄位")+"；命中及爆擊以明列等級欄位計分，不將百分比混算；尚未計算命中門檻、套裝、特殊效果、陣營、職業以外限制及戰鬥環境。"),"gt-muted"),field("品質",quality),field("取得條件（依來源標記，非開放驗證）",sourceFilter),field("特殊效果範圍",effect),field("武器配置",planWeapon),rows);
    function draw(){
-    const options={minQuality:Number(quality.value),excludeEffects:effect.value==="plain",excludeReputation:sourceFilter.value==="no-rep",boeOnly:sourceFilter.value==="boe",questOnly:sourceFilter.value==="quest",weaponMode:planWeapon.value==="follow"?displayMode():planWeapon.value},plan=catalogArmorPlan(spec,data.items,data.prof,weights,options),weapon=catalogWeaponPlan(spec,data.items,data.prof,weights,options);
-    rows.replaceChildren(node("p","已選 "+plan.filled+" / "+plan.expected+" 個部位｜防具與飾品分 "+plan.total.toFixed(2)+"｜武器與遠程／聖物分 "+weapon.total.toFixed(2)+"｜合計 "+(plan.total+weapon.total).toFixed(2)+"（非整套BiS）","gt-muted"));
+    const options={profile,minQuality:Number(quality.value),excludeEffects:effect.value==="plain",excludeReputation:sourceFilter.value==="no-rep",boeOnly:sourceFilter.value==="boe",questOnly:sourceFilter.value==="quest",weaponMode:planWeapon.value==="follow"?displayMode():planWeapon.value},plan=catalogArmorPlan(spec,data.items,data.prof,weights,options),weapon=catalogWeaponPlan(spec,data.items,data.prof,weights,options);
+    rows.replaceChildren(node("p","聯盟｜"+(profile==="budget"?"平民配裝來源限制":"理論候選不計成本")+"｜已選 "+plan.filled+" / "+plan.expected+" 個部位｜防具與飾品分 "+plan.total.toFixed(2)+"｜武器與遠程／聖物分 "+weapon.total.toFixed(2)+"｜合計 "+(plan.total+weapon.total).toFixed(2)+"（非整套BiS）","gt-muted"));
     for(const group of plan.groups){
      const c=node("article",undefined,"gt-card");add(c,node("h4",group.slot+"｜"+group.picks.length+"/"+group.count),node("p",group.eligible+" 件有正分的合資格候選","gt-muted"));
      for(const [i,{item:x,score}] of group.picks.entries()){if(group.count===2)c.append(node("p",group.slot+" "+(i+1),"gt-muted"));
@@ -1356,7 +1382,7 @@ function catalogArmorPlanView(spec,displayMode=()=> "auto"){
     add(setPanel,node("h4","套裝件數與散件取捨"),node("p",setCounts.length?"目前防具方案："+setCounts.map(([n,c])=>zhDisplay(n)+" "+c+" 件").join("；"):"目前防具方案未包含已標記套裝。","gt-muted"),node("p","僅依客戶端套裝名稱辨識，名稱相同不保證套裝ID一致。可同時指定一至兩套裝的最低件數，搜尋符合條件的最高面板防具方案；套裝效果須使用版本相符的啟動門檻與收益，下面另有逐件比較。","gt-muted"));
     const pools=catalogSetPools(spec,data.items,data.prof,weights,options),sets=catalogSetOptions(pools);
     const weaponPicks=[...(weapon.melee?.picks||[]),...weapon.extra],exportPlan=(armor,label,total)=>{
-     const text=catalogPlanText({spec:spec.name||spec.id,build:buildFor(spec.id),version:data.meta.client_build,source:model.source,filter:quality.options[quality.selectedIndex]?.text+"；"+sourceFilter.options[sourceFilter.selectedIndex]?.text+"；"+effect.options[effect.selectedIndex]?.text+"；武器："+({two:"雙手",one:"單手／副手"}[options.weaponMode]||"所有合法配置"),label,total:total+weapon.total,omitted},[...armor,...weaponPicks].map(p=>({...p,name:zhItem(p.item)})));
+     const text=catalogPlanText({spec:spec.name||spec.id,build:buildFor(spec.id),version:data.meta.client_build,source:model.source,filter:"聯盟；"+(profile==="budget"?"平民配裝":"理論最佳候選")+"；"+quality.options[quality.selectedIndex]?.text+"；"+sourceFilter.options[sourceFilter.selectedIndex]?.text+"；"+effect.options[effect.selectedIndex]?.text+"；武器："+({two:"雙手",one:"單手／副手"}[options.weaponMode]||"所有合法配置"),label,total:total+weapon.total,omitted},[...armor,...weaponPicks].map(p=>({...p,name:zhItem(p.item)})));
      const exportBox=node("textarea");exportBox.readOnly=true;exportBox.rows=10;exportBox.style.width="100%";exportBox.value=text;
      share.replaceChildren(node("p","可選取或複製以下配置分享給公會成員。"),exportBox,button("複製方案",async()=>{try{await navigator.clipboard.writeText(text);shareStatus.textContent="已複製。";}catch(e){exportBox.focus();exportBox.select();shareStatus.textContent="請手動複製已選取的文字。";}}),button("下載此整套 EquipmentSpec JSON",()=>{try{const plan=combatPlanEquipment(armor,weaponPicks);combatDownloadJSON(plan.equipment,"tomb-"+spec.id+"-plan.json");}catch(e){shareStatus.textContent="匯出失敗："+e.message;}}),button("將此整套帶入實戰模擬",()=>{try{const plan=combatPlanEquipment(armor,weaponPicks);const slots=Object.fromEntries(combatEquipmentRows(plan.equipment,plan.mode).map(x=>[x.name,x.id]));localStorage.setItem("gt-combat-gear-v1:"+spec.id+":"+buildFor(spec.id),JSON.stringify({mode:plan.mode,slots,source:"全目錄面板方案："+label}));show("combat");}catch(e){shareStatus.textContent="帶入失敗："+e.message;}}),shareStatus);
     };
@@ -1711,8 +1737,11 @@ function audit(){
  const workspace=node("div",undefined,"gt-build-workspace"),left=node("section",undefined,"gt-build-column"),right=node("section",undefined,"gt-build-column"),gearScroll=node("div",undefined,"gt-gear-scroll"),gearFilters=node("div",undefined,"gt-gear-filters"),jump=select([["","跳至裝備部位"]]),compact=select([["full","完整屬性"],["compact","精簡裝備列表"]]);
  const caster=casterDpsSpec(spec.id),catalogStatus=node("p",casterCatalogData?"客戶端目錄已核對舊候選；不同來源或數值有衝突的物品不作首選。":"正在核對客戶端目錄；目前為舊候選，並非已驗證 BiS。","gt-muted gt-all-catalog-status"),casterStatus=node("p",casterCatalogData?"全來源輸出裝候選已重新計算｜客戶端 "+casterCatalogData.meta.client_build+"｜排除治療專用物品 "+casterCatalogData.items.filter(x=>casterHealingGear(x)).length+" 件（全目錄統計）。":"正在核對全來源裝備；舊版法系 BiS 已停用，不以治療裝補空欄。","gt-muted gt-caster-catalog-status");
  catalogStatus.dataset.state=casterCatalogData?"ready":"loading";if(caster)casterStatus.dataset.state=casterCatalogData?"ready":"loading";
- const candidateSlots=caster?casterCatalogSlots(spec,casterCatalogData,model?.weights):expandCandidateSlots(spec);
- const compare=(a,b)=>(caster?(Number(b.catalogScore||0)-Number(a.catalogScore||0)):0)||Number(!!a.review)-Number(!!b.review)||(model?(Number(a.model.incomplete)-Number(b.model.incomplete)||(!a.model.incomplete&&!b.model.incomplete?b.model.total-a.model.total:0)):0)||Number(!!b.priority)-Number(!!a.priority)||(a.rank||999)-(b.rank||999);
+ let profile="theory";try{if(localStorage.getItem("gt-bis-profile-v1")==="budget")profile="budget";}catch(e){}
+ const bisProfile=select([["theory","理論最佳 BiS（不計成本）"],["budget","平民配裝（取得難度篩選）"]]);bisProfile.value=profile;bisProfile.id="gt-bis-profile";bisProfile.setAttribute("aria-label","BiS 推薦標準");
+ bisProfile.addEventListener("change",()=>{try{localStorage.setItem("gt-bis-profile-v1",bisProfile.value);}catch(e){}show("audit");});
+ const candidateSlots=caster?casterCatalogSlots(spec,casterCatalogData,model?.weights,12,profile):expandCandidateSlots(spec,profile);
+ const compare=(a,b)=>Number(!!a.review)-Number(!!b.review)||(caster?(Number(b.catalogScore||0)-Number(a.catalogScore||0)):0)||(model?(Number(a.model.incomplete)-Number(b.model.incomplete)||(!a.model.incomplete&&!b.model.incomplete?b.model.total-a.model.total:0)):0)||Number(!!b.priority)-Number(!!a.priority)||(a.rank||999)-(b.rank||999);
  const slots=[...candidateSlots].sort((a,b)=>auditSlotOrder(a[0])-auditSlotOrder(b[0])).map(([name,items])=>({name,items:items.filter(x=>allowed(spec.id,x)).map(x=>model?{...x,model:modelScore(x,model.weights,model.hitBySlot?.[name],spec.id)}:x).sort(compare)}));
  const excluded=[...legacyCandidateSlots(spec).values()].flat().filter(x=>!allowed(spec.id,x));
  if(feralWeaponMode(spec.id)==="twohand"){for(let i=slots.length-1;i>=0;i--){if(/副手|盾牌|單手|主手/.test(slots[i].name)&&!slots[i].items.length)slots.splice(i,1);}}
@@ -1771,10 +1800,10 @@ function audit(){
  jump.id="gt-gear-slot-jump";compact.id="gt-gear-density";compact.addEventListener("change",()=>{gearScroll.classList.toggle("gt-gear-compact",compact.value==="compact");});
  gearScroll.tabIndex=0;gearScroll.setAttribute("role","region");gearScroll.setAttribute("aria-label","依部位捲動裝備候選");
  jump.addEventListener("change",()=>{const target=Array.from(out.querySelectorAll(".gt-bis-slot")).find(c=>c.dataset.slot===jump.value);if(target)gearScroll.scrollTop+=target.getBoundingClientRect().top-gearScroll.getBoundingClientRect().top-8;});
- const moreFilters=node("details",undefined,"gt-gear-more-filters"),moreFields=node("div",undefined,"gt-gear-more-fields");add(moreFields,field("取得方式",acq),field("篩選",mode),field("顯示密度",compact),button("清除篩選",()=>{q.value="";acq.value="";mode.value="all";draw();}));add(moreFilters,node("summary","更多篩選與顯示設定"),moreFields);add(gearFilters,field("搜尋",q),field("跳至部位",jump),...(partition.modes.length>1?[field("武器配置（擇一）",weaponMode)]:[]),moreFilters);add(gearScroll,out);add(left,leftHead,frame);add(right,rightHead,gearFilters,gearScroll);add(workspace,left,right);
+ const moreFilters=node("details",undefined,"gt-gear-more-filters"),moreFields=node("div",undefined,"gt-gear-more-fields");add(moreFields,field("取得方式",acq),field("篩選",mode),field("顯示密度",compact),button("清除篩選",()=>{q.value="";acq.value="";mode.value="all";draw();}));add(moreFilters,node("summary","更多篩選與顯示設定"),moreFields);add(gearFilters,node("p","聯盟｜"+(profile==="theory"?"所有合資格來源，不因成本降分；仍需實戰驗證。":"一般副本／任務／商人優先；排除高階聲望、PvP、世界掉落與成本待核的製作／裝綁。無即時台服金價，非最低成本保證。"),"gt-muted"),field("BiS 推薦標準",bisProfile),field("搜尋",q),field("跳至部位",jump),...(partition.modes.length>1?[field("武器配置（擇一）",weaponMode)]:[]),moreFilters);add(gearScroll,out);add(left,leftHead,frame);add(right,rightHead,gearFilters,gearScroll);add(workspace,left,right);
  const research=node("details",undefined,"gt-card gt-audit-research"),tools=node("details",undefined,"gt-card gt-audit-tools");
  add(research,node("summary","配裝研究與資料核對"),bisSourceReviewView(spec),bisReferenceView(spec),bisReasonView(spec),...(spec.id==="spec-26"?[feralSetView(spec)]:[]),...(spec.id==="spec-26"&&feralWeaponMode(spec.id)==="twohand"?[catWeaponResearch(spec)]:[]),communityEvidenceView(spec,slots),candidateAuditView(spec,slots),candidateDataCoverageView(all),excludedDetails,node("p","構築排除 "+excluded.length+" 筆不適用候選。","gt-muted"),metrics,progress,node("p","完整度僅統計已列部位及文字資料，不代表已驗證。","gt-muted"));
- const armorPlan=catalogArmorPlanView(spec,()=>weaponMode.value||"auto"),questReview=catalogQuestView(spec),fullCatalog=gearCatalogView(spec);add(tools,node("summary","進階配裝與全裝備查詢"),armorPlan,questReview,fullCatalog,...(model&&feralWeaponMode(spec.id)!=="twohand"?[weaponSetView(spec,model)]:[]));
+ const armorPlan=catalogArmorPlanView(spec,()=>weaponMode.value||"auto",profile),questReview=catalogQuestView(spec),fullCatalog=gearCatalogView(spec);add(tools,node("summary","進階配裝與全裝備查詢"),armorPlan,questReview,fullCatalog,...(model&&feralWeaponMode(spec.id)!=="twohand"?[weaponSetView(spec,model)]:[]));
  if(!caster)nativeSetTrialView(panel,spec.id);
  add(panel,weaponHandReviewView(spec.id),...(casterDpsSpec(spec.id)?[node("p","法系輸出硬性規則：任何獨立治療屬性或專用治療效果的裝備均排除，即使另有法傷。通用法術能量／法傷與治療共用屬性不等於專用治療裝。全來源同部位重新選取，無合格資料時保留空欄。","gt-muted"),link("暴雪官方裝備屬性規則","https://worldofwarcraft.blizzard.com/en-us/news/24303313/world-of-warcraft-forever-deep-dive-panel-recap")]:[]),...(caster?[casterStatus]:[catalogStatus]),workspace,node("p",(model?"排序："+(model.source||"本機權重")+"（部分面板試算）"+(caster?"；專用治療裝排除":""):"排序：既有候選及外部攻略，非實戰BiS。")+(omittedRoleWeaponWeights(spec.id,saved?.weights).length?" 已排除不適用的原始武器DPS權重。":""),"gt-muted"),button("前往實戰模擬／配裝 JSON 匯出",()=>show("combat")),button("掃描任務獎勵 BiS 候選",()=>{tools.open=true;questReview.open=true;questReview.scrollIntoView({block:"start"});}),...(casterDpsSpec(spec.id)?[button("整套法系輸出裝候選",()=>{tools.open=true;armorPlan.open=true;armorPlan.scrollIntoView({block:"start"});}),button("查詢各部位實際法傷裝備",()=>{tools.open=true;fullCatalog.open=true;fullCatalog.scrollIntoView({block:"start"});})]:[]),tools,research);draw();attachLegacy(spec);
  if(!casterCatalogData){const state=caster?casterStatus:catalogStatus;Promise.all([loadGearCatalog(),loadEpProfiles()]).then(()=>{if(state.isConnected&&active==="audit"&&getSpec()===spec.id)show("audit");}).catch(()=>{if(!state.isConnected)return;state.dataset.state="failed";state.replaceChildren(node("span",caster?"全來源裝備暫時無法載入，保留空欄，不恢復舊版推薦。":"全來源裝備暫時無法載入；舊版候選僅供研究，不是已驗證 BiS。"),button("重新核對目錄",()=>show("audit")));});}
