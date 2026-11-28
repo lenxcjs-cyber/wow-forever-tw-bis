@@ -468,9 +468,9 @@ function optimizer(){
  });
  add(weightBox,epBox,grid,field("模擬來源與假設",source),field("JSON 權重（以本頁繁中屬性名稱為鍵）",raw),importBtn,exportBtn,saveBtn,resetBtn,message);
  function draw(){result.replaceChildren();const effective=effectiveGearWeights(id,weights);if(!Object.values(effective).some(v=>v>0)){result.append(node("p","此構築尚無非零權重；不產生排名，請匯入專屬模擬資料。"));return;}const rows=(s.slots.get(slot.value)||[]).filter(x=>allowed(id,x));const base=Math.max(0,Number(current.value)||0),cap=target.value===""?null:Math.max(0,Number(target.value)||0);
- const sorted=rows.map(x=>{const m=modelScore(x,effective,{base,cap,talent:Math.max(0,Number(talentHit.value)||0)},id);return {...x,calc:m.total,parts:m.parts,missingDps:m.incomplete};}).sort((a,b)=>Number(!!a.review)-Number(!!b.review)||Number(a.missingDps)-Number(b.missingDps)||b.calc-a.calc);
+ const sorted=rows.map(x=>{const m=modelScore(x,effective,{base,cap,talent:Math.max(0,Number(talentHit.value)||0)},id);return {...x,calc:m.total,parts:m.parts,missingDps:m.incomplete};}).sort((a,b)=>Number(!!a.review)-Number(!!b.review)||Number(a.missingDps)-Number(b.missingDps)||(!a.missingDps&&!b.missingDps?b.calc-a.calc:0));
  if(!sorted.length){result.append(node("p","本站沒有符合此構築的候選裝備，請查證外部資料。"));return;}
- for(const [i,x] of sorted.entries()){const c=box(result,(x.review?"待複核 · ":"比較 "+(i+1)+" · ")+zhItem(x),"試算分："+x.calc.toFixed(2));add(c,node("p",x.source),node("p",x.review||"未觸發適用性警示；非已驗證","gt-muted"));if(x.missingDps)add(c,node("p","缺武器DPS資料或適用權重，分數不完整，不代表優先推薦","gt-muted"));const d=node("details");d.append(node("summary","查看各屬性分數貢獻"));for(const [k,v] of Object.entries(x.parts))if(v!==0)d.append(node("p",k+"："+v.toFixed(2)));add(c,d,link("物品來源",x.url));}}
+ for(const [i,x] of sorted.entries()){const c=box(result,(x.review||x.missingDps?"待複核 · ":"比較 "+(i+1)+" · ")+zhItem(x),x.missingDps?"部分分數（不列排名）："+x.calc.toFixed(2):"試算分："+x.calc.toFixed(2));add(c,node("p",x.source),node("p",x.review||"未觸發適用性警示；非已驗證","gt-muted"));if(x.missingDps)add(c,node("p","缺有效屬性、武器DPS資料或適用權重，分數不完整，不代表優先推薦","gt-muted"));const d=node("details");d.append(node("summary","查看各屬性分數貢獻"));for(const [k,v] of Object.entries(x.parts))if(v!==0)d.append(node("p",k+"："+v.toFixed(2)));add(c,d,link("物品來源",x.url));}}
  slot.addEventListener("change",()=>{const h=saved?.hitBySlot?.[slot.value];current.value=String(h?.base??0);target.value=h?.cap??"";talentHit.value=String(h?.talent??0);draw();});for(const el of [current,target,talentHit])el.addEventListener("input",draw);
  add(out,specLabel(),node("p",research?"權重研究："+research[2]:"尚無研究資料","gt-muted"),node("p","構築："+(rogueProfiles[id]?.find(x=>x[0]===profile)?.[1]||"既有專精／待建立完整構築")),indicator,...(feralSpec(id)?[node("p","暴雪已確認永恆版貓／熊形態使用裝備武器DPS。請輸入適用構築的武器DPS權重；舊版未計武器DPS的模型不宜沿用。副手持有物與聖物不算武器DPS。","gt-muted")]:[]),field("比較部位",slot),field("其他部位命中 (%)；不含下方天賦命中",current),field("額外天賦命中 (%)；已包含於上方則填0",talentHit),...((referenceTalent(id)?.[1]?.Precision||0)>0?[button("套用參考配點的精準命中 +"+(referenceTalent(id)[1].Precision||0)+"%",()=>{talentHit.value=String(referenceTalent(id)[1].Precision||0);draw();})]:[]),field("命中目標 (%)",target),weightBox,node("p","各手位DPS權重可獨立輸入；通用DPS只映射至此職責適用欄位。法系／治療不計原始武器DPS，獸王／射擊只計遠程DPS。盾牌、法器、聖物不計武器DPS；若要研究魔杖或近戰特殊流派，請用原生模擬。未計套裝、觸發或完整循環。","gt-muted"),result,link("WoWSims Forever","https://wowsims.com/forever/"),node("p",""),link("VoidSim 屬性權重","https://voidsim.io/forever"));panel.append(out);draw();
 }
@@ -489,12 +489,14 @@ function weaponDpsKey(x){
 }
 function modelScore(x,weights,hit={},id=""){
  const parts={},base=(Number.isFinite(hit.base)?Math.max(0,hit.base):0)+(Number.isFinite(hit.talent)?Math.max(0,hit.talent):0),cap=Number.isFinite(hit.cap)?Math.max(0,hit.cap):null;
- for(const [k,v] of Object.entries(x.stats||{})){if(!Number.isFinite(v))continue;const qty=k==="命中機率"&&cap!==null?Math.min(v,Math.max(0,cap-base)):v;parts[k]=qty*(weights[k]||0);}
+ let invalid=false;
+ for(const [k,v] of Object.entries(x.stats||{})){const w=weights?.[k]??0;if(!Number.isFinite(w)||w<0){invalid=true;continue;}if(!w)continue;if(!Number.isFinite(v)){invalid=true;continue;}const qty=k==="命中機率"&&cap!==null?Math.min(v,Math.max(0,cap-base)):v,value=qty*w;if(!Number.isFinite(value)){invalid=true;continue;}parts[k]=value;}
  const key=weaponDpsKey(x),specific=["主手DPS","副手DPS","雙手DPS","遠程DPS"].some(k=>(weights[k]||0)>0),weight=key?(specific?(weights[key]||0):(weights["武器DPS"]||0)):0;
  const dps=Object.entries(x.wm||{}).find(([k])=>/每秒傷害|DPS/i.test(k));
  const rawDps=dps?String(dps[1]).trim():"",parsedDps=rawDps.match(/^(\d+(?:\.\d+)?)\s*(?:DPS)?$/i),wd=parsedDps?Number(parsedDps[1]):NaN;
- if(key&&weight&&Number.isFinite(wd)&&wd>0)parts[specific?key:"武器DPS"]=wd*weight;
- return {total:Object.values(parts).reduce((a,b)=>a+b,0),parts,incomplete:!!weight&&(!Number.isFinite(wd)||wd<=0)||!!key&&!!id&&feralSpec(id)&&!feralDpsReady(id,weights)};
+ if(key&&weight){if(Number.isFinite(weight)&&weight>0&&Number.isFinite(wd)&&wd>0&&Number.isFinite(wd*weight))parts[specific?key:"武器DPS"]=wd*weight;else invalid=true;}
+ const total=Object.values(parts).reduce((a,b)=>a+b,0);
+ return {total:Number.isFinite(total)?total:0,parts,incomplete:invalid||!Number.isFinite(total)||!!key&&!!id&&feralSpec(id)&&!feralDpsReady(id,weights)};
 }
 
 // Pair scoring uses a shared hit budget, not per-slot hit caps.
@@ -526,7 +528,7 @@ function weaponSetScore(items,weights,hit={},id=""){
  const base=(Number.isFinite(hit.base)?Math.max(0,hit.base):0)+(Number.isFinite(hit.talent)?Math.max(0,hit.talent):0);
  const usable=Number.isFinite(hit.cap)?Math.min(rawHit,Math.max(0,hit.cap-base)):rawHit;
  parts["命中機率"]=usable*(weights["命中機率"]||0);
- return {total:Object.values(parts).reduce((a,b)=>a+b,0),parts,incomplete,rawHit,usable};
+ const total=Object.values(parts).reduce((a,b)=>a+b,0);return {total:Number.isFinite(total)?total:0,parts,incomplete:incomplete||!Number.isFinite(total),rawHit,usable};
 }
 function weaponSetView(spec,model){
  const d=node("details",undefined,"gt-card");d.open=false;d.append(node("summary","進階武器組合試算（選用）"));
@@ -540,10 +542,10 @@ function weaponSetView(spec,model){
   if(!model){out.append(node("p","尚未儲存此構築的權重，不產生武器組合分數或新排名。以下依既有候選順序供查證。","gt-muted"));}
   const hit={base:Math.max(0,Number(base.value)||0),talent:Math.max(0,Number(talent.value)||0),cap:cap.value===""?null:Math.max(0,Number(cap.value)||0)};
   const list=rows.map(r=>({...r,review:r.items.some(x=>!!x.review),score:model?weaponSetScore(r.items,effectiveGearWeights(id,model.weights),hit,id):null}));
-  if(model)list.sort((a,b)=>Number(a.review)-Number(b.review)||Number(a.score.incomplete)-Number(b.score.incomplete)||b.score.total-a.score.total);
+  if(model)list.sort((a,b)=>Number(a.review)-Number(b.review)||Number(a.score.incomplete)-Number(b.score.incomplete)||(!a.score.incomplete&&!b.score.incomplete?b.score.total-a.score.total:0));
   out.append(node("p","符合條件的武器組合："+list.length+" 組","gt-muted"));
   for(const [i,r] of list.slice(0,limit).entries()){
-   const c=box(out,r.kind+(r.review?" · 適用性待複核":""),r.score?"試算分："+r.score.total.toFixed(2)+(r.score.incomplete?"（缺武器DPS）":"")+"；有效命中 "+r.score.usable+"/"+r.score.rawHit+"%":"候選組合 "+(i+1)+"（未排名）");
+   const c=box(out,r.kind+(r.review?" · 適用性待複核":""),r.score?"試算分："+r.score.total.toFixed(2)+(r.score.incomplete?"（資料／權重不完整，不排名）":"")+"；有效命中 "+r.score.usable+"/"+r.score.rawHit+"%":"候選組合 "+(i+1)+"（未排名）");
    for(const x of r.items)add(c,link(zhItem(x),x.url),node("p",x.source,"gt-muted"),...(x.review?[node("p",x.review,"gt-muted")]:[]));
    if(r.score){const details=node("details");details.append(node("summary","查看合計屬性分數"));for(const [k,v] of Object.entries(r.score.parts))if(v)details.append(node("p",k+"："+v.toFixed(2)));c.append(details);}
   }
@@ -950,8 +952,8 @@ function nativeSetComparison(trial,role){
  if(!trial||!Array.isArray(trial.cases)||!["tank","dps","heal"].includes(role))return null;
  const metric=role==="tank"?"tps":role==="heal"?"hps":"dps";
  const validCount=c=>c&&Number.isInteger(c.pieces)&&c.pieces>=0&&c.pieces<=14;
- const valid=c=>validCount(c)&&Number.isFinite(c.duration)&&c.duration>0&&Number.isFinite(c.metrics?.[metric])&&c.metrics[metric]>0;
- const baselines=trial.cases.filter(c=>validCount(c)&&c.pieces===0);if(baselines.length!==1||!valid(baselines[0]))return null;const baseline=baselines[0];
+ const valid=c=>validCount(c)&&!c.error&&Number.isFinite(c.duration)&&c.duration>0&&Number.isFinite(c.metrics?.[metric])&&c.metrics[metric]>=0;
+ const baselines=trial.cases.filter(c=>validCount(c)&&c.pieces===0);if(baselines.length!==1||!valid(baselines[0])||baselines[0].metrics[metric]<=0)return null;const baseline=baselines[0];
  const counts=new Map();for(const c of trial.cases.filter(validCount))counts.set(c.pieces,(counts.get(c.pieces)||0)+1);
  const rows=trial.cases.filter(c=>valid(c)&&c.pieces>0&&counts.get(c.pieces)===1&&Math.abs(c.duration-baseline.duration)<1e-6&&(c.iterations==null&&baseline.iterations==null||Number.isInteger(c.iterations)&&c.iterations>0&&c.iterations===baseline.iterations)).sort((a,b)=>a.pieces-b.pieces).map(c=>{
   const delta=c.metrics[metric]-baseline.metrics[metric];
@@ -1018,8 +1020,8 @@ function catalogWeaponScore(x,position,weights){
  const key=x.item_class==="Weapon"?catalogDpsKeys[position]:null;
  const specific=Object.values(catalogDpsKeys).some(k=>Number(weights[k])>0),label=specific?key:"武器DPS",weight=key?Number(weights[label]||0):0;
  if(weight>0){
-  const value=Number(x.dps);
-  if(!Number.isFinite(value)||value<=0||Number(x.dps_approx))return {...score,incomplete:true};
+  const raw=x.dps,value=Number(raw);
+  if(!(typeof raw==="number"||typeof raw==="string"&&/^\d+(?:\.\d+)?$/.test(raw.trim()))||!Number.isFinite(value)||value<=0||Number(x.dps_approx))return {...score,incomplete:true};
   score.total+=value*weight;score.parts.push({label,value,weight});score.used++;
  }
  return {...score,incomplete:score.incomplete||!Number.isFinite(score.total)};
