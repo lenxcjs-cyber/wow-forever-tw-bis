@@ -1439,3 +1439,15 @@ const guildCaster={...guildData,items:guildRecords.map(x=>({...x,spell_damage:x.
 assert.equal(expansion.casterCatalogSlots({id:"spec-20"},guildCaster,{"法術傷害":1},1,"theory").get("頭部")[0].id,"9602");
 assert.equal(expansion.casterCatalogSlots({id:"spec-20"},guildCaster,{"法術傷害":1},1,"budget").get("頭部")[0].id,"9601");
 console.log("PASS: Alliance eligibility, independent theory and budget pools before truncation, all 28 specs");
+
+// Shared spell power and canonical item values must use the same score in both gear views.
+for(const id of ["spec-4","spec-13","spec-14","spec-18","spec-28"]){const w=casterRules.catalogRoleWeights(id,{"治療加成":2,"命中等級":10,"命中機率":3});assert.equal(w["法術能量"],2,id);assert.equal(w["命中等級"],undefined,id);assert.equal(w["命中機率"],undefined,id);assert.equal(casterRules.modelScore({stats:{"法術傷害與治療":30}},w,{},id).total,60,id);}
+for(const id of ["spec-5","spec-6","spec-17"]){const w=casterRules.catalogRoleWeights(id,{"法術傷害":2});assert.equal(w["法術能量"],2,id);assert.equal(casterRules.modelScore({stats:{"法術傷害與治療":30}},w,{},id).total,60,id);}
+const canonical={...clean9301,crit:14,spell_power:30,source_summary:"Drop in dungeon",bonding:"Binds when equipped"};
+const canonicalData={...referenceFixture,items:[canonical]};
+const canonicalOld={id:9301,name:"Old name",slot:"頭部",type:"布甲",stats:{"力量":10},source:"五人副本",priority:true,rank:2};
+const canonicalRow=expansion.catalogLegacyReview({id:"spec-1"},new Map([["頭部",[canonicalOld]]]),canonicalData).get("頭部")[0];
+assert.equal(canonicalRow.stats["致命一擊等級"],14);assert.equal(canonicalRow.stats["法術能量"],30);assert.equal(canonicalRow.priority,true);assert.equal(canonicalRow.rank,2);assert.equal(expansion.catalogProfileAllows(canonical,"budget"),true);
+assert.equal(expansion.gearType({slot:"Finger",subclass:"Miscellaneous"}),"戒指");
+assert.equal(weaponDisplay.auditEquipmentChoices([{name:"頭部",items:[{id:1,model:{total:0}},{id:2,model:{total:10}}]}])[0].featured.id,2);
+console.log("PASS: unified role spell-power scoring, canonical legacy stats and farmable BoE budget path");

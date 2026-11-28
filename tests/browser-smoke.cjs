@@ -215,7 +215,16 @@ const server=http.createServer((req,res)=>{
   assert.ok(await page.locator(".gt-weapon-hand-review").isVisible());
   assert.ok((await page.locator(".gt-weapon-hand-review").innerText()).includes("形態基礎普攻DPS"));
   assert.ok((await page.locator(".gt-weapon-hand-review").innerText()).includes("不雙持"));
-  await page.locator('.gt-bis-slot a[href*="/item/19323/"]').first().waitFor({state:"visible"});
+  // Rank changes are legitimate: explicitly reveal the sourced candidate, not a forced first place.
+  const revealGear=async id=>{const exact=page.locator('.gt-bis-slot .gt-bis-name[href*="/item/'+id+'/"], .gt-bis-slot .gt-bis-name[href*="item='+id+'"]').first();await exact.waitFor({state:"attached"});await exact.evaluate(el=>{for(let p=el.parentElement;p&&!p.classList.contains("gt-bis-slot");p=p.parentElement)if(p.tagName==="DETAILS")p.open=true;});await exact.waitFor({state:"visible"});return exact;};
+  await revealGear("19323");
+  const profile=page.locator("#gt-bis-profile");
+  assert.equal(await profile.inputValue(),"theory");
+  await profile.selectOption("budget");
+  assert.equal(await page.locator("#gt-bis-profile").inputValue(),"budget");
+  assert.equal(await page.locator('.gt-bis-slot a[href*="/item/19323/"], .gt-bis-slot a[href*="item=19323"]').count(),0,"AV Exalted mace excluded from budget");
+  await page.locator("#gt-bis-profile").selectOption("theory");
+  await revealGear("19323");
   assert.equal(await page.locator(".gt-feral-set > summary").isVisible(),false);
   await page.locator(".gt-audit-research > summary").click();
   await page.locator(".gt-feral-set > summary").click();
@@ -233,12 +242,13 @@ const server=http.createServer((req,res)=>{
   assert.equal(await acquisition.isVisible(),false);
   await page.locator(".gt-gear-more-filters > summary").click();
   await acquisition.selectOption("聲望");
-  assert.ok(await page.locator('.gt-bis-slot a[href*="/item/19323/"]').first().isVisible());
+  await revealGear("19323");
   await acquisition.selectOption("裝綁");
   assert.equal(await page.locator('.gt-bis-slot a[href*="/item/19323/"]').count(),0);
   assert.ok(await page.locator('.gt-bis-slot a[href*="/item/252484/"]').count()>0);
   await acquisition.selectOption("");
-  const maceIcon=page.locator('.gt-bis-slot .gt-item-heading:has(a[href*="/item/19323/"]) img').first();
+  await revealGear("19323");
+  const maceIcon=page.locator('.gt-bis-slot .gt-item-heading:has(a[href*="/item/19323/"]) img, .gt-bis-slot .gt-item-heading:has(a[href*="item=19323"]) img').first();
   await maceIcon.scrollIntoViewIfNeeded();
   await page.waitForFunction(()=>Array.from(document.querySelectorAll(".gt-item-icon img")).some(i=>i.src.includes("fixture_mace")&&i.complete&&i.naturalWidth>0));
   await page.locator('.gt-bis-slot .gt-item-heading:has(a[href*="/item/19323/"]) .gt-item-icon').first().waitFor({state:"visible"});
