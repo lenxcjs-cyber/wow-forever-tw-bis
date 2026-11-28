@@ -1943,7 +1943,7 @@ function combatGuildBatchResults(data,id){
    if(x.variant===0&&x.name!=="原始配裝"||x.variant>0&&x.name==="原始配裝"||variantNames.has(x.variant)&&variantNames.get(x.variant)!==x.name||nameVariants.has(x.name)&&nameVariants.get(x.name)!==x.variant)throw Error("跨遭遇的方案名稱或編號不一致");
    variantNames.set(x.variant,x.name);nameVariants.set(x.name,x.variant);
    if(x.error){rows.push({variant:x.variant,name:x.name,error:true});continue;}
-   if(!Number.isInteger(x.iterations)||x.iterations<1||x.iterations>10000||!Number.isFinite(x.duration)||Math.abs(x.duration-cfg.duration)>1e-6||!Number.isFinite(x.metrics?.[metric])||x.metrics[metric]<=0)throw Error("批次結果的迭代、時間或角色指標無效");
+   if(!Number.isInteger(x.iterations)||x.iterations<1||x.iterations>10000||!Number.isFinite(x.duration)||Math.abs(x.duration-cfg.duration)>1e-6||!Number.isFinite(x.metrics?.[metric])||x.metrics[metric]<0||x.variant===0&&x.metrics[metric]===0)throw Error("批次結果的迭代、時間或角色指標無效");
    rows.push(x);
   }
   const base=rows.find(x=>x.variant===0&&!x.error);
@@ -2295,12 +2295,12 @@ function nativeBrowserRequest(request,id,scenario,iterations,seed=1,meta=null){
  if(JSON.stringify(result).length>8000000)throw Error("請求超過8MB");
  return result;
 }
-function nativeBrowserResult(raw,id,iterations){
+function nativeBrowserResult(raw,id,iterations,allowZero=false){
  if(raw?.iterationsDone!==iterations)throw Error("引擎未完成指定迭代");
  const players=combatResultPlayers(raw).filter(x=>!x.dummy);
  if(players.length!==1)throw Error("無法辨識唯一角色結果");
  const result=combatResult(raw,players[0].key),metric=combatRole(id)==="tank"?"tps":combatRole(id)==="heal"?"hps":"dps";
- if(!(result[metric]>0))throw Error("未取得正數 "+metric.toUpperCase()+"；可能是技能策略、裝備或遭遇不適用");
+ if(!Number.isFinite(result[metric])||result[metric]<0||!allowZero&&result[metric]===0)throw Error("未取得有效 "+metric.toUpperCase()+"；基準需為正數，可能是技能策略、裝備或遭遇不適用");
  if(combatRole(id)==="tank"&&(!Number.isFinite(result.dtps)||!Number.isFinite(result.death)))throw Error("坦克結果缺少有效承傷或死亡機率，不列入比較");
  return result;
 }
@@ -2487,8 +2487,9 @@ function nativeBrowserView(parent,id){
    pendingJob=null;clearTimeout(timer);
    const job=jobs[index],cfg=guildScenarios[job.scenario],part=box(results,cfg.label+"｜"+job.name,n+"次原生迭代");
    try{
-    const raw=e.data.result,m=nativeBrowserResult(raw,id,n);
+    const raw=e.data.result,m=nativeBrowserResult(raw,id,n,!!batch&&job.variant>0);
     if(!Number.isFinite(m.duration)||Math.abs(m.duration-cfg.duration)>1e-6)throw Error("實際平均時間與標準遭遇不符，不能納入比較");
+    if(batch&&job.variant>0&&m[combatRole(id)==="tank"?"tps":combatRole(id)==="heal"?"hps":"dps"]===0)part.append(node("p","候選主要指標為0；保留實際結果，不當成資料缺失。","gt-muted"));
     for(const [key,label] of [["dps","DPS"],["tps","TPS"],["hps","HPS"],["dtps","DTPS"]])if(Number.isFinite(m[key]))part.append(node("p",label+" "+m[key].toFixed(2)+(Number.isFinite(m.stdev?.[key])?" ｜ 標準差 "+m.stdev[key].toFixed(2):"")));
     if(m.death!==null)part.append(node("p","死亡機率 "+(m.death*100).toFixed(2)+"%"));
     const targets=raw.encounterMetrics?.targets;
