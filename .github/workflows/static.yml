@@ -223,6 +223,10 @@ jobs:
             rm -f native-engine/manifest.json
             echo "::warning::Real browser engine verification missing; native simulator remains disabled."
           fi
+      - name: Write public build status
+        env:
+          BROWSER_SMOKE_OUTCOME: ${{ steps.browser_smoke.outcome }}
+        run: python3 scripts/build-site-status.py
       - name: Report verified browser-engine availability
         run: |
           if test -s native-engine/manifest.json && node -e 'const d=require("./native-engine/manifest.json");if(d.verified!==true||d.browserVerified!==true)process.exit(1)'; then
@@ -231,10 +235,6 @@ jobs:
             echo '### Browser native engine: unavailable or verification incomplete' >> "$GITHUB_STEP_SUMMARY"
             echo 'No verified native simulator is published for this deployment.' >> "$GITHUB_STEP_SUMMARY"
           fi
-      - name: Write public build status
-        env:
-          BROWSER_SMOKE_OUTCOME: ${{ steps.browser_smoke.outcome }}
-        run: python3 scripts/build-site-status.py
       - name: Setup Pages
         uses: actions/configure-pages@v5
       - name: Upload artifact
