@@ -97,7 +97,19 @@ function feralSpec(id){return id==="spec-26"||id==="spec-27";}
 // Forever form damage uses the equipped melee weapon DPS (Blizzard class deep dive 2026-09-30).
 // Do not invent a universal EP coefficient; use the supplied main/two-hand or generic weight.
 const rawWeaponWeightKeys=["武器DPS","主手DPS","副手DPS","雙手DPS","遠程DPS"];
-function effectiveGearWeights(id,weights){if(!feralSpec(id))return weights;return Object.fromEntries(Object.entries(weights||{}).filter(([key])=>!["副手DPS","遠程DPS"].includes(key)));}
+const weaponSpellOnlySpecs=new Set([4,13,14,15,16,18,19,20,21,22,23,24,25,28]);
+function effectiveGearWeights(id,weights){
+ const n=Number(String(id).split("-")[1]),w={...(weights||{})};
+ if(feralSpec(id))return Object.fromEntries(Object.entries(w).filter(([k])=>!["副手DPS","遠程DPS"].includes(k)));
+ if(weaponSpellOnlySpecs.has(n)){for(const k of rawWeaponWeightKeys)delete w[k];return w;}
+ const allowed=n===7||n===8?["遠程DPS"]:n===9?["主手DPS","副手DPS","雙手DPS","遠程DPS"]:n===2||n>=10&&n<=12?["主手DPS","副手DPS"]:n===1||n===17?["雙手DPS"]:n===3||n===5?["主手DPS"]:n===6?["主手DPS","雙手DPS"]:null;
+ if(!allowed)return w;
+ const specific=rawWeaponWeightKeys.slice(1).some(k=>Number(w[k])>0),generic=w["武器DPS"];
+ for(const k of rawWeaponWeightKeys)if(!allowed.includes(k))delete w[k];
+ if(!specific&&Number(generic)>0)for(const k of allowed)w[k]=generic;
+ return w;
+}
+function omittedRoleWeaponWeights(id,weights){const w=effectiveGearWeights(id,weights);return rawWeaponWeightKeys.filter(k=>Number(weights?.[k])>0&&!Number(w[k])&&!(k==="武器DPS"&&rawWeaponWeightKeys.slice(1).some(x=>Number(w[x])>0)));}
 function omittedFeralWeights(id,weights){return feralSpec(id)?["副手DPS","遠程DPS"].filter(k=>Number(weights?.[k])>0):[];}
 function feralWeaponMode(id){return feralSpec(id)?(buildFor(id)==="feral_onehand"?"onehand":"twohand"):"";}
 function feralDpsReady(id,weights){
@@ -106,6 +118,9 @@ function feralDpsReady(id,weights){
  return Number(w[specific?key:"武器DPS"])>0;
 }
 
+const weaponHandProfiles=[["武器戰士","致死打擊、猛擊等雙手傷害；怒氣影響循環。","雙手構築無副手。","雙手每擊、速度、怒氣、命中。",0],["狂怒戰士","主手普攻、英勇打擊、順劈；嗜血另看攻強。","副手普攻與怒氣；強化旋風斬主副手各自攻擊。","雙手DPS、速度、怒氣、觸發各自比較。",0],["防護戰士","主手普攻與英勇打擊；盾牌猛擊不只看武器DPS。","盾牌是護甲、格擋及技能裝備，不是副手攻擊。","TPS、DTPS、死亡率與速度。",0],["神聖聖騎士","聖光術、聖光閃現依治療屬性。","盾牌或持有型副手只提供屬性與效果。","有效HPS、續航；聖擊不當治療。",1],["防護聖騎士","聖擊取主手正規化傷害；憤怒聖印偏好快武器。","盾牌影響格擋及神聖之盾；不是雙持。","速度、法傷、命中、TPS與生存。",1],["懲戒聖騎士","聖擊取主手正規化傷害；普攻、聖印與法傷另算。","雙手構築無副手；神聖震擊混合流另比較副手屬性。","每擊、速度、聖印切換與法傷。",1],["獸王獵人","射擊用遠程武器；寵物獨立。","近戰主副手主要提供屬性，近戰普攻需實際使用才計。","遠程DPS、攻強、寵物。",2],["射擊獵人","瞄準、多重射擊取遠程正規化傷害；秘法射擊取遠程攻強。","近戰雙持主要作屬性裝；近戰DPS不加到射擊。","遠程速度、DPS、彈藥、命中。",2],["生存獵人","猛禽一擊取主手實際傷害；貓鼬撕咬取主手正規化傷害。","雙持副手普攻另計；近遠穿插與純近戰須分開。","主手每擊、遠程DPS、循環比例。",2],["刺殺盜賊","截肢需雙匕首，兩手各自傷害；終結技另看連擊點與攻強。","Shank取副手，毒藥與副手截肢段皆須計入。","主副手DPS、速度、毒藥、能量。",3],["戰鬥盜賊","邪惡攻擊、背刺取主手正規化傷害；背刺需匕首。","Shank取副手，副手普攻、毒藥另計；劍刃亂舞可複製Shank。","慢主快副只是候選，觸發可能改變排序。",3],["敏銳盜賊","背刺／伏擊主手匕首；出血流另比較主手。","Shank、副手普攻、毒藥；流血與終結技不直接套副手DPS。","依構築分開兩手收益。",3],["戒律牧師","護盾、治療與法術依屬性及天賦。","持有型副手不攻擊；魔杖獨立射擊。","吸收、有效治療及法力。",0],["神聖牧師","直接與範圍治療不使用武器傷害。","持有型副手提供治療及法力。","法杖 vs 主副手有效HPS及續航。",0],["暗影牧師","精神鞭笞、心靈震爆等依法傷。","持有型副手法傷；魔杖另計。","暗影法傷、命中、持續傷害。",0],["元素薩滿","閃電箭、閃電鏈及震擊使用法術係數。","盾牌或持有型副手提供屬性；無雙持。","法傷、命中、爆擊及法力。",4],["增強薩滿","風暴打擊取主手正規化傷害；11/10熱修改100%武器傷害、8秒冷卻。","標準雙手構築無副手，永恆無雙持。","雙手每擊、速度、風怒、漩渦武器與法傷。",4],["恢復薩滿","治療波、治療鏈依治療屬性。","盾牌或持有型副手提供治療及生存。","有效HPS、回魔、法力。",4],["秘法法師","秘法技能依法傷及法力策略。","持有型副手屬性；魔杖獨立射擊。","秘法／混合流命中、法傷、續航。",4],["火法師","火球術、炎爆依法傷、爆擊與觸發。","持有型副手法傷；魔杖非火球DPS。","法傷、命中、爆擊、循環。",4],["冰法師","寒冰箭、暴風雪依法傷及控制狀態。","持有型副手法術屬性；魔杖另計。","法傷、命中與目標情境。",4],["痛苦術士","腐蝕術、詛咒與引導技能依暗影法傷。","持有型副手屬性；魔杖獨立。","持續傷害、命中、生命法力轉換。",3],["惡魔術士","本體法術與惡魔傷害分開。","持有型副手屬性，非寵物副手傷害。","法傷、命中、寵物繼承及構築。",3],["毀滅術士","暗影箭、獻祭、火焰直傷依各法術係數。","持有型副手法傷；魔杖非施法傷害。","火焰／暗影及寵物構築分開。",3],["平衡德魯伊","憤怒、星火術、月火術依法傷、日月蝕。","持有型副手與塑像提供屬性或效果；無雙持。","法傷、命中、法力，非野性DPS。",2],["野性貓德","裝備武器DPS決定形態基礎普攻DPS；技能另有形態係數與攻強。","不雙持；持有型副手只提供屬性及效果。","武器DPS、力量、敏捷、觸發；原攻速非形態攻速。",2],["野性熊坦","武器DPS影響形態普攻；槌擊另看怒氣及技能係數。","不雙持、不裝盾牌；持有型副手僅提供屬性。","武器DPS、護甲、耐力、閃躲、TPS/DTPS。",2],["恢復德魯伊","回春、癒合等依治療屬性。","持有型副手與塑像提供屬性及效果。","有效HPS、法力、溢補；不沿用貓熊。",2]];
+const weaponHandSources=["https://worldofwarcraft.blizzard.com/en-us/news/24301514","https://worldofwarcraft.blizzard.com/en-us/news/24302099","https://worldofwarcraft.blizzard.com/en-us/news/24301515","https://us.forums.blizzard.com/en/wow/t/wow-forever-beta-development-notes-%E2%80%93-updated-november-2/2360696","https://worldofwarcraft.blizzard.com/en-us/news/24302097"];
+function weaponHandProfile(id){return /^spec-(?:[1-9]|1[0-9]|2[0-8])$/.test(String(id))?weaponHandProfiles[Number(id.split("-")[1])-1]:null;}
 function isTwoHand(type){return /雙手|two.hand|法杖|長柄|staff|staves|polearm/i.test(type||"");}
 function classWeaponGate(id,x){
  const n=Number(String(id).split("-")[1]),slot=String(x.slot||""),type=String(x.type||"");
@@ -1415,6 +1430,13 @@ function bisItemReason(id,x){
  const generic=(stats.length?"已收錄屬性："+stats.join("、")+"；":"缺完整屬性；")+base;
  return {reason:specific||x.note||generic,status:specific?"具指定外部參考，非本站實戰驗證；構築及取得狀態仍需核對。":x.review?"適用性待複核，非已驗證BiS。":"候選理由／屬性方向，非單件實測結論。",refs};
 }
+function weaponHandReviewView(id){
+ const p=weaponHandProfile(id),d=node("details",undefined,"gt-card gt-weapon-hand-review");if(!p)return d;d.open=true;
+ add(d,node("summary",p[0]+"｜主手／副手技能傷害差異"),node("p","主手／雙手："+p[1]),node("p","副手／其他："+p[2]),node("p","BiS判定："+p[3]),node("p","職責導向面板權重不計無關武器DPS；非固定主副手比例。武器速度、係數、命中、觸發及循環須原生模擬。","gt-muted"),link("官方職業機制／開發說明",weaponHandSources[p[4]]),node("p",""),link("官方熱修（含副手風怒與Shank）","https://worldofwarcraft.blizzard.com/en-us/news/24315281/wow-forever-hotfixes-november-25-2026"));
+ const files={2:["warrior/whirlwind.go"],5:["paladin/holy_strike.go","paladin/seal_of_fury.go"],6:["paladin/holy_strike.go"],7:["hunter/aimed_shot.go","hunter/arcane_shot.go"],8:["hunter/aimed_shot.go","hunter/multi_shot.go","hunter/arcane_shot.go"],9:["hunter/raptor_strike.go","hunter/mongoose_bite.go"],10:["rogue/shank.go","rogue/eviscerate.go"],11:["rogue/shank.go","rogue/sinister_strike.go","rogue/backstab.go"],12:["rogue/shank.go","rogue/backstab.go"],17:["shaman/stormstrike.go"]}[Number(id.split("-")[1])]||[];
+ for(const file of files)add(d,node("p",""),link("固定版本引擎："+file.split("/").at(-1),"https://github.com/wowsims/forever/blob/"+combatPresetCommit+"/sim/"+file));
+ return d;
+}
 function bisSourceReviewView(spec){
  const d=node("details",undefined,"gt-card gt-bis-source-review");add(d,node("summary","11/29 BiS 交叉查證與推薦原則"),node("p","團本前候選；攻略、權重計算及模擬分開看。外部網站可能使用不同版本、陣營、構築或63級目標，不直接抄排名。","gt-muted"));
  for(const [label,url] of [...(bisReviewSources[spec.id]||[]),["Method 職業指南總覽","https://www.method.gg/wow-forever/class-guides"],["The Forever Era 全職業權重清單","https://theforeverera.com/zh-tw/bis/"],["ForeverWoW.gg 繁中清單","https://foreverwow.gg/tw/"],["METAMMO 團本前清單","https://metammo.com/wow-forever/bis"]])add(d,link(label,url),node("p",""));
@@ -1491,7 +1513,7 @@ function audit(){
  add(research,node("summary","配裝研究與資料核對"),bisSourceReviewView(spec),bisReasonView(spec),...(spec.id==="spec-26"?[feralSetView(spec)]:[]),...(spec.id==="spec-26"&&feralWeaponMode(spec.id)==="twohand"?[catWeaponResearch(spec)]:[]),communityEvidenceView(spec,slots),candidateAuditView(spec,slots),candidateDataCoverageView(all),excludedDetails,node("p","構築排除 "+excluded.length+" 筆不適用候選。","gt-muted"),metrics,progress,node("p","完整度僅統計已列部位及文字資料，不代表已驗證。","gt-muted"));
  const armorPlan=catalogArmorPlanView(spec,()=>weaponMode.value||"auto"),questReview=catalogQuestView(spec);add(tools,node("summary","進階配裝與全裝備查詢"),armorPlan,questReview,gearCatalogView(spec),...(model&&feralWeaponMode(spec.id)!=="twohand"?[weaponSetView(spec,model)]:[]));
  nativeSetTrialView(panel,spec.id);
- add(panel,workspace,node("p",(model?"排序："+(model.source||"本機權重")+"（部分面板試算）":"排序：既有候選及外部攻略，非實戰BiS。")+(omittedFeralWeights(spec.id,saved?.weights).length?" 野性不計副手／遠程DPS。":""),"gt-muted"),button("前往實戰模擬／配裝 JSON 匯出",()=>show("combat")),button("掃描任務獎勵 BiS 候選",()=>{tools.open=true;questReview.open=true;questReview.scrollIntoView({block:"start"});}),tools,research);draw();attachLegacy(spec);
+ add(panel,weaponHandReviewView(spec.id),workspace,node("p",(model?"排序："+(model.source||"本機權重")+"（部分面板試算）":"排序：既有候選及外部攻略，非實戰BiS。")+(omittedFeralWeights(spec.id,saved?.weights).length?" 野性不計副手／遠程DPS。":""),"gt-muted"),button("前往實戰模擬／配裝 JSON 匯出",()=>show("combat")),button("掃描任務獎勵 BiS 候選",()=>{tools.open=true;questReview.open=true;questReview.scrollIntoView({block:"start"});}),tools,research);draw();attachLegacy(spec);
 }
 function talentPageURL(embedded=false){
  const id=getSpec(),p=new URLSearchParams();
