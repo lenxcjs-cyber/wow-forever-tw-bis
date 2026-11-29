@@ -3448,7 +3448,10 @@ function nativeImportGear(gear,meta){
   entries.sort((a,b)=>Number(flexible(a))-Number(flexible(b)));
  }
  for(const [sourceIndex,x] of entries){
-  if(x==null)continue;if(x&&typeof x==="object"&&!Array.isArray(x)&&(x.id===0||!Object.keys(x).length)){if([x.enchant,x.randomSuffix,x.random_suffix].some(v=>v!=null&&v!==0))throw Error("空裝備欄不可包含附魔或詞綴");continue;}
+  if(x==null)continue;
+  // Never silently discard unsupported item modifiers before simulating a character.
+  if(typeof x==="object"&&!Array.isArray(x)){const unknown=Object.keys(x).filter(k=>!["id","enchant","randomSuffix","random_suffix"].includes(k));if(unknown.length)throw Error("第 "+(sourceIndex+1)+" 筆裝備含未支援的欄位："+unknown.join("、")+"；請核對原始匯出資料");}
+  if(x&&typeof x==="object"&&!Array.isArray(x)&&(x.id===0||!Object.keys(x).length)){if([x.enchant,x.randomSuffix,x.random_suffix].some(v=>v!=null&&v!==0))throw Error("空裝備欄不可包含附魔或詞綴");continue;}
   if(!x||typeof x!=="object"||Array.isArray(x)||!positive(x.id,999999999)||!Array.isArray(meta.items[x.id]))throw Error("引擎缺少物品 ID "+(x?.id??"未知"));
   if(seen.has(x.id))throw Error("同 ID 重複裝備，唯一裝備資格尚未驗證："+x.id);
   if(questChoiceConflicts(x.id,seen))throw Error(questChoiceError(x.id));

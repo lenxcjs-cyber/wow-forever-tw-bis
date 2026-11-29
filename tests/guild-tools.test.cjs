@@ -2665,3 +2665,32 @@ const swap=make(compact);p(swap).enableItemSwap=true;
 assert.throws(()=>nativeImport.nativeProcBatchPlan(swap,"spec-1","雙手武器",[13],"guild-50k",meta),/換裝/);
 console.log("PASS: proc comparison accepts canonicalized compact and full addon equipment without losing other slot modifiers");
 }
+
+
+{
+const meta={items:{1:[1,0,0,4],6:[13,4,9,0],13:[13,4,9,0]},enchants:{99:true},suffixes:{"-15":true}};
+const make=items=>({type:"SimTypeIndividual",raid:{parties:[{players:[{dpsWarrior:{},rotation:{type:"TypeAPL"},equipment:{items}}]}]},encounter:{targets:[{}],duration:180},simOptions:{iterations:50}});
+const p=r=>r.raid.parties[0].players[0];
+const full=x=>Array.from({length:17},(_,i)=>i===0?{id:1}:i===14?{id:6}:i===16?x:{});
+for(const item of [{id:1,enchantId:99},{id:1,gems:[7]},{id:1,suffix:-15},{id:0,enchantId:99},{id:0,gemIds:[7]}]){
+ const items=[{id:6},item];
+ assert.throws(()=>nativeImport.nativeImportGear({items},meta),/第 2 筆裝備含未支援的欄位/);
+ assert.throws(()=>nativeImport.nativeCharacterRequest(make(items),null,"spec-1",meta),/未支援的欄位/);
+ assert.throws(()=>nativeImport.nativeProcBatchPlan(make(items),"spec-1","雙手武器",[13],"guild-50k",meta),/未支援的欄位/);
+}
+for(const item of [{id:0,enchantId:99},{id:0,gems:[7]}]){
+ const raw=make(full(item));
+ assert.throws(()=>nativeImport.nativeBrowserRequest(raw,"spec-1","guild-50k",50,1,meta),/第 17 筆裝備含未支援的欄位/);
+}
+const valid=[{id:1,random_suffix:-15},{id:6,enchant:99},{id:0,enchant:0,randomSuffix:0},null];
+const original=JSON.stringify(valid),normalized=nativeImport.nativeImportGear({items:valid},meta);
+assert.deepEqual(normalized.items[0],{id:1,randomSuffix:-15});
+assert.deepEqual(normalized.items[14],{id:6,enchant:99});
+assert.equal(normalized.items.length,17);
+assert.equal(JSON.stringify(valid),original);
+const sameAlias=nativeImport.nativeImportGear({items:[{id:1,randomSuffix:-15,random_suffix:-15}]},meta);
+assert.equal(sameAlias.items[0].randomSuffix,-15);
+assert.throws(()=>nativeImport.nativeImportGear({items:[{id:1,randomSuffix:0,random_suffix:-15}]},meta),/互相矛盾/);
+assert.deepEqual(p(nativeImport.nativeBrowserRequest(make(normalized.items),"spec-1","guild-50k",50,1,meta)).equipment,normalized);
+console.log("PASS: reject silently discarded equipment fields across import, proc and browser simulation");
+}
