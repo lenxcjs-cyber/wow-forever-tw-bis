@@ -123,7 +123,7 @@ const restored=new Function("localStorage",section("const rogueProfiles=","funct
 for(const id of ["spec-26","spec-27"]){assert.equal(restored.buildFor(id),"feral_onehand");assert.equal(restored.skillGate(id,{slot:"主手",type:"單手錘"}),"");assert.ok(restored.skillGate(id,{slot:"主手",type:"雙手錘"}));}
 console.log("PASS: feral alternative builds persist after reload");
 
-const expansion=new Function(section("const rogueProfiles=","function syncWeaponCards")+section("const expandedGear=","let gearCatalogPromise=")+";return {expandedGear,expandCandidateSlots,gearCatalogEligible,gearCatalogTags,gearClassIndex,gearType,catalogDiff,catalogWeightScore,catalogWeightCoverage,catalogSameSlot,catalogCandidateFilter,catalogSourceRecorded,normalizeGearCatalog,validGearCatalog,catalogSlotCheck,candidateCatalogPosition,catalogHasSpecial,catalogPlanSourceAllowed,catalogArmorPlan,catalogSetPools,catalogSetOptions,catalogSetAlternative,catalogSetCounts,catalogSetTradeoff,catalogPlanText,catalogWeaponPlan,catalogWeaponScore,catalogRankableWeights,catalogPositionRankScore,catalogPositionCompare,casterCatalogSlots,casterHealingGear,catalogPreRaidReason,catalogRoleReason,referenceCatalogIndex,resolveReferenceItem,referenceCatalogAudit,catalogLegacyReview,catalogDefaultWeights,catalogSupplementSlots,catalogEffectReview,catalogEffectCandidates,catalogWeaponEffectKind,catalogWeaponEffectRows,catalogVerifiedMace,catalogFactionReason,catalogBudgetReason,catalogProfileAllows,questChoiceGroup,questChoiceConflicts,effectiveGearWeights,omittedFeralWeights,feralDpsReady,weaponHandProfile,omittedRoleWeaponWeights,candidateCatalogCheck,acquisitionMatches,allowed,buildChoice};")();
+const expansion=new Function(section("const rogueProfiles=","function syncWeaponCards")+section("const expandedGear=","let gearCatalogPromise=")+section("function catalogHitZeroEligible(","function catalogHitEquipment(")+";return {expandedGear,expandCandidateSlots,gearCatalogEligible,gearCatalogTags,gearClassIndex,gearType,catalogDiff,catalogWeightScore,catalogWeightCoverage,catalogSameSlot,catalogCandidateFilter,catalogSourceRecorded,normalizeGearCatalog,validGearCatalog,catalogSlotCheck,candidateCatalogPosition,catalogHasSpecial,catalogPlanSourceAllowed,catalogArmorPlan,catalogSetPools,catalogSetOptions,catalogSetAlternative,catalogSetCounts,catalogSetTradeoff,catalogPlanText,catalogWeaponPlan,catalogWeaponScore,catalogRankableWeights,catalogPositionRankScore,catalogPositionCompare,casterCatalogSlots,casterHealingGear,catalogPreRaidReason,catalogRoleReason,referenceCatalogIndex,resolveReferenceItem,referenceCatalogAudit,catalogLegacyReview,catalogDefaultWeights,catalogSupplementSlots,catalogEffectReview,catalogEffectCandidates,catalogWeaponEffectKind,catalogWeaponEffectRows,catalogVerifiedMace,catalogFactionReason,catalogBudgetReason,catalogProfileAllows,questChoiceGroup,questChoiceConflicts,effectiveGearWeights,omittedFeralWeights,feralDpsReady,weaponHandProfile,omittedRoleWeaponWeights,candidateCatalogCheck,acquisitionMatches,allowed,buildChoice};")();
 const cat={id:"spec-26",slots:new Map([["主手 / 單手武器",[]],["雙手武器",[]],["戒指1",[]],["戒指2",[]],["胸部",[]]])};
 const catSlots=expansion.expandCandidateSlots(cat);
 assert.equal(catSlots.get("雙手武器").find(x=>x.id==="19323").wm["每秒傷害"],"56.5");
@@ -1485,3 +1485,23 @@ assert.ok(sharedCard("spec-12",{catalogVerified:true},null,"腿部",true).review
 assert.ok(sharedCard("spec-12",{catalogVerified:true},sharedModel,"腿部",false).review);
 assert.equal(sharedCard("spec-12",{catalogVerified:true,review:"效果待核"},sharedModel,"腿部",true).review,"效果待核");
 console.log("PASS: shared visible and combat candidate role and evidence gates");
+
+// A zero post-cap hit weight must not erase previously positive, legitimate slots.
+const hitSpec={id:"spec-2"},hitBase={"敏捷":1,"命中等級":2},hitTrial={"敏捷":1,"命中等級":0};
+const hitItems=[itemForPlan(9901,"Head","Plate",0,{hit:10}),itemForPlan(9902,"Chest","Plate",20),itemForPlan(9903,"Finger","Miscellaneous",0,{hit:5}),itemForPlan(9904,"Finger","Miscellaneous",2),itemForPlan(9905,"Head","Plate",0),itemForPlan(9906,"Shoulder","Plate",0)];
+const baselineHitArmor=expansion.catalogArmorPlan(hitSpec,hitItems,planProf,hitBase);
+const zeroHitArmor=expansion.catalogArmorPlan(hitSpec,hitItems,planProf,hitTrial,{hitBaselineWeights:hitBase});
+assert.equal(baselineHitArmor.filled,4);assert.equal(zeroHitArmor.filled,4);
+assert.equal(zeroHitArmor.groups.find(g=>g.slot==="頭部").picks[0].item.id,9901);
+assert.equal(zeroHitArmor.groups.find(g=>g.slot==="肩部").picks.length,0);
+assert.equal(zeroHitArmor.total,22);
+assert.equal(expansion.catalogArmorPlan(hitSpec,hitItems,planProf,hitTrial).filled,2);
+const onlyHitWeapons=[weaponForPlan(9911,"Main Hand","One-Handed Sword",40,{hit:8}),weaponForPlan(9912,"Off Hand","One-Handed Sword",30,{hit:4})];
+const zeroHitWeapons=expansion.catalogWeaponPlan(hitSpec,onlyHitWeapons,wp,{"命中等級":0},{hitBaselineWeights:{"命中等級":1},hitMeleeCoverage:"主手|副手"});
+assert.deepEqual(zeroHitWeapons.melee.picks.map(p=>p.item.id),[9911,9912]);assert.equal(zeroHitWeapons.total,0);
+const hitScenario=new Function(section("function catalogHitScenarioScore(","function catalogHitCoverage(")+";return catalogHitScenarioScore;")();
+const hitPick=(hit,total)=>({item:{hit},score:{total}});
+assert.deepEqual(hitScenario([hitPick(20,100)],15,5,2,0),{hit:20,needed:10,shortfall:0,excess:10,total:80});
+for(const bad of [true,[],{}, "", "0x10", "1e2", -1, Infinity])assert.equal(hitScenario([hitPick(bad,100)],15,5,2,0),null);
+assert.equal(hitScenario([hitPick(1e308,1e308)],15,5,2,0),null);
+console.log("PASS: zero-hit weight preserves eligible armor and weapon coverage; rejects invalid hit numbers");

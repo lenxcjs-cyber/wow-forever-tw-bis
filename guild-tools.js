@@ -898,7 +898,7 @@ const catalogArmorGroups=[["頭部",1],["頸部",1],["肩部",1],["背部",1],["
 function catalogArmorPlan(spec,records,prof,weights,options={}){
  const pools=catalogSetPools(spec,records,prof,weights,options);
  const groups=catalogArmorGroups.map(([slot,count])=>{
-  const rows=pools.get(slot).filter(p=>p.score.total>0);
+  const rows=pools.get(slot).filter(p=>p.score.total>0||p.hitZeroEligible);
   return {slot,count,eligible:rows.length,picks:catalogCompatiblePicks(rows,count)};
  });
  return {groups,total:groups.reduce((n,g)=>n+g.picks.reduce((a,p)=>a+p.score.total,0),0),filled:groups.reduce((n,g)=>n+g.picks.length,0),expected:catalogArmorGroups.reduce((n,g)=>n+g[1],0)};
@@ -912,8 +912,8 @@ function catalogSetPools(spec,records,prof,weights,options={}){
   const slot=gearSlotNames[x.slot],id=String(x.id??"");
   if(!id||seen.has(id)||!pools.has(slot)||!catalogPlanSourceAllowed(x,options)||!gearCatalogEligible(spec,x,prof)||Number(x.quality||0)<Number(options.minQuality||0))continue;
   if(options.excludeEffects&&catalogHasSpecial(x)||catalogRoleReason(spec.id,x))continue;
-  const score=catalogWeightScore(x,weights);if(!score.used||score.incomplete||!Number.isFinite(score.total)||casterDpsSpec(spec.id)&&casterHealingGear(x))continue;
-  seen.add(id);pools.get(slot).push({item:x,score});
+  const score=catalogWeightScore(x,weights),hitZeroEligible=catalogHitZeroEligible(x,slot,score,options.hitBaselineWeights);if((!score.used&&!hitZeroEligible)||score.incomplete||!Number.isFinite(score.total)||casterDpsSpec(spec.id)&&casterHealingGear(x))continue;
+  seen.add(id);pools.get(slot).push({item:x,score,...(hitZeroEligible?{hitZeroEligible:true}:{})});
  }
  for(const rows of pools.values())rows.sort((a,b)=>b.score.total-a.score.total||Number(a.item.id)-Number(b.item.id));
  return pools;
@@ -937,7 +937,7 @@ function catalogSlotChoices(rows,slot,capacity,names,exactCoverage=false){
  const buckets=new Map(),seen=new Set();
  for(const row of rows){
   const i=names.indexOf(catalogSetName(row.item));
-  if(i<0&&!(row.score.total>0))continue;
+  if(i<0&&!(row.score.total>0)&&!row.hitZeroEligible)continue;
   const group=questChoiceGroup(row.item.id),key=i+":"+group;
   if(!buckets.has(key))buckets.set(key,[]);
   const list=buckets.get(key),id=String(row.item.id);if(!seen.has(id)){seen.add(id);list.push(row);}
@@ -1342,11 +1342,11 @@ function catalogWeaponPlan(spec,records,prof,weights,options={}){
    if(position==="副手"&&rogue&&x.item_class!=="Weapon")continue;
    const score=catalogWeaponScore(x,position,weights);
    if(score.incomplete||!Number.isFinite(score.total)||casterDpsSpec(spec.id)&&casterHealingGear(x))continue;
-   seen.add(id);pool.push({item:x,position,score});
+   seen.add(id);pool.push({item:x,position,score,...(catalogHitZeroEligible(x,position,score,options.hitBaselineWeights)?{hitZeroEligible:true}:{})});
   }
  }
  for(const pool of pools.values())pool.sort((a,b)=>b.score.total-a.score.total||Number(a.item.id)-Number(b.item.id));
- const choices=[],push=(kind,picks)=>{const total=picks.reduce((n,p)=>n+p.score.total,0);if(total>0)choices.push({kind,picks,total});};
+ const choices=[],push=(kind,picks)=>{const total=picks.reduce((n,p)=>n+p.score.total,0);if(options.hitMeleeCoverage!=null&&catalogHitCoverage(picks)!==options.hitMeleeCoverage)return;if(total>0||total===0&&picks.some(p=>p.hitZeroEligible)&&options.hitMeleeCoverage!=null)choices.push({kind,picks,total});};
  if(allowTwo&&pools.get("雙手武器").length)push("雙手武器",[pools.get("雙手武器")[0]]);
  if(allowOne){
   const main=pools.get("主手"),off=pools.get("副手");
@@ -1358,7 +1358,7 @@ function catalogWeaponPlan(spec,records,prof,weights,options={}){
   }
  }
  choices.sort((a,b)=>b.total-a.total||b.picks.length-a.picks.length);
- const melee=feralDpsReady(spec.id,weights)?choices[0]||null:null,extra=["遠程","聖物"].map(k=>pools.get(k)[0]).filter(x=>x&&x.score.total>0).sort((a,b)=>b.score.total-a.score.total).slice(0,1); // Shared ranged/relic equipment slot.
+ const melee=feralDpsReady(spec.id,weights)?choices[0]||null:null,extra=options.hitExtraCoverage===false?[]:["遠程","聖物"].map(k=>pools.get(k).find(x=>x.score.total>0||options.hitExtraCoverage===true&&x.hitZeroEligible)).filter(Boolean).sort((a,b)=>b.score.total-a.score.total).slice(0,1); // Shared ranged/relic equipment slot.
  return {melee,extra,total:(melee?.total||0)+extra.reduce((n,p)=>n+p.score.total,0),requirePair,requireTwo,missingFeralDps:!feralDpsReady(spec.id,weights)};
 }
 function candidateCatalogCheck(candidate,record){
@@ -1405,16 +1405,22 @@ function candidateAuditView(spec,slots){
  });return d;
 }
 // Hit rating scenario screen: never mix percentages and rating or infer a cap.
+function catalogHitZeroEligible(item,position,score,baselineWeights){
+ if(!baselineWeights||score.incomplete||score.total!==0)return false;
+ const original=catalogWeaponScore(item,position,baselineWeights);
+ return !original.incomplete&&Number.isFinite(original.total)&&original.total>0;
+}
 function catalogHitScenarioScore(picks,cap,other,weight,after){
  if(![cap,other,weight,after].every(Number.isFinite)||cap<0||other<0||weight<0||after<0||after>weight)return null;
  let hit=0,total=0;
  for(const p of picks){
   const raw=p.item.hit??0,v=Number(raw),score=p.score.total;
-  if(!Number.isFinite(v)||v<0||!Number.isFinite(score))return null;
+  if(!(typeof raw==="number"||typeof raw==="string"&&/^\\d+(?:\\.\\d+)?$/.test(raw.trim()))||!Number.isFinite(v)||v<0||!Number.isFinite(score))return null;
   hit+=v;total+=score;
  }
  const needed=Math.max(0,cap-other),effective=Math.min(hit,needed),excess=Math.max(0,hit-needed);
- return {hit,needed,shortfall:Math.max(0,needed-hit),excess,total:total-hit*weight+effective*weight+excess*after};
+ const adjusted=total-hit*weight+effective*weight+excess*after;
+ return [hit,needed,excess,adjusted].every(Number.isFinite)?{hit,needed,shortfall:Math.max(0,needed-hit),excess,total:adjusted}:null;
 }
 // Compare occupied equipment slots, not raw item count: two-hand occupies both hands.
 function catalogHitCoverage(picks){
@@ -1443,17 +1449,19 @@ function catalogHitScenarioView(spec,data,weights,options){
   out.replaceChildren();
   const c=cap.valueAsNumber,o=other.valueAsNumber,a=after.valueAsNumber,w=Number(weights["命中等級"]||0);
   if(![c,o,a,w].every(Number.isFinite)||c<0||o<0||a<0||a>100||w<=0){out.append(node("p","請輸入有效命中等級，並先在配裝試算設定正的命中等級權重。"));return;}
-  const results=[],seen=new Set();
+  const results=[],seen=new Set();let baselineWeapon=null;
   const setName=setChoice.value,required=Number(setPieces.value);
   if(setName&&(!Number.isInteger(required)||required<2||required>14)){out.append(node("p","請輸入合法套裝件數（2–14）。"));return;}
   for(const factor of [...new Set([1,0,a/100,0.25,0.5,0.75,1.5,2,4])]){
-   const trial={...weights,"命中等級":w*factor},armor=catalogArmorPlan(spec,data.items,data.prof,trial,options),weapon=catalogWeaponPlan(spec,data.items,data.prof,trial,options);
+   const trial={...weights,"命中等級":w*factor},trialOptions=factor===1?options:{...options,hitBaselineWeights:weights,hitMeleeCoverage:catalogHitCoverage(baselineWeapon?.melee?.picks||[]),hitExtraCoverage:!!baselineWeapon?.extra.length},armor=catalogArmorPlan(spec,data.items,data.prof,trial,trialOptions),weapon=catalogWeaponPlan(spec,data.items,data.prof,trial,trialOptions);
+   if(factor===1)baselineWeapon=weapon;
    const armorPicks=armor.groups.flatMap(g=>g.picks.map(p=>({...p,slot:g.slot,position:g.slot})));
    const plans=[{armor:armorPicks,label:"無套裝限制"}];
-   if(setName){const pools=catalogSetPools(spec,data.items,data.prof,trial,options),max=catalogSetOptions(pools).find(x=>x[0]===setName)?.[1]||0;if(max>=required){const exact=catalogExactSetPlans(pools,setName,max,armorPicks);for(const [n,plan] of exact)if(n>=required)plans.push({armor:plan.picks.map(p=>({...p,position:p.slot})),label:setName+" "+n+" 件"});}}
+   if(setName){const pools=catalogSetPools(spec,data.items,data.prof,trial,trialOptions),max=catalogSetOptions(pools).find(x=>x[0]===setName)?.[1]||0;if(max>=required){const exact=catalogExactSetPlans(pools,setName,max,armorPicks);for(const [n,plan] of exact)if(n>=required)plans.push({armor:plan.picks.map(p=>({...p,position:p.slot})),label:setName+" "+n+" 件"});}}
    for(const plan of plans){
    const picks=[...plan.armor,...(weapon.melee?.picks||[]),...weapon.extra];
    const key=picks.map(p=>p.position+":"+p.item.id).sort().join("|");if(seen.has(key))continue;
+   try{catalogHitEquipment(picks);}catch(e){continue;}
    const base=picks.map(p=>({...p,score:catalogWeaponScore(p.item,p.position,weights)}));if(base.some(p=>p.score.incomplete))continue;
    const score=catalogHitScenarioScore(base,c,o,w,w*a/100);if(score){seen.add(key);results.push({factor,picks,score,coverage:catalogHitCoverage(picks),label:plan.label,setCount:setName?plan.armor.filter(p=>catalogSetName(p.item)===setName).length:0});}
    }
