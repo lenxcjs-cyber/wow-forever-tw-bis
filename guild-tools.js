@@ -1668,6 +1668,51 @@ function catalogHitRefineArmor(seed,pools,cap,other,weight,after,setName="",requ
     }
    }
   }
+  // A change between a two-hander and a pair occupies two hands. Treat
+  // those hands as one block and also allow one other occupied slot to change.
+  // Otherwise an armor hit swap and a weapon-mode swap can each lose alone.
+  if(!best&&(pair||two)&&weaponModes?.allowOne&&weaponModes?.allowTwo){
+   const compatible=(p,q)=>String(p.item.id)!==String(q.item.id)&&!questChoiceConflicts(p.item.id,[q.item.id]);
+   const group=(rows,key)=>{
+    const buckets=new Map();
+    for(const row of rows){const k=key(row),b=buckets.get(k)||[];b.push(row);buckets.set(k,b);}
+    for(const b of buckets.values())b.sort((a,b)=>b.score.total-a.score.total||Number(a.item.id)-Number(b.item.id));
+    return [...buckets.values()];
+   };
+   for(const old of picks.filter(p=>!hands.includes(p))){
+    const rest=picks.filter(p=>!hands.includes(p)&&p!==old),ids=new Set(rest.map(p=>String(p.item.id)));
+    const valid=p=>!p.score.incomplete&&Number.isFinite(p.score.total)&&catalogHitRating(p.item)!==null&&!ids.has(String(p.item.id))&&!questChoiceConflicts(p.item.id,ids);
+    const rows=(pools.get(old.position)||weaponPools.get(old.position)||[]).filter(p=>String(p.item.id)!==String(old.item.id)&&valid(p)).map(p=>({...p,position:old.position,slot:old.position})).filter(p=>!setName||countSet([...rest,p])>=required);
+    if(!rows.length)continue;
+    const armorBuckets=group(rows,p=>catalogHitRating(p.item));
+    const weapons=position=>(weaponPools.get(position)||[]).filter(valid).map(p=>({...p,position,slot:position}));
+    const restHit=rest.reduce((n,p)=>n+catalogHitRating(p.item),0),restTotal=rest.reduce((n,p)=>n+p.score.total,0);
+    const upper=(...rows)=>{
+     const hit=restHit+rows.reduce((n,p)=>n+catalogHitRating(p.item),0),total=restTotal+rows.reduce((n,p)=>n+p.score.total,0);
+     return total-Math.max(0,hit-Math.max(0,cap-other))*(weight-after);
+    };
+    const consider=rows=>{
+     const next=[...rest,...rows],candidate=catalogHitScenarioScore(next,cap,other,weight,after);
+     if(candidate&&candidate.total>bestScore+1e-8){best={picks:next,score:candidate};bestScore=candidate.total;}
+    };
+    if(pair){
+     for(const w of weapons("雙手武器"))for(const b of armorBuckets){
+      if(upper(w,b[0])<=bestScore-1e-8)continue;
+      const a=b.find(a=>compatible(w,a));if(a)consider([a,w]);
+     }
+    }else{
+     const offBuckets=group(weapons("副手"),p=>catalogHitRating(p.item));
+     for(const m of weapons("主手"))for(const ob of offBuckets)for(const ab of armorBuckets){
+      if(upper(m,ob[0],ab[0])<=bestScore-1e-8)continue;
+      for(const o of ob){
+       if(upper(m,o,ab[0])<=bestScore-1e-8)break;
+       if(!compatible(m,o))continue;
+       const a=ab.find(a=>compatible(m,a)&&compatible(o,a));if(a)consider([a,m,o]);
+      }
+     }
+    }
+   }
+  }
   if(!best)break;
   picks=best.picks;score=best.score;changes++;
  }
@@ -1724,7 +1769,7 @@ function catalogHitScenarioView(spec,data,weights,options){
   if(!comparable.length){out.append(node("p",setName?"在相同裝備欄覆蓋與目前來源限制下，找不到符合指定套裝件數的方案。":"缺少可比較的面板方案。"));return;}
   const seed=comparable[0],refined=catalogHitRefineArmor(seed.picks,catalogSetPools(spec,records,data.prof,weights,options),c,o,w,w*a/100,setName,required,catalogWeaponPools(spec,records,data.prof,weights,options),catalogWeaponModes(spec,options));
   if(refined?.changes){try{catalogHitEquipment(refined.picks);comparable.unshift({...seed,...refined,label:"門檻局部替換",refined:true});}catch(e){/* Preserve the valid seed if a final gear validation fails. */}}
-  add(out,node("p","已比較 "+comparable.length+" 套相同裝備欄覆蓋的候選（雙手佔兩手）；"+(setName?"指定套裝 "+zhDisplay(setName)+" 至少 "+required+" 件；尚未加入套裝效果分數。":"")+"固定權重搜尋後，針對最高分方案依實際門檻最多進行4輪單件、整組武器或兩個部位替換（含遠程／聖物與飾品）；固定其餘裝備時，主副手按命中分組精確比較合法組合；單件與整組武器無法改善時，再按命中與套裝資格分組精確比較任意兩個已占用部位（包含武器與防具），維持合法構築、相同欄位覆蓋及防具套裝最低件數。仍非全域最優，未計套裝、觸發、命中百分比或實戰循環；不替換原配裝。","gt-muted"));
+  add(out,node("p","已比較 "+comparable.length+" 套相同裝備欄覆蓋的候選（雙手佔兩手）；"+(setName?"指定套裝 "+zhDisplay(setName)+" 至少 "+required+" 件；尚未加入套裝效果分數。":"")+"固定權重搜尋後，針對最高分方案依實際門檻最多進行4輪單件、整組武器或兩個部位替換（含遠程／聖物與飾品）；固定其餘裝備時，主副手按命中分組精確比較合法組合；單件與整組武器無法改善時，再按命中與套裝資格分組精確比較任意兩個已占用部位（包含武器與防具），若仍無改善且構築允許兩種武器模式，再比較雙手與主副手互換並同時替換另一已占用部位；維持合法構築、相同欄位覆蓋及防具套裝最低件數。仍非全域最優，未計套裝、觸發、命中百分比或實戰循環；不替換原配裝。","gt-muted"));
   for(const [i,x] of comparable.entries()){
    const row=node("details");row.open=i===0;
    add(row,node("summary",(i===0?"情境最高分｜":"候選｜")+(x===original?"原始方案｜":"")+"裝備命中 "+x.score.hit+"｜缺 "+x.score.shortfall+"｜超 "+x.score.excess+"｜修正分 "+x.score.total.toFixed(2)),node("p","候選搜尋命中權重倍率："+x.factor+"；"+(x.refined?"依門檻額外改善 "+x.changes+" 輪；":"")+(setName?"指定套裝 "+x.setCount+" 件；":"")+"實際裝備件數："+x.picks.length+"；相較原權重修正分 "+(x.score.total-original.score.total).toFixed(2)));

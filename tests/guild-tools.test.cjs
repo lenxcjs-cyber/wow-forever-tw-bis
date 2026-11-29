@@ -1690,6 +1690,19 @@ const mixedPools=new Map([["頭部",[mixedHead,mixedHeadAlt]]]),mixedWeapons=new
 const mixedResult=refineArmor([mixedHead,mixedWeapon],mixedPools,10,0,1,0,"",0,mixedWeapons);
 assert.equal(mixedResult.score.total,44);assert.deepEqual(mixedResult.picks.map(p=>p.item.id),[12007,12005]);
 assert.equal(refineArmor([mixedHead,mixedWeapon],mixedPools,10,0,1,0,"Joint",1,mixedWeapons).changes,0);
+// Switching weapon mode and another occupied slot must be evaluated together.
+const modeHead=hitRow(13001,"頭部",0,20,"Keep"),modeHeadAlt=hitRow(13002,"頭部",10,25),modeTwo=hitRow(13003,"雙手武器",0,19),modeMain=hitRow(13004,"主手",5,10),modeOff=hitRow(13005,"副手",5,10);
+const modeArmor=new Map([["頭部",[modeHead,modeHeadAlt]]]),modeWeapons=new Map([["雙手武器",[modeTwo]],["主手",[modeMain]],["副手",[modeOff]]]),bothModes={allowOne:true,allowTwo:true};
+const modeForward=refineArmor([modeHead,modeMain,modeOff],modeArmor,10,0,1,0,"",0,modeWeapons,bothModes);
+assert.equal(modeForward.score.total,44);assert.deepEqual(modeForward.picks.map(p=>p.item.id),[13002,13003]);assert.equal(modeForward.changes,1);
+assert.equal(refineArmor([modeHead,modeMain,modeOff],modeArmor,10,0,1,0,"Keep",1,modeWeapons,bothModes).changes,0);
+assert.equal(refineArmor([modeHead,modeMain,modeOff],modeArmor,10,0,1,0,"",0,modeWeapons,{allowOne:true,allowTwo:false}).changes,0);
+const modeTwoOld=hitRow(13006,"雙手武器",10,20),modeMainNew=hitRow(13007,"主手",0,10),modeOffNew=hitRow(13008,"副手",0,9);
+const reverseModeWeapons=new Map([["雙手武器",[modeTwoOld]],["主手",[modeMainNew]],["副手",[hitRow(13007,"副手",0,15),modeOffNew]]]);
+const modeReverse=refineArmor([modeHead,modeTwoOld],modeArmor,10,0,1,0,"",0,reverseModeWeapons,bothModes);
+assert.equal(modeReverse.score.total,44);assert.deepEqual(modeReverse.picks.map(p=>p.item.id),[13002,13007,13008]);assert.equal(modeReverse.changes,1);
+assert.equal(refineArmor([modeHead,modeTwoOld],modeArmor,10,0,1,0,"",0,reverseModeWeapons,{allowOne:false,allowTwo:true}).changes,0);
+console.log("PASS: atomic weapon-mode plus other-slot swaps, compatibility and set threshold");
 const exclusivePair=refineArmor([hitRow(10005,"戒指",0,10),hitRow(10006,"戒指",0,10)],new Map([["戒指",[hitRow(10005,"戒指",0,10),hitRow(10006,"戒指",0,10),hitRow(275968,"戒指",0,100),hitRow(275969,"戒指",0,99)]]]),10,0,1,0);
 assert.equal(exclusivePair.score.total,110);
 assert.equal(new Set(exclusivePair.picks.map(p=>p.item.id)).size,2);
