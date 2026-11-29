@@ -2418,6 +2418,25 @@ function combatMissingEnchants(equipment){
 function combatMissingSetThresholds(setId,pieces){
  return Number.isSafeInteger(setId)&&Number.isSafeInteger(pieces)&&pieces>=0?(combatMissingSetBonuses[setId]||[]).filter(n=>n<=pieces):[];
 }
+// Unknown metadata is distinct from a checked set with no known missing thresholds.
+function combatMissingSetCoverage(equipment,meta){
+ if(!Array.isArray(equipment?.items)||equipment.items.length!==17||!meta?.setIds||typeof meta.setIds!=="object"||Array.isArray(meta.setIds))return null;
+ const counts=new Map();
+ for(const item of equipment.items){
+  if(!item?.id)continue;
+  if(!Object.hasOwn(meta.setIds,item.id))return null;
+  const setId=meta.setIds[item.id];
+  if(!Number.isSafeInteger(setId)||setId<0)return null;
+  if(setId)counts.set(setId,(counts.get(setId)||0)+1);
+ }
+ return [...counts].sort((a,b)=>a[0]-b[0]).flatMap(([setId,pieces])=>combatMissingSetThresholds(setId,pieces).map(threshold=>({setId,threshold})));
+}
+function combatMissingSetCoverageValid(rows){
+ return Array.isArray(rows)&&rows.length<=64&&rows.every(x=>x&&Number.isSafeInteger(x.setId)&&Number.isSafeInteger(x.threshold)&&combatMissingSetThresholds(x.setId,17).includes(x.threshold))&&new Set(rows.map(x=>x.setId+":"+x.threshold)).size===rows.length;
+}
+function combatMissingSetCoverageText(rows){
+ return !Array.isArray(rows)?"套裝缺失門檻未核對（缺少完整套裝索引）":rows.length?"已達成但固定版引擎列為缺失的套裝效果："+rows.map(x=>"套裝 ID "+x.setId+"／"+x.threshold+" 件").join("、")+"；不可視為完整實戰收益":"固定版未列已達成的缺失套裝門檻；不代表所有套裝效果已實測";
+}
 function combatMissingEnchantText(ids){return !Array.isArray(ids)?"附魔缺失清單未核對":ids.length?"引擎缺失附魔效果 ID："+ids.join("、")+"；不可當作完整實戰收益":"固定版未列缺失附魔（不代表已實測）";}
 function combatEffectCoverage(equipment){
  if(!Array.isArray(equipment?.items))return null;
@@ -2734,7 +2753,8 @@ function combatGuildBatchResults(data,id){
    if(!Number.isInteger(x.iterations)||x.iterations<1||x.iterations>10000||!Number.isFinite(x.duration)||Math.abs(x.duration-cfg.duration)>1e-6||!Number.isFinite(x.metrics?.[metric])||x.metrics[metric]<0||x.variant===0&&x.metrics[metric]===0)throw Error("批次結果的迭代、時間或角色指標無效");
    if(data.effectCoverageCommit===combatPresetCommit&&(!Array.isArray(x.missingEffectItemIds)||x.missingEffectItemIds.length>17||new Set(x.missingEffectItemIds).size!==x.missingEffectItemIds.length||x.missingEffectItemIds.some(v=>!Number.isSafeInteger(v)||!combatMissingItemEffects.has(v))))throw Error("批次缺失效果標記格式不符");
    if(data.effectCoverageCommit===combatPresetCommit&&x.missingEffectEnchantIds!=null&&(!Array.isArray(x.missingEffectEnchantIds)||x.missingEffectEnchantIds.length>17||new Set(x.missingEffectEnchantIds).size!==x.missingEffectEnchantIds.length||x.missingEffectEnchantIds.some(v=>!Number.isSafeInteger(v)||!combatMissingEnchantEffects.has(v))))throw Error("批次缺失附魔標記格式不符");
-   rows.push({...x,missingEffectItemIds:data.effectCoverageCommit===combatPresetCommit?x.missingEffectItemIds:null,missingEffectEnchantIds:data.effectCoverageCommit===combatPresetCommit?x.missingEffectEnchantIds??null:null});
+   if(data.effectCoverageCommit===combatPresetCommit&&x.missingSetThresholds!=null&&!combatMissingSetCoverageValid(x.missingSetThresholds))throw Error("批次缺失套裝門檻標記格式不符");
+   rows.push({...x,missingEffectItemIds:data.effectCoverageCommit===combatPresetCommit?x.missingEffectItemIds:null,missingEffectEnchantIds:data.effectCoverageCommit===combatPresetCommit?x.missingEffectEnchantIds??null:null,missingSetThresholds:data.effectCoverageCommit===combatPresetCommit?x.missingSetThresholds??null:null});
   }
   const base=rows.find(x=>x.variant===0&&!x.error);
   if(base&&base.name!=="原始配裝")throw Error("原始配裝標記不合法");
@@ -2760,8 +2780,8 @@ function combatGuildBatchResultView(parent,id){
   for(const g of data.groups){
    const section=box(out,g.cfg.label,"各自比較原始配裝與候選；不跨遭遇排名。");
    if(!g.base){section.append(node("p","未取得成功原始配裝，不排名。","gt-muted"));continue;}
-   const m=data.metric.toUpperCase();section.append(node("p","原始配裝 "+m+" "+g.base.metrics[data.metric].toFixed(2)),node("p",combatEffectCoverageText(g.base.missingEffectItemIds),"gt-muted"),node("p",combatMissingEnchantText(g.base.missingEffectEnchantIds),"gt-muted"));
-   for(const x of g.comparisons){section.append(node("p",x.name+" ｜ "+m+" "+x.metrics[data.metric].toFixed(2)+" ｜ 相較原裝 "+(x.delta>=0?"+":"")+x.delta.toFixed(2)+(x.percent===null?"":"（"+(x.percent>=0?"+":"")+x.percent.toFixed(2)+"%）")+(x.uncertainty===null?" ｜ 波動未知":" ｜ 近似波動 ±"+x.uncertainty.toFixed(2))+(x.confirmed?" ｜ 超出波動門檻":!x.tankOK?" ｜ 生存不符":" ｜ 未證實勝出")));section.append(node("p",combatEffectCoverageText(x.missingEffectItemIds),"gt-muted"),node("p",combatMissingEnchantText(x.missingEffectEnchantIds),"gt-muted"));if(data.role==="tank")section.append(node("p","DTPS "+(Number.isFinite(x.metrics.dtps)?x.metrics.dtps.toFixed(2):"未知")+" ｜ 死亡 "+(Number.isFinite(x.metrics.death)?(x.metrics.death*100).toFixed(2)+"%":"未知"),"gt-muted"));}
+   const m=data.metric.toUpperCase();section.append(node("p","原始配裝 "+m+" "+g.base.metrics[data.metric].toFixed(2)),node("p",combatEffectCoverageText(g.base.missingEffectItemIds),"gt-muted"),node("p",combatMissingEnchantText(g.base.missingEffectEnchantIds),"gt-muted"),node("p",combatMissingSetCoverageText(g.base.missingSetThresholds),"gt-muted"));
+   for(const x of g.comparisons){section.append(node("p",x.name+" ｜ "+m+" "+x.metrics[data.metric].toFixed(2)+" ｜ 相較原裝 "+(x.delta>=0?"+":"")+x.delta.toFixed(2)+(x.percent===null?"":"（"+(x.percent>=0?"+":"")+x.percent.toFixed(2)+"%）")+(x.uncertainty===null?" ｜ 波動未知":" ｜ 近似波動 ±"+x.uncertainty.toFixed(2))+(x.confirmed?" ｜ 超出波動門檻":!x.tankOK?" ｜ 生存不符":" ｜ 未證實勝出")));section.append(node("p",combatEffectCoverageText(x.missingEffectItemIds),"gt-muted"),node("p",combatMissingEnchantText(x.missingEffectEnchantIds),"gt-muted"),node("p",combatMissingSetCoverageText(x.missingSetThresholds),"gt-muted"));if(data.role==="tank")section.append(node("p","DTPS "+(Number.isFinite(x.metrics.dtps)?x.metrics.dtps.toFixed(2):"未知")+" ｜ 死亡 "+(Number.isFinite(x.metrics.death)?(x.metrics.death*100).toFixed(2)+"%":"未知"),"gt-muted"));}
    const ignored=g.rows.filter(x=>x.error||x.variant>0&&!g.comparisons.some(y=>y.variant===x.variant));if(ignored.length)section.append(node("p","無法比較："+ignored.map(x=>x.name).join("、"),"gt-muted"));
    section.append(node("p",g.best?"本次固定版引擎已建模指標勝出（非實戰BiS）："+g.best.name:"沒有候選具足夠勝出證據。","gt-muted"));
   }msg.textContent=data.finished?"批次已結束；只排名成功且可比較的候選。":data.expectedCases===null?"缺預定案例數，無法證明已完成；只比較已記錄的方案。":"部分快照，仍有未記錄方案。";
@@ -3180,7 +3200,7 @@ function nativeBrowserBatchJobs(batch,id,meta,n){
   if(!x||!keys.includes(x.scenario)||!Number.isInteger(x.variant)||x.variant<0||x.variant>=expected||typeof x.name!=="string"||!x.name.trim()||x.name!==x.name.trim()||x.name.length>80||seen.has(x.scenario+":"+x.variant))throw Error("無效或重複配裝案例");
   seen.add(x.scenario+":"+x.variant);
   const request=nativeBrowserRequest(x.request,id,x.scenario,n,1,meta);
-  jobs.push({scenario:x.scenario,variant:x.variant,name:x.name,request,missingEffectItemIds:combatEffectCoverage(combatRequestPlayer(request,id).equipment),missingEffectEnchantIds:combatMissingEnchants(combatRequestPlayer(request,id).equipment)});
+  jobs.push({scenario:x.scenario,variant:x.variant,name:x.name,request,missingEffectItemIds:combatEffectCoverage(combatRequestPlayer(request,id).equipment),missingEffectEnchantIds:combatMissingEnchants(combatRequestPlayer(request,id).equipment),missingSetThresholds:combatMissingSetCoverage(combatRequestPlayer(request,id).equipment,meta)});
  }
  const signature=req=>{const r=JSON.parse(JSON.stringify(req));delete combatRequestPlayer(r,id).equipment;return nativeCanonicalJSON(r);};
  const variantSignatures=new Map(),names=new Set(),equipmentSignatures=new Set();
@@ -3230,6 +3250,7 @@ function nativeBrowserView(parent,id){
    const identityText=()=> (p.name||"未命名角色")+" ｜ "+zhDisplay(p.race||"未知種族")+" ｜ 天賦 "+(p.talentsString||"未設定"),identity=node("p",identityText());
    add(preview,node("h4","角色資料核對"),identity,node("p","專業："+[p.profession1,p.profession2].filter(Boolean).map(zhDisplay).join("、")),node("p","裝備 "+p.equipment.items.filter(x=>x.id).length+"／17格"));
    for(const note of character.notes)preview.append(node("p",note,"gt-muted"));
+   preview.append(node("p",combatMissingSetCoverageText(combatMissingSetCoverage(p.equipment,metadata)),"gt-stat-warning"));
    const gear=node("details");gear.append(node("summary","核對17格裝備與附魔"));
    for(const [i,x] of p.equipment.items.entries()){
     const line=node("p");line.append(node("span",combatEquipmentNames[i]+"："));if(x.id)line.append(link(zhItem({id:x.id,name:"物品 "+x.id})+"（"+x.id+"）","https://www.wowhead.com/forever/tw/item="+x.id),node("span",(x.enchant?" ｜ 附魔 "+x.enchant:"")+(x.randomSuffix?" ｜ 詞綴 "+x.randomSuffix:"")));else line.append(node("span","空欄"));gear.append(line);
@@ -3267,8 +3288,8 @@ function nativeBrowserView(parent,id){
    for(const group of summary.groups){
     part.append(node("h5",group.cfg.label));
     if(!group.base){part.append(node("p","缺少成功基準，不排名。","gt-muted"));continue;}
-    const m=summary.metric.toUpperCase();part.append(node("p","原始配裝 "+m+" "+group.base.metrics[summary.metric].toFixed(2)),node("p",combatEffectCoverageText(group.base.missingEffectItemIds),"gt-muted"),node("p",combatMissingEnchantText(group.base.missingEffectEnchantIds),"gt-muted"));
-    for(const x of group.comparisons){part.append(node("p",x.name+" ｜ "+m+" "+x.metrics[summary.metric].toFixed(2)+" ｜ "+(x.delta>=0?"+":"")+x.delta.toFixed(2)+(x.percent===null?"":"（"+(x.percent>=0?"+":"")+x.percent.toFixed(2)+"%）")+(x.uncertainty===null?" ｜ 波動未知":" ｜ 近似波動 ±"+x.uncertainty.toFixed(2))+(x.confirmed?" ｜ 超出波動門檻":!x.tankOK?" ｜ 生存不符":" ｜ 未證實勝出")));part.append(node("p",combatEffectCoverageText(x.missingEffectItemIds),"gt-muted"),node("p",combatMissingEnchantText(x.missingEffectEnchantIds),"gt-muted"));if(summary.role==="tank")part.append(node("p","DTPS "+(Number.isFinite(x.metrics.dtps)?x.metrics.dtps.toFixed(2):"未知")+" ｜ 死亡 "+(Number.isFinite(x.metrics.death)?(100*x.metrics.death).toFixed(2)+"%":"未知"),"gt-muted"));}
+    const m=summary.metric.toUpperCase();part.append(node("p","原始配裝 "+m+" "+group.base.metrics[summary.metric].toFixed(2)),node("p",combatEffectCoverageText(group.base.missingEffectItemIds),"gt-muted"),node("p",combatMissingEnchantText(group.base.missingEffectEnchantIds),"gt-muted"),node("p",combatMissingSetCoverageText(group.base.missingSetThresholds),"gt-muted"));
+    for(const x of group.comparisons){part.append(node("p",x.name+" ｜ "+m+" "+x.metrics[summary.metric].toFixed(2)+" ｜ "+(x.delta>=0?"+":"")+x.delta.toFixed(2)+(x.percent===null?"":"（"+(x.percent>=0?"+":"")+x.percent.toFixed(2)+"%）")+(x.uncertainty===null?" ｜ 波動未知":" ｜ 近似波動 ±"+x.uncertainty.toFixed(2))+(x.confirmed?" ｜ 超出波動門檻":!x.tankOK?" ｜ 生存不符":" ｜ 未證實勝出")));part.append(node("p",combatEffectCoverageText(x.missingEffectItemIds),"gt-muted"),node("p",combatMissingEnchantText(x.missingEffectEnchantIds),"gt-muted"),node("p",combatMissingSetCoverageText(x.missingSetThresholds),"gt-muted"));if(summary.role==="tank")part.append(node("p","DTPS "+(Number.isFinite(x.metrics.dtps)?x.metrics.dtps.toFixed(2):"未知")+" ｜ 死亡 "+(Number.isFinite(x.metrics.death)?(100*x.metrics.death).toFixed(2)+"%":"未知"),"gt-muted"));}
     if(batch.weaponComparison===true){
      const baseActions=batchActions.get(group.key+":0"),metric=summary.role==="tank"?"threat":summary.role==="heal"?"healing":"damage";
      for(const x of group.comparisons){
@@ -3287,7 +3308,7 @@ function nativeBrowserView(parent,id){
     part.append(button("下載武器逐技能比較報告",()=>{
      const comparisons=summary.groups.flatMap(g=>g.comparisons.map(x=>{
       const a=batchActions.get(g.key+":0"),b=batchActions.get(g.key+":"+x.variant);
-      return {scenario:g.key,variant:x.variant,name:x.name,duration:x.duration,iterations:x.iterations,baselineMissingEffectItemIds:g.base?.missingEffectItemIds??null,candidateMissingEffectItemIds:x.missingEffectItemIds??null,baselineMissingEffectEnchantIds:g.base?.missingEffectEnchantIds??null,candidateMissingEffectEnchantIds:x.missingEffectEnchantIds??null,metrics:Object.fromEntries(["damage","threat","healing","shielding"].map(k=>[k,{coverage:combatActionCoverage(a,b,k),rows:combatActionDelta(a,b,k,x.duration),oneSided:combatActionOnly(a,b,k,x.duration)}]))};
+      return {scenario:g.key,variant:x.variant,name:x.name,duration:x.duration,iterations:x.iterations,baselineMissingEffectItemIds:g.base?.missingEffectItemIds??null,candidateMissingEffectItemIds:x.missingEffectItemIds??null,baselineMissingEffectEnchantIds:g.base?.missingEffectEnchantIds??null,candidateMissingEffectEnchantIds:x.missingEffectEnchantIds??null,baselineMissingSetThresholds:g.base?.missingSetThresholds??null,candidateMissingSetThresholds:x.missingSetThresholds??null,metrics:Object.fromEntries(["damage","threat","healing","shielding"].map(k=>[k,{coverage:combatActionCoverage(a,b,k),rows:combatActionDelta(a,b,k,x.duration),oneSided:combatActionOnly(a,b,k,x.duration)}]))};
      }));
      combatDownloadJSON({format:"tomb-weapon-actions/1",commit:combatPresetCommit,spec:id,effectCoverageCommit:combatPresetCommit,finished:payload.finished,comparisons,...(batch.procComparison?{procComparison:batch.procComparison}:{})},"tomb-"+id+"-weapon-actions.json");
     }));
@@ -3313,14 +3334,14 @@ function nativeBrowserView(parent,id){
     if(batch&&job.variant>0&&m[combatRole(id)==="tank"?"tps":combatRole(id)==="heal"?"hps":"dps"]===0)part.append(node("p","候選主要指標為0；保留實際結果，不當成資料缺失。","gt-muted"));
     for(const [key,label] of [["dps","DPS"],["tps","TPS"],["hps","HPS"],["dtps","DTPS"]])if(Number.isFinite(m[key]))part.append(node("p",label+" "+m[key].toFixed(2)+(Number.isFinite(m.stdev?.[key])?" ｜ 標準差 "+m.stdev[key].toFixed(2):"")));
     if(m.death!==null)part.append(node("p","死亡機率 "+(m.death*100).toFixed(2)+"%"));
-    part.append(node("p",combatEffectCoverageText(combatEffectCoverage(combatRequestPlayer(job.request,id).equipment)),"gt-muted"),node("p",combatMissingEnchantText(combatMissingEnchants(combatRequestPlayer(job.request,id).equipment)),"gt-muted"));
+    part.append(node("p",combatEffectCoverageText(combatEffectCoverage(combatRequestPlayer(job.request,id).equipment)),"gt-muted"),node("p",combatMissingEnchantText(combatMissingEnchants(combatRequestPlayer(job.request,id).equipment)),"gt-muted"),node("p",combatMissingSetCoverageText(combatMissingSetCoverage(combatRequestPlayer(job.request,id).equipment,metadata)),"gt-muted"));
     const targets=raw.encounterMetrics?.targets;
     if(Array.isArray(targets))combatNativeTargetView(part,targets.map((t,i)=>({index:i,health:cfg.health,dps:t?.dtps?.avg})),cfg);
     const actionRows=combatBrowserActionRows(raw,m.playerKey);combatNativeActionView(part,actionRows,id);if(batch?.weaponComparison===true)batchActions.set(job.scenario+":"+job.variant,actionRows);
     if(m.logs){const d=node("details"),pre=node("pre");pre.className="gt-combat-log";pre.textContent=m.logs;add(d,node("summary","首次迭代戰鬥紀錄"),pre);part.append(d);}
     add(part,node("p","固定時間原生模擬；不是血量歸零停止的真實擊殺時間。","gt-muted"),button("下載此原生結果",()=>combatDownloadJSON(raw,"tomb-"+id+"-"+job.scenario+"-"+(job.variant??0)+"-result.json")));
     successful++;
-    if(batch){const metrics={};for(const k of ["dps","tps","hps","dtps","death"])if(Number.isFinite(m[k]))metrics[k]=m[k];for(const [k,v] of Object.entries(m.stdev||{}))if(Number.isFinite(v))metrics[k+"Stdev"]=v;batchRows.push({scenario:job.scenario,variant:job.variant,name:job.name,metrics,iterations:n,duration:m.duration,missingEffectItemIds:job.missingEffectItemIds,missingEffectEnchantIds:job.missingEffectEnchantIds});}
+    if(batch){const metrics={};for(const k of ["dps","tps","hps","dtps","death"])if(Number.isFinite(m[k]))metrics[k]=m[k];for(const [k,v] of Object.entries(m.stdev||{}))if(Number.isFinite(v))metrics[k+"Stdev"]=v;batchRows.push({scenario:job.scenario,variant:job.variant,name:job.name,metrics,iterations:n,duration:m.duration,missingEffectItemIds:job.missingEffectItemIds,missingEffectEnchantIds:job.missingEffectEnchantIds,missingSetThresholds:job.missingSetThresholds});}
    }catch(err){if(batch)batchRows.push({scenario:job.scenario,variant:job.variant,name:job.name,error:"validation"});part.append(node("p","此遭遇未取得有效指標："+err.message,"gt-muted"));}
    index++;next();
   };
