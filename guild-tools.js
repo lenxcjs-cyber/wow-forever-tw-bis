@@ -1645,29 +1645,36 @@ function catalogHitSlotRows(old,pools,weaponPools){
  if(["遠程","聖物"].includes(old.position))return ["遠程","聖物"].flatMap(position=>(weaponPools.get(position)||[]).map(p=>({...p,position,slot:position})));
  return (pools.get(old.position)||weaponPools.get(old.position)||[]).map(p=>({...p,position:old.position,slot:old.position}));
 }
-// First include occupied jewelry positions. If their additional states
-// exceed the search limit, retain the earlier single-slot search as fallback.
+// Search the whole occupied configuration first. If its state space is
+// too large, compare the reduced blocks rather than dropping all changes.
 function catalogHitArmorBlock(picks,pools,cap,other,weight,after,setName="",required=0,budget=250000,weaponPools=new Map()){
  const args=[picks,pools,cap,other,weight,after,setName,required,budget,weaponPools];
- if(picks.some(p=>["戒指","飾品"].includes(p.position)&&pools.has(p.position))){
-  const expanded=catalogHitArmorBlockSearch(...args,true);
-  if(expanded)return expanded;
+ const jewelry=picks.some(p=>["戒指","飾品"].includes(p.position)&&pools.has(p.position));
+ const hands=picks.filter(p=>["主手","副手","雙手武器"].includes(p.position));
+ const pair=hands.length===2&&hands.some(p=>p.position==="主手")&&hands.some(p=>p.position==="副手")&&hands.some(p=>weaponPools.has(p.position));
+ const full=catalogHitArmorBlockSearch(...args,jewelry,pair);
+ if(full||!jewelry&&!pair)return full;
+ const reduced=[];
+ if(jewelry&&pair){
+  reduced.push(catalogHitArmorBlockSearch(...args,true,false),catalogHitArmorBlockSearch(...args,false,true));
+  const best=reduced.filter(Boolean).sort((a,b)=>b.score.total-a.score.total)[0];
+  if(best)return best;
  }
- return catalogHitArmorBlockSearch(...args,false);
+ return catalogHitArmorBlockSearch(...args,false,false);
 }
-// Bounded joint search, retaining the occupied physical slot count and
-// existing melee mode. A dual-wield pair is fixed in this search.
-function catalogHitArmorBlockSearch(picks,pools,cap,other,weight,after,setName,required,budget,weaponPools,includeJewelry){
+// Bounded joint search, retaining occupied physical slot counts and the
+// existing melee mode, including the individual main/offhand positions.
+function catalogHitArmorBlockSearch(picks,pools,cap,other,weight,after,setName,required,budget,weaponPools,includeJewelry,includePair){
  const singles=new Set(["頭部","頸部","肩部","背部","胸部","手腕","手部","腰部","腿部","腳部"]);
  const jewelry=["戒指","飾品"];
  const hands=picks.filter(p=>["主手","副手","雙手武器"].includes(p.position));
- const moving=picks.filter(p=>(singles.has(p.position)||includeJewelry&&jewelry.includes(p.position))&&pools.has(p.position)||["遠程","聖物"].includes(p.position)&&catalogHitSlotRows(p,pools,weaponPools).length||hands.length===1&&["主手","雙手武器"].includes(p.position)&&weaponPools.has(p.position));
+ const moving=picks.filter(p=>(singles.has(p.position)||includeJewelry&&jewelry.includes(p.position))&&pools.has(p.position)||["遠程","聖物"].includes(p.position)&&catalogHitSlotRows(p,pools,weaponPools).length||(hands.length===1&&["主手","雙手武器"].includes(p.position)||includePair&&["主手","副手"].includes(p.position))&&weaponPools.has(p.position));
  const counts=new Map();
  for(const p of moving){const key=["遠程","聖物"].includes(p.position)?"遠程／聖物":p.position;counts.set(key,(counts.get(key)||0)+1);}
  if(moving.length<3||[...counts].some(([position,n])=>n>(jewelry.includes(position)?2:1)))return null;
  // Adjacent copies of the same physical slot type allow their duplicate-ID
  // masks to expire before other slots multiply the state count.
- const priority=p=>p.position==="戒指"?0:p.position==="飾品"?1:2;
+ const priority=p=>p.position==="戒指"?0:p.position==="飾品"?1:["主手","副手"].includes(p.position)?2:3;
  moving.sort((a,b)=>priority(a)-priority(b));
  const fixed=picks.filter(p=>!moving.includes(p)),fixedIds=new Set(fixed.map(p=>String(p.item.id)));
  const isSet=p=>Number(!!setName&&pools.has(p.position)&&catalogSetName(p.item)===setName);
@@ -1914,7 +1921,7 @@ function catalogHitScenarioView(spec,data,weights,options){
   if(!comparable.length){out.append(node("p",setName?"在相同裝備欄覆蓋與目前來源限制下，找不到符合指定套裝件數的方案。":"缺少可比較的面板方案。"));return;}
   const seed=comparable[0],refined=catalogHitRefineArmor(seed.picks,catalogSetPools(spec,records,data.prof,weights,options),c,o,w,w*a/100,setName,required,catalogWeaponPools(spec,records,data.prof,weights,options),catalogWeaponModes(spec,options));
   if(refined?.changes){try{catalogHitEquipment(refined.picks);comparable.unshift({...seed,...refined,label:"門檻局部替換",refined:true});}catch(e){/* Preserve the valid seed if a final gear validation fails. */}}
-  add(out,node("p","已比較 "+comparable.length+" 套相同裝備欄覆蓋的候選（雙手佔兩手）；"+(setName?"指定套裝 "+zhDisplay(setName)+" 至少 "+required+" 件；尚未加入套裝效果分數。":"")+"固定權重搜尋後，針對最高分方案依實際門檻最多進行4輪單件、整組武器或兩個部位替換（含遠程／聖物與飾品）；固定其餘裝備時，主副手按命中分組精確比較合法組合；單件與整組武器無法改善時，再按命中與套裝資格分組精確比較任意兩個已占用部位（包含武器與防具），若仍無改善，再比較合法的整組武器與另一已占用部位聯動替換（含強制雙持，允許時可切換雙手／主副手）；若仍無改善，固定雙持組合，聯合搜尋已占用防具、雙戒指／雙飾品、單主手或雙手武器、遠程／聖物欄（保留跨欄物品ID與已知互斥群組限制；每次最多25萬次狀態轉移、5000個狀態；超限時退回固定戒指及飾品的搜尋，再超限保留原合法方案）；維持合法構築、相同欄位覆蓋及防具套裝最低件數。仍非全域最優，未計套裝、觸發、命中百分比或實戰循環；不替換原配裝。","gt-muted"));
+  add(out,node("p","已比較 "+comparable.length+" 套相同裝備欄覆蓋的候選（雙手佔兩手）；"+(setName?"指定套裝 "+zhDisplay(setName)+" 至少 "+required+" 件；尚未加入套裝效果分數。":"")+"固定權重搜尋後，針對最高分方案依實際門檻最多進行4輪單件、整組武器或兩個部位替換（含遠程／聖物與飾品）；固定其餘裝備時，主副手按命中分組精確比較合法組合；單件與整組武器無法改善時，再按命中與套裝資格分組精確比較任意兩個已占用部位（包含武器與防具），若仍無改善，再比較合法的整組武器與另一已占用部位聯動替換（含強制雙持，允許時可切換雙手／主副手）；若仍無改善，維持原武器模式，聯合搜尋已占用防具、雙戒指／雙飾品、主副手或雙手武器、遠程／聖物欄（保留跨欄物品ID與已知互斥群組限制；每次最多25萬次狀態轉移、5000個狀態；超限時比較固定主副手或固定戒指飾品的縮小搜尋，必要時兩組均固定，再超限保留原合法方案）；維持合法構築、相同欄位覆蓋及防具套裝最低件數。仍非全域最優，未計套裝、觸發、命中百分比或實戰循環；不替換原配裝。","gt-muted"));
   for(const [i,x] of comparable.entries()){
    const row=node("details");row.open=i===0;
    add(row,node("summary",(i===0?"情境最高分｜":"候選｜")+(x===original?"原始方案｜":"")+"裝備命中 "+x.score.hit+"｜缺 "+x.score.shortfall+"｜超 "+x.score.excess+"｜修正分 "+x.score.total.toFixed(2)),node("p","候選搜尋命中權重倍率："+x.factor+"；"+(x.refined?"依門檻額外改善 "+x.changes+" 輪；":"")+(setName?"指定套裝 "+x.setCount+" 件；":"")+"實際裝備件數："+x.picks.length+"；相較原權重修正分 "+(x.score.total-original.score.total).toFixed(2)));

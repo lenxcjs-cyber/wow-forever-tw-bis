@@ -2028,6 +2028,41 @@ console.log("PASS: occupied mixed armor/weapon/relic hit-cap block matches exhau
  assert.equal(fallback.score.total,122);
  assert.deepEqual(fallback.picks.slice(3).map(p=>p.item.id),[17000,17001]);
  console.log("PASS: joint ring/trinket hit-cap search and bounded fallback match legal exhaustive cases");
+ // All four positions must change at once; no single, pair, or
+ // weapon-pair-plus-one-armor move improves this seed.
+ const pairBlockOld=[hitRow(18001,"主手",10,20),hitRow(18002,"副手",0,20),hitRow(18003,"頭部",0,20,"Keep"),hitRow(18004,"胸部",0,20,"Keep")];
+ const pairBlockNew=[hitRow(18005,"主手",0,13),hitRow(18006,"副手",4,23),hitRow(18007,"頭部",3,22.5,"Keep"),hitRow(18008,"胸部",3,22.5,"Keep")];
+ const pairBlockArmor=new Map(pairBlockOld.slice(2).map((p,i)=>[p.position,[p,pairBlockNew[i+2]]]));
+ const pairBlockWeapons=new Map(pairBlockOld.slice(0,2).map((p,i)=>[p.position,[p,pairBlockNew[i]]]));
+ const pairBefore=JSON.stringify(pairBlockOld);
+ const pairFull=refineArmor(pairBlockOld,pairBlockArmor,10,0,1,0,"Keep",2,pairBlockWeapons,{allowOne:true,allowTwo:false});
+ assert.equal(pairFull.score.total,81);assert.equal(pairFull.changes,1);
+ assert.deepEqual(pairFull.picks.map(p=>p.item.id),pairBlockNew.map(p=>p.item.id));
+ assert.equal(JSON.stringify(pairBlockOld),pairBefore);
+ // Different scores for the same weapon ID in each hand must not be
+ // merged, nor may that ID be equipped in both hands.
+ const duplicateMain=hitRow(18006,"主手",4,27);
+ const duplicateOff=hitRow(18005,"副手",0,25);
+ const crossWeapons=new Map([["主手",[...pairBlockWeapons.get("主手"),duplicateMain]],["副手",[...pairBlockWeapons.get("副手"),duplicateOff]],["雙手武器",[hitRow(18009,"雙手武器",0,999)]]]);
+ for(const cap of [0,5,10,15,20])for(const after of [0,.5,1])for(const required of [0,2]){
+  let brute=-Infinity;
+  for(const m of crossWeapons.get("主手"))for(const o of crossWeapons.get("副手"))for(const h of pairBlockArmor.get("頭部"))for(const c of pairBlockArmor.get("胸部")){
+   if(m.item.id===o.item.id)continue;
+   brute=Math.max(brute,blockFn.catalogHitScenarioScore([m,o,h,c],cap,2,1,after).total);
+  }
+  const best=blockFn.catalogHitArmorBlock(pairBlockOld,pairBlockArmor,cap,2,1,after,"Keep",required,250000,crossWeapons);
+  assert.equal(best.score.total,brute);
+  assert.equal(new Set(best.picks.map(p=>p.item.id)).size,4);
+  assert.deepEqual(best.picks.map(p=>p.position),["主手","副手","頭部","胸部"]);
+ }
+ // Over-budget jewelry must not prevent the smaller weapon/armor
+ // search from discovering the four-way improvement.
+ const pairFallbackSeed=[...pairBlockOld,...manyRings.slice(0,2)];
+ const pairFallbackPools=new Map([...pairBlockArmor,["戒指",manyRings]]);
+ const pairFallback=blockFn.catalogHitArmorBlock(pairFallbackSeed,pairFallbackPools,10,0,1,0,"Keep",2,50,pairBlockWeapons);
+ assert.equal(pairFallback.score.total,141);
+ assert.deepEqual(pairFallback.picks.slice(4).map(p=>p.item.id),[17000,17001]);
+ console.log("PASS: main/offhand and armor joint search preserves mode, hand-specific scoring, and legal fallback");
 const exclusivePair=refineArmor([hitRow(10005,"戒指",0,10),hitRow(10006,"戒指",0,10)],new Map([["戒指",[hitRow(10005,"戒指",0,10),hitRow(10006,"戒指",0,10),hitRow(275968,"戒指",0,100),hitRow(275969,"戒指",0,99)]]]),10,0,1,0);
 assert.equal(exclusivePair.score.total,110);
 assert.equal(new Set(exclusivePair.picks.map(p=>p.item.id)).size,2);
