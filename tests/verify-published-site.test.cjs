@@ -16,7 +16,7 @@ const fetcher=(override={},urls=[])=>async url=>{
  await assert.rejects(()=>verifyAttempt({...base,fetcher:fetcher({"guild-tools.js":"// stale"})}),/differs/);
  await assert.rejects(()=>verifyAttempt({...base,fetcher:fetcher({"index.html":404})}),/HTTP 404/);
  await assert.rejects(()=>verifyAttempt({...base,pageUrl:"http://example.com",fetcher:fetcher()}),/Invalid Pages URL/);
- let calls=0,waits=0;const result=await verifyWithRetry({...base,fetcher:async url=>{if(url.includes("-1")){calls++;return {ok:false,status:404};}return fetcher()(url);}},{attempts:3,wait:async()=>{waits++;}});
+ let calls=0,waits=0;const result=await verifyWithRetry({...base,fetcher:async url=>{if(url.endsWith("-1")){calls++;return {ok:false,status:404};}return fetcher()(url);}},{attempts:3,wait:async()=>{waits++;}});
  assert.equal(result,2);assert.equal(calls,3);assert.equal(waits,1);
  await assert.rejects(()=>verifyWithRetry({...base,fetcher:fetcher({"index.html":404})},{attempts:2}),/verification failed/);
  console.log("PASS: public deployment status, exact assets, retry, stale revision and HTTP failure");
