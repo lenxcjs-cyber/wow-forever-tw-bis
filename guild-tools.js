@@ -1550,7 +1550,17 @@ function nativeItemTrialView(parent,id){
  if(!nativeItemTrialsPromise)nativeItemTrialsPromise=fetch("item-trials.json",{cache:"no-cache"}).then(r=>{if(!r.ok)throw Error("HTTP "+r.status);return r.json();}).then(d=>d?.format==="tomb-item-trials/1"&&d.commit===combatPresetCommit&&Array.isArray(d.trials)?d:null).catch(()=>null);
  nativeItemTrialsPromise.then(data=>{
   if(!c.isConnected)return;
-  const rows=data?.trials.filter(r=>r?.spec===id)||[],metric=combatRole(id)==="tank"?"tps":"dps";
+  const role=combatRole(id),metric=role==="tank"?"tps":role==="heal"?"hps":"dps";
+  if(!data){c.append(node("p","單件研究資料尚未生成、載入失敗或引擎版本不符；無法判定進度。","gt-stat-warning"));return;}
+  if(role==="heal"){c.append(node("p","治療專精尚未納入此單件首領試驗；需獨立治療遭遇及 HPS／有效治療驗證，不能以 DPS 代替。","gt-stat-warning"));return;}
+  const rows=data.trials.filter(r=>r?.spec===id),plan=Array.isArray(data.planning)?data.planning.find(p=>p?.spec===id):null;
+  if(plan&&["requests","armorPlans","weaponPlans"].every(k=>Number.isSafeInteger(plan[k])&&plan[k]>=0)){
+   const total=plan.armorPlans+plan.weaponPlans,failed=rows.filter(r=>!!r.error).length;
+   c.append(node("p","首領基準請求 "+plan.requests+" 筆｜規劃防具／飾品 "+plan.armorPlans+"、武器 "+plan.weaponPlans+" 組｜已嘗試 "+rows.length+"／"+total+" 組（執行錯誤 "+failed+" 組）","gt-muted"));
+   if(rows.length<total)c.append(node("p","尚有已規劃對照未執行；不將未測裝備視為較差。","gt-stat-warning"));
+   if(!total)c.append(node("p",plan.requests?"沒有符合本次嚴格對照條件的候選組。":"沒有可用首領基準請求。","gt-stat-warning"));
+  }
+  if(data.finished===false)c.append(node("p","本批全專精單件試驗尚未全部執行；以下僅為已產出案例。","gt-stat-warning"));
   if(!rows.length){c.append(node("p","尚無可用單件對照；未測不等於無收益。","gt-muted"));return;}
   for(const r of rows){
    if(![r.baseId,r.itemId].every(v=>Number.isSafeInteger(v)&&v>0))continue;
@@ -1559,10 +1569,18 @@ function nativeItemTrialView(parent,id){
    if(r.preservedWeaponSwap===true)d.append(node("p","保留原始戰鬥中武器切換；僅比較未參與切換的防具。備用武器亦列入未驗證取得與缺失效果檢查，切換期間套裝門檻待核。","gt-stat-warning"));
    if(r.setLoss===true)d.append(node("p","拆套研究："+zhDisplay(r.removedSet||"未知套裝")+" 減少1件；差值包含屬性及可能失去的套裝效果，不可當作純散件屬性收益。","gt-stat-warning"));
    const a=r.control,b=r.variant,x=a?.metrics?.[metric],y=b?.metrics?.[metric];
-   if(r.error||!Number.isFinite(x)||x<=0||!Number.isFinite(y)||y<0||!Number.isSafeInteger(a.iterations)||a.iterations<=0||a.iterations!==b.iterations||a.duration!==b.duration){d.append(node("p","無有效可比結果。","gt-stat-warning"));c.append(d);continue;}
-   const delta=y-x,sa=a.metrics[metric+"Stdev"],sb=b.metrics[metric+"Stdev"],u=Number.isFinite(sa)&&sa>=0&&Number.isFinite(sb)&&sb>=0?1.96*(sa+sb)/Math.sqrt(a.iterations):null;
+   const scenario=r.scenario==="guild-boss"?guildScenarios["guild-boss"]:null;
+   const validDuration=z=>scenario&&Number.isFinite(z?.duration)&&z.duration>0&&Math.abs(z.duration-scenario.duration)<=1e-6;
+   if(r.error||!Number.isFinite(x)||x<=0||!Number.isFinite(y)||y<0||!Number.isSafeInteger(a.iterations)||a.iterations<=0||a.iterations!==b.iterations||!validDuration(a)||!validDuration(b)||Math.abs(a.duration-b.duration)>1e-6){d.append(node("p","無有效可比結果（執行錯誤、非標準首領遭遇或迭代數／戰鬥時間不符）。","gt-stat-warning"));c.append(d);continue;}
+   const delta=y-x,u=nativeSetUncertainty(a,b,metric);
    d.append(node("p",metric.toUpperCase()+" "+x.toFixed(2)+" → "+y.toFixed(2)+"｜差值 "+(delta>=0?"+":"")+delta.toFixed(2)+(u===null?"；波動未知":"；保守近似波動 ±"+u.toFixed(2)),"gt-muted"));
-   if(metric==="tps"&&[a.metrics.dtps,b.metrics.dtps,a.metrics.death,b.metrics.death].every(Number.isFinite))d.append(node("p","承傷 "+a.metrics.dtps.toFixed(2)+" → "+b.metrics.dtps.toFixed(2)+"；死亡率 "+(100*a.metrics.death).toFixed(1)+"% → "+(100*b.metrics.death).toFixed(1)+"%","gt-muted"));
+   if(metric==="tps"){
+    const survivalValid=["dtps","death"].every(k=>[a.metrics[k],b.metrics[k]].every(v=>Number.isFinite(v)&&v>=0&&(k!=="death"||v<=1)));
+    if(survivalValid){
+     d.append(node("p","承傷 "+a.metrics.dtps.toFixed(2)+" → "+b.metrics.dtps.toFixed(2)+"；死亡率 "+(100*a.metrics.death).toFixed(1)+"% → "+(100*b.metrics.death).toFixed(1)+"%","gt-muted"));
+     if(b.metrics.dtps>a.metrics.dtps+1e-8||b.metrics.death>a.metrics.death+1e-8)d.append(node("p","承傷或死亡率平均值上升；不能只依仇恨增幅判定坦克裝備勝出。","gt-stat-warning"));
+    }else d.append(node("p","生存指標缺失或無效；不能確認坦克裝備勝出。","gt-stat-warning"));
+   }
    for(const [label,row] of [["基準",a],["替換",b]]){
     if(Array.isArray(row.unverifiedItemIds)&&row.unverifiedItemIds.length)d.append(node("p",label+"未驗證取得："+row.unverifiedItemIds.join("、"),"gt-stat-warning"));
     const path=combatRequestPath(row.requestFile,id);if(path)d.append(link("下載"+label+"模擬請求",path));
