@@ -2924,3 +2924,13 @@ assert.equal(data.items[0].pinnedProcRate.status,"game-files");assert.equal(expa
 assert.equal(expansion.normalizeGearCatalog({meta:{client_build:"fixture"},items:[{...record,name:"Different"}],prof:planProf},snap).items[0].pinnedProcRate,undefined);
 console.log("PASS: proc evidence is shared between CI audit and browser");
 }
+
+{
+const base={id:99001,name:"Quest fixture",source_summary:"Unknown source",item_class:"Armor",slot:"Head",subclass:"Plate",strength:10};
+const q={...obsRow,rel:"reward_from",kind:"quest",pinnedQuest:{commit:"3b9c125a9b1387cd53ce2bb12969e0c6b54b813e",itemName:base.name,name:"Quest",zone:"Westfall",faction:"Alliance",itemFaction:"Both",phase:1,hasRepOrPvp:false}};
+const x=expansion.catalogApplyAvailability(base,true,[q]);assert.equal(expansion.catalogPlanSourceAllowed(x),true);assert.equal(expansion.catalogPlanSourceAllowed(x,{profile:"budget"}),false);
+for(const patch of [{faction:"Horde"},{itemFaction:"Horde"},{phase:2},{zone:"Silithus"},{zone:"Onyxia's Lair"},{hasRepOrPvp:true},{itemName:"Wrong"}])assert.equal(expansion.catalogPlanSourceAllowed(expansion.catalogApplyAvailability(base,true,[{...q,pinnedQuest:{...q.pinnedQuest,...patch}}])),false);
+assert.equal(expansion.catalogPlanSourceAllowed(expansion.catalogApplyAvailability({...base,estimated:1},true,[q])),false);
+assert.equal(expansion.catalogPlanSourceAllowed(expansion.catalogApplyAvailability(base,true,[{...q,sourceHintConflict:true}])),false);
+console.log("PASS: observed pinned quest source remains conservative about phase, faction, and cost");
+}

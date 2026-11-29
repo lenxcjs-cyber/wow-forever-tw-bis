@@ -74,6 +74,31 @@ function attachPinnedVendorHints(snapshot,db){
  const rows=snapshot.rows.map(r=>{if(r.rel!=="sold_by"||r.kind!=="npc")return r;const k=r.id+":"+r.sourceId;if(conflicts.has(k))return {...r,pinnedVendorConflict:true};if(!hints.has(k))return r;matched++;return {...r,pinnedVendor:hints.get(k)};});
  return {...snapshot,rows,pinnedVendorMatches:matched,pinnedVendorConflicts:conflicts.size};
 }
+// Exact observed quest rewards: retain the engine's faction and named route,
+ // but no claim about prerequisite quests, level, or affordability.
+function attachPinnedQuestHints(snapshot,db){
+ if(!Array.isArray(snapshot?.rows)||!Array.isArray(db?.items)||!Array.isArray(db?.zones))throw Error("invalid pinned quest registry");
+ const zones=new Map(db.zones.filter(z=>positive(z?.id)&&typeof z.name==="string"&&z.name.trim()&&z.name.length<=120).map(z=>[z.id,z.name.trim()]));
+ const wanted=new Set(snapshot.rows.filter(r=>r.rel==="reward_from"&&r.kind==="quest").map(r=>r.id+":"+r.sourceId)),index=new Map(),conflicts=new Set();
+ for(const item of db.items){
+  if(!positive(item?.id)||typeof item.name!=="string"||!item.name.trim()||item.name.length>160||![1,"ContentPhase1"].includes(item.phase)||!Array.isArray(item.sources))continue;
+  for(const src of item.sources){
+   const q=src?.quest;
+   if(!positive(q?.id))continue;
+   const key=item.id+":"+q.id;if(!wanted.has(key))continue;
+   const faction=q.faction===1||q.faction==="Alliance"?"Alliance":q.faction==null||q.faction===0||q.faction==="Unknown"?"Both":q.faction===2||q.faction==="Horde"?"Horde":null;
+   const zone=zones.get(q.zoneId);
+   if(!faction||!zone||typeof q.name!=="string"||!q.name.trim()||q.name.length>160)continue;
+   const restriction=item.factionRestriction??0;
+   const itemFaction=restriction===0||restriction==="FACTION_RESTRICTION_UNSPECIFIED"?"Both":restriction===1||restriction==="FACTION_RESTRICTION_ALLIANCE_ONLY"?"Alliance":restriction===2||restriction==="FACTION_RESTRICTION_HORDE_ONLY"?"Horde":null;
+   const hint={commit:PINNED_SOURCE_COMMIT,itemName:item.name.trim(),name:q.name.trim(),zone,faction,itemFaction,phase:1,hasRepOrPvp:item.sources.some(s=>s?.rep||s?.pvp)};
+   if(index.has(key)&&JSON.stringify(index.get(key))!==JSON.stringify(hint))conflicts.add(key);else index.set(key,hint);
+  }
+ }
+ let matched=0;
+ const rows=snapshot.rows.map(r=>{if(r.rel!=="reward_from"||r.kind!=="quest")return r;const key=r.id+":"+r.sourceId;if(conflicts.has(key))return {...r,pinnedQuestConflict:true};if(!index.has(key))return r;matched++;return {...r,pinnedQuest:index.get(key)};});
+ return {...snapshot,rows,pinnedQuestMatches:matched,pinnedQuestConflicts:conflicts.size};
+}
 // Compare only unambiguous common stat fields. The pinned engine database is
 // independent evidence, not proof that the TW client build or acquisition matches.
 const STAT_FIELDS={strength:0,agility:1,stamina:2,intellect:3,spirit:13,attack_power:14,ranged_attack_power:15,hit:17,crit:18,haste:19,defense:22,block:23,block_value:24,dodge:25,parry:26,armor:27,bonus_armor:28,mp5:31,arcane_res:32,fire_res:33,frost_res:34,nature_res:35,shadow_res:36};
@@ -155,11 +180,11 @@ async function run(){
   return JSON.parse(body);
  });
  let enriched=result;if(process.argv[3]){try{enriched=attachSourceHints(result,JSON.parse(fs.readFileSync(process.argv[3],"utf8")));console.log("Exact observed source metadata matches:",enriched.sourceHintMatches);}catch(e){console.warn("Source metadata unavailable; live evidence retained:",e.message);}}
- if(process.argv[4]){try{const db=JSON.parse(fs.readFileSync(process.argv[4],"utf8"));enriched=attachPinnedVendorHints(enriched,db);enriched.pinnedProcRates=pinnedProcRates(db);console.log("Pinned proc rate records:",enriched.pinnedProcRates.rows.length,"conflicts:",enriched.pinnedProcRates.conflicts);console.log("Pinned observed vendor matches:",enriched.pinnedVendorMatches,"conflicts:",enriched.pinnedVendorConflicts);}catch(e){console.warn("Pinned vendor metadata unavailable:",e.message);}}
+ if(process.argv[4]){try{const db=JSON.parse(fs.readFileSync(process.argv[4],"utf8"));enriched=attachPinnedVendorHints(enriched,db);enriched=attachPinnedQuestHints(enriched,db);console.log("Pinned observed quest matches:",enriched.pinnedQuestMatches,"conflicts:",enriched.pinnedQuestConflicts);enriched.pinnedProcRates=pinnedProcRates(db);console.log("Pinned proc rate records:",enriched.pinnedProcRates.rows.length,"conflicts:",enriched.pinnedProcRates.conflicts);console.log("Pinned observed vendor matches:",enriched.pinnedVendorMatches,"conflicts:",enriched.pinnedVendorConflicts);}catch(e){console.warn("Pinned vendor metadata unavailable:",e.message);}}
  enriched=await collectRates(enriched,async offset=>{const url=new URL(RATES);url.search=new URLSearchParams({limit:String(LIMIT),offset:String(offset)});const res=await fetch(url,{signal:AbortSignal.timeout(12000),redirect:"error",headers:{accept:"application/json"}});if(!res.ok)throw Error("HTTP "+res.status);const body=await res.text();if(body.length>4000000)throw Error("oversized response");return JSON.parse(body);});
  console.log("Everloot measured rate join:",JSON.stringify(enriched.rateAudit));
  fs.writeFileSync(out,JSON.stringify(enriched,null,2)+"\n");
  console.log("Everloot observations:",result.rows.length,"pages:",result.pages,"complete:",result.complete,"reason:",result.reason||"none","as of:",result.dataAsOf);
 }
-module.exports={collect,parseEdge,attachSourceHints,attachPinnedVendorHints,pinnedProcRates,pinnedStatAudit,parseRate,collectRates};
+module.exports={collect,parseEdge,attachSourceHints,attachPinnedVendorHints,attachPinnedQuestHints,pinnedProcRates,pinnedStatAudit,parseRate,collectRates};
 if(require.main===module)run().catch(e=>{console.error(e.message);process.exitCode=1;});

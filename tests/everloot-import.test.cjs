@@ -1,5 +1,5 @@
 const assert=require("node:assert/strict");
-const {collect,parseEdge,attachSourceHints,attachPinnedVendorHints,pinnedProcRates,pinnedStatAudit,parseRate,collectRates}=require("../scripts/import-everloot.cjs");
+const {collect,parseEdge,attachSourceHints,attachPinnedVendorHints,attachPinnedQuestHints,pinnedProcRates,pinnedStatAudit,parseRate,collectRates}=require("../scripts/import-everloot.cjs");
 const asOf="2026-11-29T00:00:00.000Z",now=Date.parse(asOf),row={fromKind:"item",fromId:11684,rel:"dropped_by",toKind:"npc",toId:9019,evidence:"observed",installs:3,lastSeen:"2026-11-28T00:00:00Z"};
 const page=(offset,edges,next=null,total=edges.length+offset)=>({dataAsOf:asOf,offset,edges,next,total,unreachable:false});
 (async()=>{
@@ -84,4 +84,14 @@ const old={id:100,name:"fixture",estimated:1,strength:10,hit:2};
 const out=pinnedStatAudit([old],{items:[item]});assert.equal(out.matches,1);assert.equal(out.phaseOne,1);assert.equal(out.rows[0].weapon.dps,10);assert.equal(out.rows[0].rankingEligible,false);assert.deepEqual(out.rows[0].differences,[{field:"strength",estimated:10,pinned:12},{field:"hit",estimated:2,pinned:28}]);
 assert.equal(pinnedStatAudit([{...old,estimated:0}],{items:[item]}).matches,0);assert.equal(pinnedStatAudit([{...old,name:"Other"}],{items:[item]}).matches,0);assert.equal(pinnedStatAudit([old],{items:[item,item]}).matches,0);assert.equal(pinnedStatAudit([old],{items:[{...item,stats:[0]}]}).matches,0);
 console.log("PASS: estimated item exact pinned stat audit remains research-only");
+}
+
+{
+const snapshot={rows:[{id:100,rel:"reward_from",kind:"quest",sourceId:42},{id:101,rel:"reward_from",kind:"quest",sourceId:42}]};
+const quest={quest:{id:42,name:"Quest",zoneId:5,faction:1}},item={id:100,name:"Fixture",phase:1,sources:[quest]};
+const db={items:[item],zones:[{id:5,name:"Westfall"}]};
+const out=attachPinnedQuestHints(snapshot,db);assert.equal(out.pinnedQuestMatches,1);assert.equal(out.rows[0].pinnedQuest.faction,"Alliance");assert.equal(out.rows[1].pinnedQuest,undefined);
+assert.equal(attachPinnedQuestHints(snapshot,{...db,items:[{...item,phase:2}]}).pinnedQuestMatches,0);
+assert.equal(attachPinnedQuestHints(snapshot,{...db,items:[{...item,sources:[quest,{quest:{...quest.quest,faction:2}}]}]}).rows[0].pinnedQuestConflict,true);
+console.log("PASS: exact pinned quest ID, phase and faction evidence");
 }
