@@ -1876,6 +1876,19 @@ function bisSourceReviewView(spec){
  if(feralSpec(spec.id))add(d,node("p","官方已確認野性形態採裝備武器DPS；不要使用仍宣稱貓形態武器傷害無效的舊經典版攻略。","gt-muted"),link("暴雪官方機制","https://worldofwarcraft.blizzard.com/en-us/news/24301515"));
  return d;
 }
+// Final role gate at the actual visible BiS card boundary, including legacy and external candidates.
+function auditRoleReview(id,x){
+ const n=Number(String(id).split("-")[1]),stats=x.stats||{};
+ if(catalogRoleReason(id,x))return catalogRoleReason(id,x);
+ if([1,2,7,8,9,10,11,12,26].includes(n)){
+  const keys=Object.keys(stats).filter(k=>Number(stats[k])>0);
+  const magic=keys.some(k=>/法術傷害|法傷|法術能量|法術強度|治療加成|治療效果|治療能量|治療強度|spell damage|spell power|healing/i.test(k));
+  const physical=keys.some(k=>/力量|敏捷|攻擊強度|攻擊能量|攻擊力|遠程攻強|命中|致命|爆擊|急速|精準|strength|agility|attack power|hit|crit|haste/i.test(k)&&! /法術|spell/i.test(k));
+  if(magic&&!physical)return "法系裝備，不列物理輸出首選";
+  if([10,11,12].includes(n)&&keys.some(k=>/治療|healing/i.test(k)))return "盜賊不使用治療屬性作為輸出推薦";
+ }
+ return "";
+}
 function audit(){
  panel.replaceChildren();
  const spec=bySpec.get(getSpec());if(!spec)return;
@@ -1889,7 +1902,7 @@ function audit(){
  bisProfile.addEventListener("change",()=>{try{localStorage.setItem("gt-bis-profile-v1",bisProfile.value);}catch(e){}show("audit");});
  const candidateSlots=caster?casterCatalogSlots(spec,casterCatalogData,model?.weights,12,profile):expandCandidateSlots(spec,profile);
  const compare=(a,b)=>Number(!!a.review)-Number(!!b.review)||(model?(Number(a.model.incomplete)-Number(b.model.incomplete)||(!a.model.incomplete&&!b.model.incomplete?b.model.total-a.model.total:0)):0)||Number(!!b.priority)-Number(!!a.priority)||(a.rank||999)-(b.rank||999);
- const slots=[...candidateSlots].sort((a,b)=>auditSlotOrder(a[0])-auditSlotOrder(b[0])).map(([name,items])=>({name,items:items.filter(x=>allowed(spec.id,x)).map(x=>model?{...x,model:modelScore(x,model.weights,model.hitBySlot?.[name],spec.id)}:x).sort(compare)}));
+ const slots=[...candidateSlots].sort((a,b)=>auditSlotOrder(a[0])-auditSlotOrder(b[0])).map(([name,items])=>({name,items:items.filter(x=>allowed(spec.id,x)).map(x=>({...x,review:x.review||auditRoleReview(spec.id,x)||(!casterCatalogData?"客戶端目錄尚未載入，暫不列首選":!x.catalogVerified?"尚未核對客戶端資料，暫不列首選":!model?"缺少此構築計分權重，暫不列首選":"")})).map(x=>model?{...x,model:modelScore(x,model.weights,model.hitBySlot?.[name],spec.id)}:x).sort(compare)}));
  const excluded=[...legacyCandidateSlots(spec).values()].flat().filter(x=>!allowed(spec.id,x));
  if(feralWeaponMode(spec.id)==="twohand"){for(let i=slots.length-1;i>=0;i--){if(/副手|盾牌|單手|主手/.test(slots[i].name)&&!slots[i].items.length)slots.splice(i,1);}}
  const partition=auditWeaponGroups(slots,compare),weaponMode=select(partition.modes.map(m=>[m,m==="two"?"雙手武器":"單手＋副手（或雙持）"]));
@@ -1934,7 +1947,7 @@ function audit(){
  const match=(x,slot)=>(mode.value!=="missing"||missing(x))&&acquisitionMatches(x,acq.value)&&auditMatches(x,slot,terms);
  const visibleSlots=auditEquipmentChoices(auditEquipmentSlots(partition,weaponMode.value,compare),match),filtered=!!(term||acq.value||mode.value==="missing");
  const chosen=new Set(visibleSlots.filter(x=>x.featured).map(x=>String(x.featured.id)));
- for(const slot of visibleSlots){const {featured,matches}=slot;if(filtered&&!matches.length)continue;count++;
+ for(const slot of visibleSlots){const {featured,matches}=slot;if(filtered&&!matches.length&&!["戒指 1","戒指 2","飾品 1","飾品 2"].includes(slot.name))continue;count++;
  const c=node("article",undefined,"gt-bis-slot");c.dataset.slot=slot.name;c.append(node("h4",slot.name));
  if(featured){c.dataset.featuredId=String(featured.id);add(c,itemView(featured),evidenceView(featured));}else c.append(node("span",slot.items.length?"沒有通過適用性／資料檢查的候選；請展開其他候選或全來源裝備目錄":"尚無候選／職業不適用","gt-bis-status gt-bis-missing"));
  const alternatives=matches.filter(x=>!chosen.has(String(x.id)));if(alternatives.length){const d=node("details");d.append(node("summary","展開其他候選（"+alternatives.length+"）"));for(const x of alternatives)add(d,itemView(x),evidenceView(x));c.append(d);}grid.append(c);}
@@ -3190,10 +3203,10 @@ selectorGroup?.addEventListener("change",e=>{if(e.target!==mainSpec&&e.target.ta
 const modeBar=node("div",undefined,"gt-site-mode"),classMode=button("職業資料",()=>switchMode("class")),blueMode=button("官方藍帖",()=>switchMode("blue"));classMode.id="gt-mode-class";blueMode.id="gt-mode-blue";
 modeBar.style.cssText="display:flex;gap:6px;flex-wrap:wrap;margin:0 0 8px";
 for(const b of [classMode,blueMode])b.style.cssText="padding:6px 12px;border:1px solid #52647b;border-radius:8px;background:#172230;color:#e9c88c;font-weight:700";
-let wideLayout=true;try{wideLayout=localStorage.getItem("gt-desktop-width-v1")!=="standard";}catch(e){}
-const widthToggle=button("",()=>{wideLayout=!wideLayout;applyWidth();try{localStorage.setItem("gt-desktop-width-v1",wideLayout?"wide":"standard");}catch(e){}});widthToggle.classList.add("gt-width-toggle");widthToggle.setAttribute("aria-label","寬版版面");
-function applyWidth(){document.documentElement.classList.toggle("gt-standard-width",!wideLayout);widthToggle.textContent=wideLayout?"寬版：已開啟":"標準版：已開啟";widthToggle.setAttribute("aria-pressed",String(wideLayout));}
-applyWidth();add(modeBar,classMode,blueMode,widthToggle);
+let wideLayout=true;try{wideLayout=localStorage.getItem("gt-desktop-width-v2")!=="standard";}catch(e){}
+const widthToggle=button("",()=>{wideLayout=!wideLayout;applyWidth();try{localStorage.setItem("gt-desktop-width-v2",wideLayout?"wide":"standard");}catch(e){}});widthToggle.classList.add("gt-width-toggle");widthToggle.setAttribute("aria-label","寬版版面");
+function applyWidth(){document.documentElement.classList.toggle("gt-standard-width",!wideLayout);widthToggle.textContent=wideLayout?"全寬版（切換標準版）":"標準版（切換全寬版）";widthToggle.setAttribute("aria-pressed",String(wideLayout));}
+applyWidth();const releaseMarker=node("small","介面修正 2026-11-29 · R2","gt-muted");releaseMarker.id="gt-release-marker";add(modeBar,classMode,blueMode,widthToggle,releaseMarker);
 if(pickerArea)pickerArea.before(modeBar);else root.prepend(modeBar);
 const fallbackControls=[];
 if(!pickerArea&&mainSpec){let p=mainSpec.parentElement;while(p&&p!==root&&!p.contains(root)&&p.querySelectorAll("select").length<2)p=p.parentElement;if(p&&p!==root&&!p.contains(root))fallbackControls.push(p);else for(const e of [$("#class-select"),mainSpec])if(e)fallbackControls.push(e.closest("label")||e);}
