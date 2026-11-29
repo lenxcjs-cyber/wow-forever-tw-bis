@@ -83,23 +83,37 @@ def set_plan(request,spec_id,items,registry,excluded=(),prepared=None,ep=None):
     cls=CLASSES[int(spec_id.split("-")[1])-1]
     index,classes,allowed=prepared if prepared is not None else prepare_catalog(items)
     sets,scatter,class_sets=classes[cls]
-    current=[index.get(num(x.get("id"))) for x in gear[:14]]
-    if any(x is None and gear[i].get("id") for i,x in enumerate(current)):return None
-    # Prefer worn sets, then explicitly class-restricted candidate sets.
+    equipped=[index.get(num(x.get("id"))) for x in gear]
+    if any(x is None and gear[i].get("id") for i,x in enumerate(equipped)):return None
+    current=equipped[:14]
+    # The engine treats Name and AlternativeName as one registered set.
+    # Merge their pools before ranking, and reject ambiguous alias ownership.
     names=Counter(item_set(x) for x in current if x and item_set(x))
     weights=ep.get("catalogWeights",{}) if ep else {}
-    generic={name:sum(bool(slot_candidates(by_slot,SLOTS[i],old.get("subclass"),bool(weights))) for i,old in enumerate(current) if old) for name,by_slot in sets.items()}
-    order=list(set(names)|set(class_sets)|{name for name,n in generic.items() if n>=2})
-    order.sort(key=lambda name:(-names.get(name,0),-class_sets.get(name,0),-generic.get(name,0),name))
-    for name in order:
-        if name in excluded:continue
-        matches=[s for s in registry if name in (s.get("name"),s.get("alternativeName"))]
-        if len(matches)!=1:continue
-        registered=matches[0]
+    def aliases(row):
+        return {v.strip() for v in (row.get("name"),row.get("alternativeName")) if isinstance(v,str) and v.strip()}
+    registry_aliases=[(row,aliases(row)) for row in registry]
+    owners=Counter(name for _,group in registry_aliases for name in group)
+    order=[]
+    for registered,group in registry_aliases:
+        name=registered.get("name")
+        if not isinstance(name,str) or not name.strip() or not group or group.intersection(excluded) or any(owners[a]!=1 for a in group):continue
         if not profession_allowed(registered,p):continue
-        thresholds=sorted({num(b.get("pieces")) for b in registered.get("bonuses",[]) if 1<num(b.get("pieces"))<=14})
+        # Fixed weapon/relic slots cannot be used in an honest zero-piece control.
+        if any(x and item_set(x) in group for x in equipped[14:]):continue
+        thresholds=sorted({num(b.get("pieces")) for b in registered.get("bonuses",[]) if 1<=num(b.get("pieces"))<=14})
         if not thresholds:continue
-        available=sets.get(name,{})
+        available={}
+        for alias in sorted(group):
+            for key,rows in sets.get(alias,{}).items():available.setdefault(key,[]).extend(rows)
+        worn_count=sum(names[a] for a in group)
+        class_count=sum(class_sets[a] for a in group)
+        generic=sum(bool(slot_candidates(available,SLOTS[i],old.get("subclass"),bool(weights))) for i,old in enumerate(current) if old)
+        if worn_count or class_count or generic>=min(thresholds):
+            order.append(((-worn_count,-class_count,-generic,name),registered,group,thresholds,available))
+    order.sort(key=lambda x:x[0])
+    for _,registered,group,thresholds,available in order:
+        name=registered["name"]
         # Restrict to positions already occupied by this set or a compatible
         # same-subclass piece, or legal cross-armor where a partial EP is available.
         # Include both rings and trinkets; weapons remain fixed.
@@ -109,7 +123,7 @@ def set_plan(request,spec_id,items,registry,excluded=(),prepared=None,ep=None):
         for i,slot in enumerate(SLOTS):
             old=current[i]
             if not old:continue
-            old_id=num(old.get("id"));old_set=item_set(old)==name
+            old_id=num(old.get("id"));old_set=item_set(old) in group
             # Reserve both alternatives of earlier positions, so every prefix
             # remains legal, including adjacent and zero-piece controls.
             blocked=(reserved-{old_id})|used
@@ -134,7 +148,7 @@ def set_plan(request,spec_id,items,registry,excluded=(),prepared=None,ep=None):
                 loose=old
             used.update((num(chosen["id"]),num(loose["id"])))
             positions.append((i,chosen,loose,ep_score(loose,weights)-ep_score(chosen,weights) if weights else abs(num(chosen.get("item_level"))-num(loose.get("item_level")))))
-        worn={i for i,x in enumerate(current) if x and item_set(x)==name}
+        worn={i for i,x in enumerate(current) if x and item_set(x) in group}
         if not worn<={i for i,_,_,_ in positions}:continue
         possible=[n for n in thresholds if n<=len(positions)]
         if not possible:continue
@@ -148,7 +162,9 @@ def set_plan(request,spec_id,items,registry,excluded=(),prepared=None,ep=None):
             req=copy.deepcopy(request);g=player(req)["equipment"]["items"]
             for rank,(i,yes,no,_) in enumerate(positions):
                 g[i]={"id":num((yes if rank<count else no)["id"])}
-            if not compatible_gear_ids([num(x.get("id")) for x in g if x.get("id")]):break
+            ids=[num(x.get("id")) for x in g if x.get("id")]
+            if not compatible_gear_ids(ids) or any(i not in index for i in ids):break
+            if sum(item_set(index[i]) in group for i in ids)!=count:break
             cases.append((count,req))
         if len(cases)!=1+len(possible)+len(adjacent):continue
         return {"name":name,"setId":registered.get("id"),"source":registered.get("source"),"thresholds":possible,"registeredThresholds":thresholds,"adjacentCounts":adjacent,"cases":cases,"positions":[i for i,_,_,_ in positions],"crossArmor":bool(weights),"requiredProfession":registered.get("requiredProfession"),"epProfile":{k:ep[k] for k in ("label","source","declaration","catalogWeights","omitted") if k in ep} if weights else None,"items":[{"slot":SLOTS[i],"position":i,"setId":num(yes["id"]),"scatterId":num(no["id"]),"setArmor":yes.get("subclass"),"scatterArmor":no.get("subclass"),"setScore":ep_score(yes,weights) if weights else None,"scatterScore":ep_score(no,weights) if weights else None} for i,yes,no,_ in positions]}

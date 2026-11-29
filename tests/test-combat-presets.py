@@ -252,6 +252,40 @@ class PresetTests(unittest.TestCase):
                 gear[positions[0]]={"id":first};gear[positions[1]]={"id":second}
                 self.assertIsNone(sets.set_plan(req,"spec-1",items,registry))
 
+    def test_set_trials_merge_aliases_and_verify_full_equipment_count(self):
+        loader=importlib.util.spec_from_file_location("set_trials",SCRIPT.with_name("run-set-trials.py"))
+        sets=importlib.util.module_from_spec(loader);loader.loader.exec_module(sets)
+        def item(i,slot,name="",**kwargs):
+            return {"id":i,"slot":slot,"item_class":"Armor","subclass":"Plate","item_set":name,"source_summary":"fixture","item_level":60,"quality":3,"required_level":60,**kwargs}
+        items=[item(1,"Head","Primary"),item(2,"Shoulder","Alias"),item(3,"Head"),item(4,"Shoulder")]
+        gear=[{} for _ in range(17)]
+        gear[0]={"id":1};gear[2]={"id":2}
+        req={"raid":{"parties":[{"players":[{"equipment":{"items":gear},"rotation":{"type":"TypeAPL"}}]}]}}
+        registry=[{"name":"Primary","alternativeName":"Alias","id":99,"bonuses":[{"pieces":2}]}]
+        plan=sets.set_plan(req,"spec-1",items,registry)
+        self.assertIsNotNone(plan)
+        self.assertEqual(plan["name"],"Primary")
+        self.assertEqual(plan["thresholds"],[2])
+        self.assertEqual([n for n,_ in plan["cases"]],[0,2,1])
+        for count,r in plan["cases"]:
+            ids=[x["id"] for x in sets.player(r)["equipment"]["items"] if x.get("id")]
+            self.assertEqual(sum(i in (1,2) for i in ids),count)
+        self.assertIsNone(sets.set_plan(req,"spec-1",items,registry,excluded=("Primary",)))
+        self.assertIsNone(sets.set_plan(req,"spec-1",items,registry,excluded=("Alias",)))
+        self.assertIsNone(sets.set_plan(req,"spec-1",items,registry+[{"name":"Alias","bonuses":[{"pieces":2}]}]))
+        gear[0]={"id":3};gear[2]={"id":4}
+        self.assertIsNotNone(sets.set_plan(req,"spec-1",items,registry))
+        gear[14]={"id":5}
+        self.assertIsNone(sets.set_plan(req,"spec-1",items,registry))
+        weapon={**item(5,"Main Hand","Alias"),"item_class":"Weapon","subclass":"Sword"}
+        self.assertIsNone(sets.set_plan(req,"spec-1",items+[weapon],registry))
+        self.assertIsNotNone(sets.set_plan(req,"spec-1",items+[{**weapon,"item_set":""}],registry))
+        gear[14]={}
+        single=sets.set_plan(req,"spec-1",items,[{"name":"Primary","bonuses":[{"pieces":1}]}])
+        self.assertIsNotNone(single)
+        self.assertEqual(single["thresholds"],[1])
+        self.assertEqual([n for n,_ in single["cases"]],[0,1])
+
     def test_guild_standard_targets(self):
         source={"player":{"rotation":{"type":"TypeAPL"},"inFrontOfTarget":True},"encounter":{"duration":180,"targets":[{}]},"debuffs":{"sunderArmor":True,"curseOfElements":True,"judgementOfWisdom":True}}
         request=mod.direct_request(source)
