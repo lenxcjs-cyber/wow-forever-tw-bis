@@ -42,3 +42,12 @@ console.log("PASS: exact observed item/source join; no unrelated or conflicting 
  const malicious=await collectRates(snapshot,async()=>ratePage(0,[rate],"https://example.com/api/rollups/drops?offset=1",2),now);assert.equal(malicious.rateAudit.reason,"invalid_pagination");
  console.log("PASS: measured live rate validation, exact source join, conflict, pagination and fallback");
 })().catch(e=>{console.error(e);process.exitCode=1;});
+
+{
+const snap={rows:[{id:100,rel:"reward_from",kind:"quest",sourceId:42},{id:101,rel:"reward_from",kind:"quest",sourceId:42}]};
+const row={item_id:100,kind:"quest",source_id:42,name:"Quest",zone:"Westfall",extra:"Alliance",min_level:20};
+const result=attachSourceHints(snap,[row]);assert.equal(result.sourceHintMatches,1);assert.equal(result.rows[0].sourceHint.questFaction,"Alliance");assert.equal(result.rows[0].sourceHint.questMinLevel,20);assert.equal(result.rows[1].sourceHint,undefined);
+assert.equal(attachSourceHints(snap,[{...row,extra:"Both; Mage only"}]).rows[0].sourceHint.questFaction,null);
+assert.equal(attachSourceHints(snap,[row,{...row,extra:"Horde"}]).sourceHintMatches,0);
+console.log("PASS: exact quest source and conservative faction/class metadata");
+}

@@ -775,7 +775,7 @@ function catalogDungeonRouteHint(r){
 function catalogBudgetReason(x){
  const source=[x?.source_summary,x?.source,x?.required_reputation,x?.rep_rank].filter(v=>typeof v==="string").join(" ");
  const tags=gearCatalogTags({...x,source_summary:x.source_summary||x.source||"",bonding:x.bonding||x.bond||""});
- const targeted=x.releaseEvidence==="everloot-observed"&&Array.isArray(x.observedRoutes)&&x.observedRoutes.some(r=>catalogDungeonRouteHint(r)||catalogMeasuredRoute(r)?.qualified);
+ const targeted=x.releaseEvidence==="everloot-observed"&&Array.isArray(x.observedRoutes)&&x.observedRoutes.some(r=>catalogQuestRouteHint(r)||catalogDungeonRouteHint(r)||catalogMeasuredRoute(r)?.qualified);
  if(tags.includes("世界掉落")&&!targeted)return "世界掉落／拍賣價格不確定";
  if(/(?:\bexalted\b|\brevered\b|崇拜|崇敬|\brank\s*(?:[7-9]|1[0-4])\b|高階軍階)/i.test(source))return "高階聲望或軍階";
  if(tags.includes("聲望")&&!/\b(?:friendly|honored)\b|友善|尊敬/i.test(source))return "聲望門檻未明";
@@ -869,13 +869,18 @@ function catalogObservedIndex(snapshot,now=Date.now()){
  }
  return out;
 }
+function catalogQuestRouteHint(r){
+ const h=r?.sourceHint;
+ if(r?.rel!=="reward_from"||r.kind!=="quest"||!h||!["Alliance","Both"].includes(h.questFaction)||!Number.isSafeInteger(h.questMinLevel)||h.questMinLevel<0||h.questMinLevel>60||h.rank!==h.questFaction||typeof h.name!=="string"||!h.name.trim()||typeof h.zone!=="string"||!h.zone.trim())return false;
+ return !catalogPreRaidReason({source_summary:h.zone+" "+h.name},true);
+}
 function catalogObservedAcquisition(x,rows=[]){
  const tags=gearCatalogTags(x),source=[x.source_summary,x.required_reputation,x.faction,x.required_faction].filter(Boolean).join(" ");
  const allianceOrNeutral=/\b(?:Alliance|neutral|both factions|Stormpike Guard|Silverwing Sentinels|League of Arathor)\b|聯盟|中立|雙方|雷矛衛隊|銀翼哨兵|阿拉索聯軍/i.test(source);
  // A global vendor or quest observation does not establish Alliance access by itself.
- const valid=rows.filter(r=>String(r.id)===String(x.id)&&(r.rel==="dropped_by"||allianceOrNeutral&&(r.rel==="sold_by"&&tags.includes("商人")||r.rel==="reward_from"&&tags.includes("任務"))));
+ const valid=rows.filter(r=>String(r.id)===String(x.id)&&(r.rel==="dropped_by"||r.rel==="reward_from"&&(r.sourceHint?catalogQuestRouteHint(r):allianceOrNeutral&&tags.includes("任務"))||r.rel==="sold_by"&&allianceOrNeutral&&tags.includes("商人")));
  if(!valid.length)return null;
- const routes=valid.filter(r=>catalogDungeonRouteHint(r)||catalogMeasuredRoute(r)),ordered=[...routes,...valid.filter(r=>!routes.includes(r))],lines=ordered.slice(0,4).map(r=>(r.rel==="dropped_by"?"掉落":r.rel==="sold_by"?"商人販售":"任務獎勵")+" "+(r.kind==="npc"?"NPC":r.kind==="object"?"物件":"任務")+" ID "+r.sourceId+(catalogDungeonRouteHint(r)?"｜"+r.sourceHint.zone+"・"+r.sourceHint.name+"（舊來源名稱交叉核對，非永恆掉率）":"")+"（"+r.installs+" 個回報；"+r.lastSeen.slice(0,10)+"）"+(catalogMeasuredRoute(r)?(()=>{const q=catalogMeasuredRoute(r);return "｜正式服樣本 "+q.drops+"/"+q.windows+" 個拾取視窗（"+(q.rate*100).toFixed(1)+"%；"+q.reporters+" 回報端；"+(q.qualified?"定點刷取候選，成本仍待核":"樣本或機率不足，不作平民取得證明")+"）";})():""));
+ const routes=valid.filter(r=>catalogQuestRouteHint(r)||catalogDungeonRouteHint(r)||catalogMeasuredRoute(r)),ordered=[...routes,...valid.filter(r=>!routes.includes(r))],lines=ordered.slice(0,4).map(r=>(r.rel==="dropped_by"?"掉落":r.rel==="sold_by"?"商人販售":"任務獎勵")+" "+(r.kind==="npc"?"NPC":r.kind==="object"?"物件":"任務")+" ID "+r.sourceId+(catalogQuestRouteHint(r)?"｜"+r.sourceHint.zone+"・"+r.sourceHint.name+"（任務陣營／等級交叉核對，仍須確認前置任務）":catalogDungeonRouteHint(r)?"｜"+r.sourceHint.zone+"・"+r.sourceHint.name+"（舊來源名稱交叉核對，非永恆掉率）":"")+"（"+r.installs+" 個回報；"+r.lastSeen.slice(0,10)+"）"+(catalogMeasuredRoute(r)?(()=>{const q=catalogMeasuredRoute(r);return "｜正式服樣本 "+q.drops+"/"+q.windows+" 個拾取視窗（"+(q.rate*100).toFixed(1)+"%；"+q.reporters+" 回報端；"+(q.qualified?"定點刷取候選，成本仍待核":"樣本或機率不足，不作平民取得證明")+"）";})():""));
  return {kind:"everloot-observed",text:"Everloot 正式服玩家觀測（全球，非台服獨立確認）｜"+lines.join("；")+"｜Data from Everloot, CC BY-SA 4.0",refs:["https://everloot.app/database/items/"+x.id,"https://creativecommons.org/licenses/by-sa/4.0/"],source:lines.join("；"),routes,types:[...new Set(valid.map(r=>r.rel==="dropped_by"?(r.kind==="object"?"object":"drop"):r.rel==="sold_by"?"vendor":"quest"))]};
 }
 function catalogCurrentEvidenceFor(x,uniqueName,observed=[]){
@@ -913,12 +918,13 @@ function normalizeGearCatalog(d,snapshot=null){
 function validGearCatalog(d){return !!d&&Array.isArray(d.items)&&d.items.length>0&&!!d.prof&&typeof d.prof==="object"&&!Array.isArray(d.prof)&&gearCatalogClasses.every(cls=>!!(d.prof[cls]||d.prof[cls.toLowerCase()]))&&typeof d.meta?.client_build==="string"&&!!d.meta.client_build.trim();}
 function catalogAcquisitionCoverage(data,snapshot=null){
  const items=data.items.filter(x=>["Weapon","Armor"].includes(x.item_class)&&!!gearSlotNames[x.slot]),eligible=items.filter(x=>catalogPlanSourceAllowed(x)),budget=eligible.filter(x=>catalogPlanSourceAllowed(x,{profile:"budget"}));
- const kinds={},budgetExcluded={};for(const x of eligible){const k=x.releaseEvidence||"unclassified";kinds[k]=(kinds[k]||0)+1;const reason=catalogBudgetReason(x);if(reason)budgetExcluded[reason]=(budgetExcluded[reason]||0)+1;}
+ const kinds={},budgetExcluded={},observedExcluded={};for(const x of eligible){const k=x.releaseEvidence||"unclassified";kinds[k]=(kinds[k]||0)+1;const reason=catalogBudgetReason(x);if(reason)budgetExcluded[reason]=(budgetExcluded[reason]||0)+1;}
  const observed=catalogObservedIndex(snapshot),catalogIds=new Set(items.map(x=>String(x.id))),matched=[...observed.keys()].filter(id=>catalogIds.has(id)).length;
+ for(const x of items){if(!observed.has(String(x.id))||catalogPlanSourceAllowed(x))continue;const reason=x.catalogConflict?"目錄數值衝突":Number(x.estimated)?"經典推定數值":catalogPreRaidReason(x)||catalogAvailabilityReason(x)||catalogFactionReason(x)||"缺少合格來源";observedExcluded[reason]=(observedExcluded[reason]||0)+1;}
  const specs=Array.from({length:28},(_,i)=>{const spec={id:"spec-"+(i+1)},positions=new Set();let theory=0,affordable=0;
  for(const item of eligible){if(catalogRoleReason(spec.id,item))continue;const slots=item.slot==="One-Hand"?[gearSlotNames[item.slot],"副手"]:[gearSlotNames[item.slot]];const usable=slots.filter(p=>p&&gearCatalogEligible(spec,item,data.prof,p));if(!usable.length)continue;theory++;if(catalogPlanSourceAllowed(item,{profile:"budget"}))affordable++;for(const p of usable)positions.add(p);}
  return {spec:spec.id,theory,budget:affordable,positions:[...positions].sort()};});
- return {format:"tomb-acquisition-coverage/1",build:data.meta.client_build,total:items.length,observedItemIds:observed.size,observedCatalogMatches:matched,theory:eligible.length,budget:budget.length,budgetExcluded,dungeonRoutes:eligible.filter(x=>x.observedRoutes?.some(catalogDungeonRouteHint)).length,measuredRoutes:eligible.filter(x=>x.observedRoutes?.some(r=>catalogMeasuredRoute(r))).length,qualifiedMeasuredRoutes:eligible.filter(x=>x.observedRoutes?.some(r=>catalogMeasuredRoute(r)?.qualified)).length,rateAudit:snapshot?.rateAudit||null,kinds,specs};
+ return {format:"tomb-acquisition-coverage/1",build:data.meta.client_build,total:items.length,observedItemIds:observed.size,observedCatalogMatches:matched,theory:eligible.length,budget:budget.length,budgetExcluded,observedExcluded,questRoutes:eligible.filter(x=>x.observedRoutes?.some(catalogQuestRouteHint)).length,dungeonRoutes:eligible.filter(x=>x.observedRoutes?.some(catalogDungeonRouteHint)).length,measuredRoutes:eligible.filter(x=>x.observedRoutes?.some(r=>catalogMeasuredRoute(r))).length,qualifiedMeasuredRoutes:eligible.filter(x=>x.observedRoutes?.some(r=>catalogMeasuredRoute(r)?.qualified)).length,rateAudit:snapshot?.rateAudit||null,kinds,specs};
 }
 function catalogSlotCheck(candidate,record){
  const slot=String(candidate.slot||""),type=String(candidate.type||"");

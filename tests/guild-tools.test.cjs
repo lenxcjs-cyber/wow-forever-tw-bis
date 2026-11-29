@@ -1691,3 +1691,15 @@ console.log("PASS: pinned missing effects, one-sided action evidence and batch c
 }
 
 {assert.deepEqual(nativeImport.combatMissingEnchants({items:[{enchant:7940},{enchant:1898},{enchant:7940},{enchant:99}]}),[1898,7940]);assert.deepEqual(nativeImport.combatMissingSetThresholds(162,4),[4]);assert.deepEqual(nativeImport.combatMissingSetThresholds(162,5),[4,5]);assert.deepEqual(nativeImport.combatMissingSetThresholds(162,3),[]);console.log("PASS pinned enchant and set missing thresholds");}
+
+{
+const base={...phaseFixture,source_summary:"World drop",source_types:["world_drop"]};
+const q={...obsRow,rel:"reward_from",kind:"quest",sourceId:42,sourceHint:{name:"Quest",zone:"Westfall",rank:"Alliance",questFaction:"Alliance",questMinLevel:20}};
+const live=expansion.catalogApplyAvailability(base,true,[q]);
+assert.ok(expansion.catalogPlanSourceAllowed(live,{profile:"budget"}));assert.ok(live.source_summary.includes("前置任務"));
+for(const hint of [{...q.sourceHint,questFaction:"Horde",rank:"Horde"},{...q.sourceHint,questFaction:null,rank:"Both; Mage only"},{...q.sourceHint,questMinLevel:61},{...q.sourceHint,zone:"Molten Core"}])assert.equal(expansion.catalogPlanSourceAllowed(expansion.catalogApplyAvailability(base,true,[{...q,sourceHint:hint}])),false);
+assert.equal(expansion.catalogPlanSourceAllowed(expansion.catalogApplyAvailability({...base,faction:"Horde"},true,[q])),false);
+assert.equal(expansion.catalogPlanSourceAllowed(expansion.catalogApplyAvailability({...base,phase:2},true,[q])),false);
+assert.equal(expansion.catalogPlanSourceAllowed(expansion.catalogApplyAvailability({...base,id:99002},true,[q])),false);
+console.log("PASS: observed alliance quest route, class/level/raid restrictions and exact ID");
+}

@@ -32,16 +32,23 @@ async function collect(fetchPage,now=Date.now()){
 function attachSourceHints(snapshot,sourceRows){
  if(!Array.isArray(sourceRows)||!Array.isArray(snapshot?.rows))throw Error("invalid source metadata");
  const key=(item,kind,source)=>[item,kind,source].join(":");
- const wanted=new Set(snapshot.rows.filter(r=>r.rel==="dropped_by").map(r=>key(r.id,r.kind==="npc"?"drop":"object",r.sourceId))),index=new Map(),conflicts=new Set();
+ const sourceKind=r=>r.rel==="dropped_by"?(r.kind==="npc"?"drop":"object"):r.rel==="reward_from"&&r.kind==="quest"?"quest":null;
+ const wanted=new Set(snapshot.rows.filter(r=>sourceKind(r)).map(r=>key(r.id,sourceKind(r),r.sourceId))),index=new Map(),conflicts=new Set();
  for(const r of sourceRows){
-  if(!r||!positive(r.item_id)||!positive(r.source_id)||!["drop","object"].includes(r.kind))continue;
+  if(!r||!positive(r.item_id)||!positive(r.source_id)||!["drop","object","quest"].includes(r.kind))continue;
   const k=key(r.item_id,r.kind,r.source_id);if(!wanted.has(k))continue;
   if(typeof r.name!=="string"||!r.name.trim()||r.name.length>160||typeof r.zone!=="string"||!r.zone.trim()||r.zone.length>120)continue;
   const hint={name:r.name.trim(),zone:r.zone.trim(),rank:typeof r.extra==="string"?r.extra.slice(0,80):"",classicChance:typeof r.chance==="number"&&Number.isFinite(r.chance)&&r.chance>0&&r.chance<=100?r.chance:null};
+  if(r.kind==="quest"){
+   // Questie item_sources.extra is exactly "Alliance"/"Both"/"Horde", optionally "; <classes> only".
+   // Keep restricted or malformed records as negative evidence rather than silently dropping them.
+   hint.questFaction=/^(Alliance|Both|Horde)$/.test(r.extra||"")?r.extra:null;
+   hint.questMinLevel=Number.isSafeInteger(r.min_level)&&r.min_level>=0&&r.min_level<=255?r.min_level:null;
+  }
   if(index.has(k)&&JSON.stringify(index.get(k))!==JSON.stringify(hint))conflicts.add(k);else index.set(k,hint);
  }
  let matched=0;
- const rows=snapshot.rows.map(r=>{const k=key(r.id,r.kind==="npc"?"drop":"object",r.sourceId);if(r.rel!=="dropped_by"||conflicts.has(k)||!index.has(k))return r;matched++;return {...r,sourceHint:index.get(k)};});
+ const rows=snapshot.rows.map(r=>{const kind=sourceKind(r),k=key(r.id,kind,r.sourceId);if(!kind||conflicts.has(k)||!index.has(k))return r;matched++;return {...r,sourceHint:index.get(k)};});
  return {...snapshot,rows,sourceHintCredit:"gBlaku/wow-forever-kb item_sources (Questie/vmangos; historical metadata only)",sourceHintMatches:matched};
 }
 const RATES="https://everloot.app/api/rollups/drops",MAX_RATE_PAGES=12;
