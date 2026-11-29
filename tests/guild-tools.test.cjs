@@ -1084,11 +1084,7 @@ assert.deepEqual(procPlan.baseline.items[16],procBase.items[16]);
 assert.deepEqual(procPlan.variants[0].equipment.items.filter((_,i)=>i!==14),procPlan.baseline.items.filter((_,i)=>i!==14));
 assert.throws(()=>nativeImport.combatProcVariants(procBase,"two","主手",[99]),/模式/);
 assert.throws(()=>nativeImport.combatProcVariants(procBase,"one","雙手武器",[99]),/模式/);
-const offProc=nativeImport.combatProcVariants({items:gearA.items.map((x,i)=>i===15?{...x,enchant:99}:{...x})},"one","副手",[13]);
-assert.equal(offProc.removedEnchant,99);
-assert.equal(offProc.baseline.items[15].enchant,undefined);
-assert.deepEqual(offProc.baseline.items[14],gearA.items[14]);
-assert.equal(offProc.variants[0].equipment.items[15].id,13);
+
 
 assert.equal(nativeGear.items[12].id,4);assert.equal(nativeGear.items[13].id,5);
 assert.equal(nativeGear.items[14].id,6);assert.equal(nativeGear.items[15].id,undefined);assert.equal(nativeGear.items[16].id,7);
@@ -1096,6 +1092,11 @@ assert.deepEqual(nativeImport.nativeImportGear(nativeGear,metadata),nativeGear);
 const weaponMeta={...metadata,items:{...metadata.items,10:[13,2,9,0],11:[13,2,9,0],12:[14,0,0,0],13:[13,4,9,0]}};
 const gearA=nativeImport.nativeImportGear({items:[{id:1},{id:9},{id:10},{id:7}]},weaponMeta);
 const gearB=nativeImport.nativeImportGear({items:[{id:1},{id:11},{id:8},{id:12}]},weaponMeta);
+const offProc=nativeImport.combatProcVariants({items:gearA.items.map((x,i)=>i===15?{...x,enchant:99}:{...x})},"one","副手",[11]);
+assert.equal(offProc.removedEnchant,99);
+assert.equal(offProc.baseline.items[15].enchant,undefined);
+assert.deepEqual(offProc.baseline.items[14],gearA.items[14]);
+assert.equal(offProc.variants[0].equipment.items[15].id,11);
 const handPlan=nativeImport.nativeWeaponVariants(gearA,gearB,weaponMeta);
 assert.equal(handPlan.variants.length,4);
 assert.deepEqual(handPlan.variants.map(v=>v.name),["只換主手","只換副手","只換遠程／聖物","全部武器欄變更"]);
