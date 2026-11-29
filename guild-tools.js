@@ -475,7 +475,7 @@ function loadEpProfiles(){
 function optimizer(){
  title("配裝試算","使用選定構築的武器資格及可匯入的模擬屬性權重。預設為舊版估算，不代表最新實測；不同構築、角色與目標不可混用權重。");
  const id=getSpec(),baseSpec=bySpec.get(id);if(!baseSpec)return;const bisProfile=activeBisProfile(),s={...baseSpec,slots:expandCandidateSlots(baseSpec,bisProfile)};
- const out=node("div"),slot=select([...s.slots].map(([k])=>[k,k])),current=inp("0","number"),target=inp("留空＝不限制","number"),result=node("div");
+ const out=node("div"),slot=select([...new Set(Object.values(gearSlotNames))].map(k=>[k,k])),current=inp("0","number"),target=inp("留空＝不限制","number"),result=node("div");
  current.value="0";current.min="0";current.step="0.1";target.min="0";target.step="0.1";const talentHit=inp("0","number");talentHit.value="0";talentHit.min="0";talentHit.step="0.1";
  const research=talentResearch[Number(id.split("-")[1])-1];
  const profile=buildFor(id),storageKey="gt-sim-weights-v1:"+id+":"+profile;
@@ -517,12 +517,14 @@ function optimizer(){
   }));showEp();
  });
  add(weightBox,epBox,grid,field("模擬來源與假設",source),field("JSON 權重（以本頁繁中屬性名稱為鍵）",raw),importBtn,exportBtn,saveBtn,resetBtn,message);
- function draw(){result.replaceChildren();const effective=catalogRoleWeights(id,weights);if(caster&&!casterDamageWeight(effective)){result.append(node("p","法系輸出需至少一項正數法傷權重；不產生僅依回魔或智力的排名。"));return;}if(!Object.values(effective).some(v=>v>0)){result.append(node("p","此構築尚無非零權重；不產生排名，請匯入專屬模擬資料。"));return;}const rows=((caster?casterCatalogSlots(baseSpec,casterCatalogData,effective,Infinity,bisProfile):s.slots).get(slot.value)||[]).filter(x=>allowed(id,x));const base=Math.max(0,Number(current.value)||0),cap=target.value===""?null:Math.max(0,Number(target.value)||0);
- const sorted=rows.map(x=>{const m=modelScore(x,effective,{base,cap,talent:Math.max(0,Number(talentHit.value)||0)},id);return {...x,review:x.review||auditRoleReview(id,x)||(!casterCatalogData||!x.catalogVerified?"尚未核對客戶端目錄，只供研究":""),calc:m.total,parts:m.parts,missingDps:m.incomplete};}).sort((a,b)=>Number(!!a.review)-Number(!!b.review)||Number(a.missingDps)-Number(b.missingDps)||(!a.missingDps&&!b.missingDps?b.calc-a.calc:0));
+ let catalogLoadError=false;function refreshCatalog(){catalogLoadError=false;draw();loadGearCatalog().then(()=>{if(result.isConnected)draw();}).catch(()=>{catalogLoadError=true;if(result.isConnected)draw();});}
+ function draw(){result.replaceChildren();const effective=catalogRoleWeights(id,weights);if(caster&&!casterDamageWeight(effective)){result.append(node("p","法系輸出需至少一項正數法傷權重；不產生僅依回魔或智力的排名。"));return;}if(!Object.values(effective).some(v=>v>0)){result.append(node("p","此構築尚無非零權重；不產生排名，請匯入專屬模擬資料。"));return;}if(!casterCatalogData){result.append(node("p",catalogLoadError?"裝備目錄載入失敗，不使用舊版候選產生排名。":"正在載入全來源裝備目錄…","gt-muted"));if(catalogLoadError)result.append(button("重新載入裝備目錄",refreshCatalog));return;}const rows=catalogOptimizerRows(baseSpec,casterCatalogData,slot.value,effective,bisProfile);const base=Math.max(0,Number(current.value)||0),cap=target.value===""?null:Math.max(0,Number(target.value)||0);
+ const sorted=rows.map(x=>{const m=modelScore(x,effective,{base,cap,talent:Math.max(0,Number(talentHit.value)||0)},id);return {...x,review:x.review||auditRoleReview(id,x)||(!casterCatalogData||!x.catalogVerified?"尚未核對客戶端目錄，只供研究":""),calc:m.total,parts:m.parts,missingDps:m.incomplete};}).filter(x=>x.calc>0||x.review||x.missingDps).sort((a,b)=>Number(!!a.review)-Number(!!b.review)||Number(a.missingDps)-Number(b.missingDps)||(!a.missingDps&&!b.missingDps?b.calc-a.calc:0)||Number(a.id)-Number(b.id));
  if(!sorted.length){result.append(node("p","本站沒有符合此構築的候選裝備，請查證外部資料。"));return;}
- for(const [i,x] of (caster?sorted.slice(0,40):sorted).entries()){const c=box(result,(x.review||x.missingDps?"待複核 · ":"比較 "+(i+1)+" · ")+zhItem(x),x.missingDps?"部分分數（不列排名）："+x.calc.toFixed(2):"試算分："+x.calc.toFixed(2));add(c,node("p",x.source),node("p",x.review||"未觸發適用性警示；非已驗證","gt-muted"));if(x.missingDps)add(c,node("p","缺有效屬性、武器DPS資料或適用權重，分數不完整，不代表優先推薦","gt-muted"));const d=node("details");d.append(node("summary","查看各屬性分數貢獻"));for(const [k,v] of Object.entries(x.parts))if(v!==0)d.append(node("p",k+"："+v.toFixed(2)));add(c,d,link("物品來源",x.url));}}
+ const ranked=sorted.filter(x=>!x.review&&!x.missingDps&&x.calc>0).length;result.append(node("p","已核對此部位 "+rows.length+" 件合資格裝備；"+ranked+" 件有正分，"+(sorted.length-ranked)+" 件待複核。"+(bisProfile==="budget"?"平民來源限制":"理論候選")+"；最多顯示40件，調整權重即重新比較全池。","gt-muted"));
+ for(const [i,x] of sorted.slice(0,40).entries()){const c=box(result,(x.review||x.missingDps?"待複核 · ":"比較 "+(i+1)+" · ")+zhItem(x),x.missingDps?"部分分數（不列排名）："+x.calc.toFixed(2):"試算分："+x.calc.toFixed(2));add(c,node("p",x.source),node("p",x.review||"未觸發適用性警示；非已驗證","gt-muted"));if(x.missingDps)add(c,node("p","缺有效屬性、武器DPS資料或適用權重，分數不完整，不代表優先推薦","gt-muted"));const d=node("details");d.append(node("summary","查看各屬性分數貢獻"));for(const [k,v] of Object.entries(x.parts))if(v!==0)d.append(node("p",k+"："+v.toFixed(2)));add(c,d,link("物品來源",x.url));}}
  slot.addEventListener("change",()=>{const h=saved?.hitBySlot?.[slot.value];current.value=String(h?.base??0);target.value=h?.cap??"";talentHit.value=String(h?.talent??0);draw();});for(const el of [current,target,talentHit])el.addEventListener("input",draw);
- add(out,specLabel(),node("p",research?"權重研究："+research[2]:"尚無研究資料","gt-muted"),node("p","構築："+(rogueProfiles[id]?.find(x=>x[0]===profile)?.[1]||"既有專精／待建立完整構築")),indicator,...(feralSpec(id)?[node("p","暴雪已確認永恆版貓／熊形態使用裝備武器DPS。請輸入適用構築的武器DPS權重；舊版未計武器DPS的模型不宜沿用。副手持有物與聖物不算武器DPS。","gt-muted")]:[]),field("比較部位",slot),field("其他部位命中 (%)；不含下方天賦命中",current),field("額外天賦命中 (%)；已包含於上方則填0",talentHit),...((referenceTalent(id)?.[1]?.Precision||0)>0?[button("套用參考配點的精準命中 +"+(referenceTalent(id)[1].Precision||0)+"%",()=>{talentHit.value=String(referenceTalent(id)[1].Precision||0);draw();})]:[]),field("命中目標 (%)",target),weightBox,node("p","各手位DPS權重可獨立輸入；通用DPS只映射至此職責適用欄位。法系／治療不計原始武器DPS，獸王／射擊只計遠程DPS。盾牌、法器、聖物不計武器DPS；若要研究魔杖或近戰特殊流派，請用原生模擬。未計套裝、觸發或完整循環。","gt-muted"),result,link("WoWSims Forever","https://wowsims.com/forever/"),node("p",""),link("VoidSim 屬性權重","https://voidsim.io/forever"));panel.append(out);draw();
+ add(out,specLabel(),node("p",research?"權重研究："+research[2]:"尚無研究資料","gt-muted"),node("p","構築："+(rogueProfiles[id]?.find(x=>x[0]===profile)?.[1]||"既有專精／待建立完整構築")),indicator,...(feralSpec(id)?[node("p","暴雪已確認永恆版貓／熊形態使用裝備武器DPS。請輸入適用構築的武器DPS權重；舊版未計武器DPS的模型不宜沿用。副手持有物與聖物不算武器DPS。","gt-muted")]:[]),field("比較部位",slot),field("其他部位命中 (%)；不含下方天賦命中",current),field("額外天賦命中 (%)；已包含於上方則填0",talentHit),...((referenceTalent(id)?.[1]?.Precision||0)>0?[button("套用參考配點的精準命中 +"+(referenceTalent(id)[1].Precision||0)+"%",()=>{talentHit.value=String(referenceTalent(id)[1].Precision||0);draw();})]:[]),field("命中目標 (%)",target),weightBox,node("p","各手位DPS權重可獨立輸入；通用DPS只映射至此職責適用欄位。法系／治療不計原始武器DPS，獸王／射擊只計遠程DPS。盾牌、法器、聖物不計武器DPS；若要研究魔杖或近戰特殊流派，請用原生模擬。未計套裝、觸發或完整循環。","gt-muted"),result,link("WoWSims Forever","https://wowsims.com/forever/"),node("p",""),link("VoidSim 屬性權重","https://voidsim.io/forever"));panel.append(out);if(casterCatalogData)draw();else refreshCatalog();
 }
 // Saved simulation weights are local to the selected specialization and build.
 function savedModel(id){
@@ -1316,6 +1318,21 @@ function catalogRecordCard(item,position,data,source){
  const wm={};if(item.item_class==="Weapon"){if(Number(item.dps)>0&&!Number(item.dps_approx))wm["每秒傷害"]=String(item.dps);if(Number(item.speed)>0)wm["速度（秒）"]=String(item.speed);if(Number(item.min_damage)>0&&Number(item.max_damage)>0)wm["傷害範圍"]=item.min_damage+"–"+item.max_damage;}
  const tags=gearCatalogTags(item);
  return {id:String(item.id),name:String(item.name||"物品 "+item.id),url:"https://www.wowhead.com/forever/tw/item="+item.id,slot:position,type:gearType(item),stats,wm,source:item.source_summary||tags.join("、")+"（詳細出處待核）",sourceRefs:item.verifiedSources||[],availability:item.availability||"",note:source+"；未計全部套裝、觸發、循環、陣營及命中門檻。",evidence:"客戶端 "+data.meta.client_build+"；來源文字不等於當前可取得",rank:0,review:"",catalogCandidate:true,catalogVerified:true,acquisition:tags.join(" "),bond:item.bonding||"",effects:item.effects||"",otherStats:item.other_stats||"",setName:item.item_set||""};
+}
+// The optimizer must use the entire eligible pool for the selected position,
+// not a shortlist computed with saved or default weights.
+function catalogOptimizerRows(spec,data,position,weights,profile="theory"){
+ if(!data||!Object.values(gearSlotNames).includes(position))return [];
+ const rows=[],seen=new Set();
+ for(const item of data.items){
+  const id=String(item?.id??"");
+  if(!/^[1-9]\d{0,8}$/.test(id)||seen.has(id)||!catalogPlanSourceAllowed(item,{profile})||catalogRoleReason(spec.id,item)||!gearCatalogEligible(spec,item,data.prof,position))continue;
+  const score=catalogWeaponScore(item,position,weights),effect=catalogEffectReview(spec,item);
+  const card=catalogRecordCard(item,position,data,"完整部位目錄，即時權重比較");
+  const review=score.incomplete?"客戶端計分數值不完整，暫不排名":score.total<=0&&catalogHasSpecial(item)?effect||"特殊效果或套裝收益未計入，僅供研究":"";
+  seen.add(id);rows.push({...card,review});
+ }
+ return rows;
 }
 function catalogSupplementSlots(spec,legacy,data,saved,ep,limit=12,profile="theory"){
  const selected=catalogSelectedWeights(spec,saved,ep);if(!selected)return legacy;
