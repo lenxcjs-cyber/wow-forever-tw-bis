@@ -779,7 +779,7 @@ function catalogDungeonRouteHint(r){
 function catalogBudgetReason(x){
  const source=[x?.source_summary,x?.source,x?.required_reputation,x?.rep_rank].filter(v=>typeof v==="string").join(" ");
  const tags=gearCatalogTags({...x,source_summary:x.source_summary||x.source||"",bonding:x.bonding||x.bond||""});
- const targeted=!!x.releaseEvidence&&Array.isArray(x.observedRoutes)&&x.observedRoutes.some(r=>catalogQuestRouteHint(r)||catalogDungeonRouteHint(r)||catalogMeasuredRoute(r)?.qualified);
+ const targeted=catalogCuratedDungeonBudget(x)||!!x.releaseEvidence&&Array.isArray(x.observedRoutes)&&x.observedRoutes.some(r=>catalogQuestRouteHint(r)||catalogDungeonRouteHint(r)||catalogMeasuredRoute(r)?.qualified);
  if(tags.includes("世界掉落")&&!targeted)return "世界掉落／拍賣價格不確定";
  if(/(?:\bexalted\b|\brevered\b|崇拜|崇敬|\brank\s*(?:[7-9]|1[0-4])\b|高階軍階)/i.test(source))return "高階聲望或軍階";
  if(tags.includes("聲望")&&!/\b(?:friendly|honored)\b|友善|尊敬/i.test(source))return "聲望門檻未明";
@@ -857,6 +857,20 @@ function catalogSourceRecorded(x){return !!x&&!x.catalogConflict&&!Number(x.esti
 function catalogVerifiedMace(x){
  return {...x,id:19323,name:"The Unstoppable Force",slot:"Two-Hand",item_class:"Weapon",subclass:"Two-Handed Mace",required_level:55,item_level:60,quality:4,strength:18,stamina:17,crit:28,min_damage:152,max_damage:255,speed:3.6,dps:56.5,dps_approx:0,source_summary:"聯盟｜雷矛衛隊／奧特蘭克山谷崇拜商人（台服公會回報已販售）",required_reputation:"Stormpike Guard Exalted",source_types:["vendor","reputation"],effects:"Chance on hit: Stuns target for 1 sec.",faction:"Alliance",availability:"台服公會回報已販售；1.60.1.71139 數值跨庫核對",verifiedSources:["https://foreverdiff.com/items/the-unstoppable-force-19323/","https://raiddex.com/en/wow-forever/items/the-unstoppable-force","https://foreverchanges.pro/zh-tw/item/19323/the-unstoppable-force"]};
 }
+// 2026-11-29 reviewed ForeverDB per-boss observed loot and exact item pages.
+// These are acquisition observations, NOT current-build stat overrides or TW drop rates.
+const catalogCuratedDungeonRows=[[11624,"Kentic Amice","High Interrogator Gerstahn",25],[11625,"Enthralled Sphere","High Interrogator Gerstahn",25],[11626,"Blackveil Cape","High Interrogator Gerstahn",25],[11631,"Stoneshell Guard","Lord Roccor",25],[11632,"Earthslag Shoulders","Lord Roccor",25],[22234,"Mantle of Lost Hope","Lord Roccor",25],[11623,"Spritecaster Cape","Houndmaster Grebmar",35],[11627,"Fleetfoot Greaves","Houndmaster Grebmar",35],[11628,"Houndmaster's Bow","Houndmaster Grebmar",15],[11629,"Houndmaster's Rifle","Houndmaster Grebmar",15],[11747,"Flamestrider Robes","Pyromancer Loregrain",27],[11748,"Pyric Caduceus","Pyromancer Loregrain",27],[11764,"Cinderhide Armsplints","Lord Incendius",25],[11765,"Pyremail Wristguards","Lord Incendius",null],[11767,"Emberplate Armguards","Lord Incendius",null],[11782,"Boreal Mantle","Warder Stilgiss",null],[11783,"Chillsteel Girdle","Warder Stilgiss",25],[11784,"Arbiter's Blade","Warder Stilgiss",25],[22241,"Dark Warder's Pauldrons","Warder Stilgiss",null],[11809,"Flame Wrath","Ambassador Flamelash",20],[11812,"Cape of the Fire Salamander","Ambassador Flamelash",31],[11814,"Molten Fists","Ambassador Flamelash",null],[11832,"Burst of Knowledge","Ambassador Flamelash",17],[22223,"Foreman's Head Protector","Fineous Darkvire",25],[11750,"Kindling Stave","Pyromancer Loregrain",null]];
+function catalogCuratedDungeon(x){
+ const row=catalogCuratedDungeonRows.find(r=>String(r[0])===String(x?.id)&&catalogCurrentKey(r[1])===catalogCurrentKey(x?.name));
+ return row?{id:row[0],boss:row[2],zone:"Blackrock Depths",classicChance:row[3],itemURL:"https://foreverdb.net/item/"+row[0],dungeonURL:"https://foreverdb.net/dungeon/230-blackrock-depths"}:null;
+}
+function catalogCuratedDungeonBudget(x){
+ const r=catalogCuratedDungeon(x);
+ if(!r||!["observed","everloot-observed"].includes(x.releaseEvidence)||!Number.isFinite(r.classicChance)||r.classicChance<5)return false;
+ // Only an exact named-source sample can contradict this independently
+ // observed boss route. Do not treat unrelated world loot as this boss's rate.
+ return !(x.observedRoutes||[]).some(v=>catalogCurrentKey(v.sourceHint?.name)===catalogCurrentKey(r.boss)&&catalogCurrentKey(v.sourceHint?.zone)===catalogCurrentKey(r.zone)&&(v.sourceHintConflict||v.liveRateConflict||(catalogMeasuredRoute(v)&&!catalogMeasuredRoute(v).qualified)));
+}
 const catalogPhaseCutoff="2026-11-29",catalogPhaseOfficial="https://news.blizzard.com/zh-tw/article/24303862",catalogCurrentEvidence=[[19323,"The Unstoppable Force","guild","台服公會回報雷矛衛隊崇拜商人已販售","https://foreverdiff.com/items/the-unstoppable-force-19323/"],[12592,"Blackblade of Shahram","official","11/25 正式服熱修確認物品效果；掉落位置仍須核對","https://news.blizzard.com/en-us/article/24315281/wow-forever-hotfixes-november-25-2026"],[2244,"Krol Blade","market","永恆正式服玩家拍賣掃描；世界掉落位置沿用待核資料","https://foreverdb.net/item/2244"],[811,"Axe of the Deep Woods","market","11/20 永恆正式服聯盟拍賣觀測","https://zugzugdb.com/item/811/axe-of-the-deep-woods"],[12532,"Spire of the Stoneshaper","market","11/11 正式服揭露，玩家拍賣掃描","https://foreverdb.net/item/12532"],[18044,"Hurley's Tankard","observed","11/8 正式服揭露；永恆黑石深淵掉落記錄","https://foreverdb.net/item/18044"],[11750,"Kindling Stave","observed","ForeverDB 正式服觀測：黑石深淵 Pyromancer Loregrain 掉落","https://foreverdb.net/de/item/11750","黑石深淵｜Pyromancer Loregrain 掉落",["drop"]],[13213,"Smolderweb's Eye","observed","ForeverDB 正式服觀測：黑石塔 Mother Smolderweb 掉落；目前客戶端仍隱藏時不採經典推定數值","https://foreverdb.net/item/13213","黑石塔｜Mother Smolderweb 掉落",["drop"]],[19309,"Tome of Shadow Force","observed","ForeverDB 正式服聯盟商人觀測：Thanthaldis Snowgleam；雷矛衛隊崇拜","https://foreverdb.net/item/19309","聯盟｜雷矛衛隊崇拜商人 Thanthaldis Snowgleam",["vendor","reputation"]],[22223,"Foreman's Head Protector","observed","ForeverDB 正式服觀測：黑石深淵 Fineous Darkvire 掉落","https://foreverdb.net/item/22223","黑石深淵｜Fineous Darkvire 掉落",["drop"]]],catalogCurrentGuideNames=[["Lionheart Helm","crafted"],["Timbermaw Tunic","crafted"],["Devilsaur Gauntlets","crafted"],["Devilsaur Leggings","crafted"],["Dawn Armor","crafted"],["Black Dragonscale Helm","crafted"],["Robe of the Archmage","crafted"],["Mark of Fordring","quest"],["Theramore Epaulets","reputation"],["Theramore Pauldrons","reputation"],["Valiant's Waistguard","vendor"],["Cutthroat's Signet","vendor"],["Adaptive Combat Assistant","vendor"],["Ranger's Belt","vendor"],["Arcanoweave Cloak","vendor"],["Serenity Field","vendor"]];
 const catalogCurrentGuideRefs=["https://onlyfarms.gg/guides/wow-forever-pre-raid-bis/","https://fullboosts.com/blog/wow-forever/articles/wow-forever-pre-raid-bis-gear-every-class"];
 function catalogCurrentKey(s){return String(s||"").trim().toLowerCase().replace(/[’‘]/g,"'").replace(/\s+/g," ");}
@@ -890,7 +904,11 @@ function catalogObservedAcquisition(x,rows=[]){
 function catalogCurrentEvidenceFor(x,uniqueName,observed=[]){
  const name=catalogCurrentKey(x.name);
  const entry=catalogCurrentEvidence.find(e=>String(e[0])===String(x.id)&&catalogCurrentKey(e[1])===name);
- const live=catalogObservedAcquisition(x,observed);
+ const live=catalogObservedAcquisition(x,observed),curated=catalogCuratedDungeon(x);
+ if(curated){
+  const source="黑石深淵｜"+curated.boss+" 掉落";
+  return {kind:"observed",text:["ForeverDB 正式服玩家觀測："+source+"（2026/11/29 查閱；全球，非台服獨立確認）"+(curated.classicChance===null?"":"；經典掉率參考 "+curated.classicChance+"%，非永恆掉率，刷取時間待核"),live?.text].filter(Boolean).join("｜"),refs:[curated.itemURL,curated.dungeonURL,...(live?.refs||[])],source:[source,live?.source].filter(Boolean).join("；"),types:[...new Set(["drop",...(live?.types||[])])],routes:live?.routes||[]};
+ }
  if(entry&&entry[2]!=="official"){const sources=[entry[5],live?.source].filter(Boolean);return {kind:entry[2],text:[entry[3],live?.text].filter(Boolean).join("｜"),refs:[...new Set([entry[4],...(live?.refs||[])])],...(sources.length?{source:sources.join("；"),types:[...new Set([...(entry[6]||[]),...(live?.types||[])])]}:{}),routes:live?.routes||[]};}
  if(live)return live;
  // Two dated pre-raid guides corroborate named crafting, quest, reputation and vendor routes.
@@ -939,7 +957,7 @@ function catalogAcquisitionCoverage(data,snapshot=null){
  const specs=Array.from({length:28},(_,i)=>{const spec={id:"spec-"+(i+1)},positions=new Set();let theory=0,affordable=0;
  for(const item of eligible){if(catalogRoleReason(spec.id,item))continue;const slots=item.slot==="One-Hand"?[gearSlotNames[item.slot],"副手"]:[gearSlotNames[item.slot]];const usable=slots.filter(p=>p&&gearCatalogEligible(spec,item,data.prof,p));if(!usable.length)continue;theory++;if(catalogPlanSourceAllowed(item,{profile:"budget"}))affordable++;for(const p of usable)positions.add(p);}
  return {spec:spec.id,theory,budget:affordable,positions:[...positions].sort()};});
- return {format:"tomb-acquisition-coverage/1",build:data.meta.client_build,total:items.length,observedItemIds:observed.size,observedCatalogMatches:matched,theory:eligible.length,budget:budget.length,budgetExcluded,observedExcluded,questRoutes:eligible.filter(x=>x.observedRoutes?.some(catalogQuestRouteHint)).length,dungeonRoutes:eligible.filter(x=>x.observedRoutes?.some(catalogDungeonRouteHint)).length,measuredRoutes:eligible.filter(x=>x.observedRoutes?.some(r=>catalogMeasuredRoute(r))).length,qualifiedMeasuredRoutes:eligible.filter(x=>x.observedRoutes?.some(r=>catalogMeasuredRoute(r)?.qualified)).length,rateAudit:snapshot?.rateAudit||null,kinds,specs};
+ return {format:"tomb-acquisition-coverage/1",build:data.meta.client_build,total:items.length,observedItemIds:observed.size,observedCatalogMatches:matched,theory:eligible.length,budget:budget.length,budgetExcluded,observedExcluded,questRoutes:eligible.filter(x=>x.observedRoutes?.some(catalogQuestRouteHint)).length,dungeonRoutes:eligible.filter(x=>x.observedRoutes?.some(catalogDungeonRouteHint)||catalogCuratedDungeonBudget(x)).length,curatedDungeonObserved:eligible.filter(x=>!!catalogCuratedDungeon(x)).length,measuredRoutes:eligible.filter(x=>x.observedRoutes?.some(r=>catalogMeasuredRoute(r))).length,qualifiedMeasuredRoutes:eligible.filter(x=>x.observedRoutes?.some(r=>catalogMeasuredRoute(r)?.qualified)).length,rateAudit:snapshot?.rateAudit||null,kinds,specs};
 }
 function catalogSlotCheck(candidate,record){
  const slot=String(candidate.slot||""),type=String(candidate.type||"");

@@ -2451,6 +2451,22 @@ assert.equal(expansion.catalogPlanSourceAllowed(expansion.catalogApplyAvailabili
 assert.equal(expansion.catalogPlanSourceAllowed(expansion.catalogApplyAvailability({...base,release_phase:2},true,[route]),{profile:"budget"}),false);
 assert.equal(expansion.catalogPlanSourceAllowed(expansion.catalogApplyAvailability({...base,faction:"Horde"},true,[route]),{profile:"budget"}),false);
 console.log("PASS: corroborated targeted dungeon budget route, rare world drops and hard restrictions");
+const curatedBase={id:11631,name:"Stoneshell Guard",source_summary:"World drop",source_types:["world_drop"],item_class:"Armor",slot:"Shield",subclass:"Shield",strength:7};
+const curated=expansion.catalogApplyAvailability(curatedBase,true);
+assert.equal(curated.releaseEvidence,"observed");
+assert.ok(curated.source_summary.includes("Lord Roccor"));
+assert.ok(curated.availability.includes("非永恆掉率"));
+assert.ok(curated.verifiedSources.includes("https://foreverdb.net/item/11631"));
+assert.equal(expansion.catalogPlanSourceAllowed(curated,{profile:"budget"}),true);
+for(const change of [{estimated:1},{faction:"Horde"},{release_phase:2},{catalogConflict:true},{required_reputation:"Exalted"}])assert.equal(expansion.catalogPlanSourceAllowed(expansion.catalogApplyAvailability({...curatedBase,...change},true),{profile:"budget"}),false);
+for(const change of [{id:998888},{name:"Wrong name"}])assert.equal(expansion.catalogPlanSourceAllowed(expansion.catalogApplyAvailability({...curatedBase,...change},true)),false);
+const noRate=expansion.catalogApplyAvailability({...curatedBase,id:11765,name:"Pyremail Wristguards"},true);
+assert.equal(expansion.catalogPlanSourceAllowed(noRate),true);
+assert.equal(expansion.catalogPlanSourceAllowed(noRate,{profile:"budget"}),false);
+const stamp=new Date().toISOString(),contradiction={id:11631,sourceId:1,installs:3,rel:"dropped_by",kind:"npc",lastSeen:stamp,sourceHint:{name:"Lord Roccor",zone:"Blackrock Depths",classicChance:25},liveRate:{windows:100,drops:2,reporters:3,dataAsOf:stamp}};
+assert.equal(expansion.catalogPlanSourceAllowed(expansion.catalogApplyAvailability(curatedBase,true,[contradiction]),{profile:"budget"}),false);
+const curatedCoverage=expansion.catalogAcquisitionCoverage({meta:{client_build:"fixture"},prof:planProf,items:[curated,noRate]});
+assert.equal(curatedCoverage.curatedDungeonObserved,2);assert.equal(curatedCoverage.dungeonRoutes,1);
 }
 
 {
