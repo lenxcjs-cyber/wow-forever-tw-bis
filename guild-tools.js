@@ -1414,6 +1414,24 @@ function catalogHitScenarioScore(picks,cap,other,weight,after){
  const needed=Math.max(0,cap-other),effective=Math.min(hit,needed),excess=Math.max(0,hit-needed);
  return {hit,needed,shortfall:Math.max(0,needed-hit),excess,total:total-hit*weight+effective*weight+excess*after};
 }
+// Compare occupied equipment slots, not raw item count: two-hand occupies both hands.
+function catalogHitCoverage(picks){
+ const slots=[];
+ for(const p of picks){
+  if(p.position==="雙手武器")slots.push("主手","副手");
+  else if(["遠程","聖物"].includes(p.position))slots.push("遠程／聖物");
+  else slots.push(p.position);
+ }
+ return slots.sort().join("|");
+}
+function catalogHitEquipment(picks){
+ const armor=[],weapons=[];
+ for(const p of picks){
+  if(["主手","副手","雙手武器","遠程","聖物"].includes(p.position))weapons.push(p);
+  else armor.push({...p,slot:p.position});
+ }
+ return combatPlanEquipment(armor,weapons);
+}
 function catalogHitScenarioView(spec,data,weights,options){
  const d=node("details",undefined,"gt-card"),cap=inp("必填：命中等級","number"),other=inp("其他來源命中等級","number"),after=inp("0 至 100","number"),out=node("div");
  for(const input of [cap,other,after]){input.min="0";input.step="any";}other.value="0";after.value="0";after.max="100";
@@ -1427,15 +1445,17 @@ function catalogHitScenarioView(spec,data,weights,options){
    const picks=[...armor.groups.flatMap(g=>g.picks.map(p=>({...p,position:g.slot}))),...(weapon.melee?.picks||[]),...weapon.extra];
    const key=picks.map(p=>p.position+":"+p.item.id).join("|");if(seen.has(key))continue;seen.add(key);
    const base=picks.map(p=>({...p,score:catalogWeaponScore(p.item,p.position,weights)}));if(base.some(p=>p.score.incomplete))continue;
-   const score=catalogHitScenarioScore(base,c,o,w,w*a/100);if(score)results.push({factor,picks,score,coverage:picks.length});
+   const score=catalogHitScenarioScore(base,c,o,w,w*a/100);if(score)results.push({factor,picks,score,coverage:catalogHitCoverage(picks)});
   }
   const original=results.find(x=>x.factor===1),comparable=results.filter(x=>original&&x.coverage===original.coverage).sort((a,b)=>b.score.total-a.score.total);
   if(!comparable.length){out.append(node("p","缺少可比較的面板方案。"));return;}
-  add(out,node("p","已比較 "+comparable.length+" 套同件數候選；僅為有限權重情境搜尋，非全域最優。未計套裝、觸發、命中百分比或實戰循環；不替換原配裝。","gt-muted"));
+  add(out,node("p","已比較 "+comparable.length+" 套相同裝備欄覆蓋的候選（雙手佔兩手）；僅為有限權重情境搜尋，非全域最優。未計套裝、觸發、命中百分比或實戰循環；不替換原配裝。","gt-muted"));
   for(const [i,x] of comparable.entries()){
    const row=node("details");row.open=i===0;
-   add(row,node("summary",(i===0?"情境最高分｜":"候選｜")+(x.factor===1?"原始權重｜":"")+"裝備命中 "+x.score.hit+"｜缺 "+x.score.shortfall+"｜超 "+x.score.excess+"｜修正分 "+x.score.total.toFixed(2)),node("p","候選搜尋命中權重倍率："+x.factor+"；裝備件數："+x.coverage));
+   add(row,node("summary",(i===0?"情境最高分｜":"候選｜")+(x.factor===1?"原始權重｜":"")+"裝備命中 "+x.score.hit+"｜缺 "+x.score.shortfall+"｜超 "+x.score.excess+"｜修正分 "+x.score.total.toFixed(2)),node("p","候選搜尋命中權重倍率："+x.factor+"；實際裝備件數："+x.picks.length+"；相較原權重修正分 "+(x.score.total-original.score.total).toFixed(2)));
    for(const p of x.picks)add(row,node("p",p.position+"｜"+zhItem(p.item)+"｜命中等級 "+Number(p.item.hit??0)));
+   const feedback=node("p","","gt-muted");
+   add(row,button("下載此命中方案裝備 JSON",()=>{try{const plan=catalogHitEquipment(x.picks);combatDownloadJSON(plan.equipment,"tomb-"+spec.id+"-hit-plan.json");}catch(e){feedback.textContent="匯出失敗："+e.message;}}),button("將此命中方案帶入實戰模擬",()=>{try{const plan=catalogHitEquipment(x.picks),slots=Object.fromEntries(combatEquipmentRows(plan.equipment,plan.mode).map(v=>[v.name,v.id]));localStorage.setItem("gt-combat-gear-v1:"+spec.id+":"+buildFor(spec.id),JSON.stringify({mode:plan.mode,slots,source:"命中門檻情境方案（未附魔）"}));show("combat");}catch(e){feedback.textContent="帶入失敗："+e.message;}}),node("p","匯出僅含裝備ID，不含手動輸入的額外命中、附魔、天賦或消耗品；模擬前需核對角色設定。","gt-muted"),feedback);
    out.append(row);
   }
  }),out);
@@ -1452,7 +1472,7 @@ function catalogArmorPlanView(spec,displayMode=()=> "auto",profile="theory"){
   try{
    const [data,effectRows]=await Promise.all([loadGearCatalog(),loadSetEffects()]);if(!d.isConnected)return;
    const quality=select([["0","不限品質"],["2","優良以上"],["3","精良以上"],["4","史詩以上"]]),effect=select([["all","保留特殊效果與套裝（不計效果）"],["plain","排除有特殊效果或套裝文字的物品"]]),sourceFilter=select([["all","所有已記載來源"],["no-rep","排除已標記聲望裝備"],["boe","只看已標記裝備綁定"],["quest","只看已標記任務獎勵"]]),planWeapon=select([["follow","沿用上方武器配置"],["auto","比較所有合法配置"],["two","僅雙手武器"],["one","僅單手／副手"]]),rows=node("div");
-   const omitted=[...catalogWeightCoverage(weights).filter(k=>!Object.values(catalogDpsKeys).includes(k)&&k!=="武器DPS"),...omittedRoleWeaponWeights(spec.id,model?.weights).map(k=>k+"（非本職責武器傷害）")];out.replaceChildren(node("p","權重來源："+(model.source||"使用者設定")+"｜資料版本："+data.meta.client_build,"gt-muted"),node("p",(damageOnly?"缺少已核對的專精輸出權重，僅以法傷／法術能量比較，命中、爆擊、學派傷害、觸發及套裝不計入；不能視為最終BiS。":"未計入權重："+(omitted.join("、")||"無其他已設定欄位")+"；命中及爆擊以明列等級欄位計分，不將百分比混算；尚未計算命中門檻、套裝、特殊效果、陣營、職業以外限制及戰鬥環境。"),"gt-muted"),field("品質",quality),field("取得條件（依來源標記，非開放驗證）",sourceFilter),field("特殊效果範圍",effect),field("武器配置",planWeapon),rows);
+   const omitted=[...catalogWeightCoverage(weights).filter(k=>!Object.values(catalogDpsKeys).includes(k)&&k!=="武器DPS"),...omittedRoleWeaponWeights(spec.id,model?.weights).map(k=>k+"（非本職責武器傷害）")];out.replaceChildren(node("p","權重來源："+(model.source||"使用者設定")+"｜資料版本："+data.meta.client_build,"gt-muted"),node("p",(damageOnly?"缺少已核對的專精輸出權重，僅以法傷／法術能量比較，命中、爆擊、學派傷害、觸發及套裝不計入；不能視為最終BiS。":"未計入權重："+(omitted.join("、")||"無其他已設定欄位")+"；命中及爆擊以明列等級欄位計分，不將百分比混算；下方可獨立比較命中門檻情境。原面板分未計套裝、特殊效果及完整戰鬥環境；已知陣營與職業限制另行篩選。"),"gt-muted"),field("品質",quality),field("取得條件（依來源標記，非開放驗證）",sourceFilter),field("特殊效果範圍",effect),field("武器配置",planWeapon),rows);
    function draw(){
     const options={profile,minQuality:Number(quality.value),excludeEffects:effect.value==="plain",excludeReputation:sourceFilter.value==="no-rep",boeOnly:sourceFilter.value==="boe",questOnly:sourceFilter.value==="quest",weaponMode:planWeapon.value==="follow"?displayMode():planWeapon.value},plan=catalogArmorPlan(spec,data.items,data.prof,weights,options),weapon=catalogWeaponPlan(spec,data.items,data.prof,weights,options);
     rows.replaceChildren(node("p","聯盟｜"+(profile==="budget"?"平民配裝來源限制":"理論候選不計成本")+"｜已選 "+plan.filled+" / "+plan.expected+" 個部位｜防具與飾品分 "+plan.total.toFixed(2)+"｜武器與遠程／聖物分 "+weapon.total.toFixed(2)+"｜合計 "+(plan.total+weapon.total).toFixed(2)+"（非整套BiS）","gt-muted"));
