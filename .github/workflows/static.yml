@@ -136,7 +136,7 @@ jobs:
           fi
       - name: Audit current-phase acquisition coverage across all 28 specs
         run: |
-          if test -s gear-catalog.json; then node scripts/audit-acquisition.cjs; else echo "::warning::No local catalog for coverage report."; fi
+          if test -s gear-catalog.json; then node scripts/audit-acquisition.cjs "$RUNNER_TEMP/gear-catalog/pinned-source-db.json"; else echo "::warning::No local catalog for coverage report."; fi
       - name: Import official zhTW client names
         run: |
           dir="$RUNNER_TEMP/zh-tw-client"

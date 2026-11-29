@@ -9,8 +9,15 @@ const normalized=api.normalizeGearCatalog(raw,snapshot);
 const admitted=normalized.items.filter(x=>api.catalogPlanSourceAllowed(x));
 fs.writeFileSync("acquisition-admitted.json",JSON.stringify({format:"tomb-acquisition-admitted/1",build:raw.meta.client_build,items:admitted})+"\n");
 const report=api.catalogAcquisitionCoverage(normalized,snapshot);
-const research=api.catalogObservedResearch(normalized).map(({item:x,reason,routes})=>({id:x.id,name:x.name,slot:x.slot,requiredLevel:x.required_level??null,quality:x.quality??null,reason,routes:routes.map(r=>({rel:r.rel,kind:r.kind,sourceId:r.sourceId,installs:r.installs,lastSeen:r.lastSeen})),source:"https://everloot.app/database/items/"+x.id}));
-fs.writeFileSync("acquisition-research.json",JSON.stringify({format:"tomb-acquisition-research/1",build:raw.meta.client_build,scope:"global-not-tw-specific",dataAsOf:snapshot?.dataAsOf||null,credit:"Data from Everloot (https://everloot.app), CC BY-SA 4.0",items:research},null,2)+"\n");
+const researchRows=api.catalogObservedResearch(normalized);
+let statAudit=null;
+if(process.argv[2])try{
+ statAudit=require("./import-everloot.cjs").pinnedStatAudit(researchRows.map(r=>r.item),JSON.parse(fs.readFileSync(process.argv[2],"utf8")));
+ console.log("Observed estimated item pinned stat audit:",JSON.stringify({...statAudit,rows:undefined}));
+}catch(e){console.warn("Pinned stat research unavailable:",e.message);}
+const byStatId=new Map((statAudit?.rows||[]).map(r=>[String(r.id),r]));
+const research=researchRows.map(({item:x,reason,routes})=>({id:x.id,name:x.name,slot:x.slot,requiredLevel:x.required_level??null,quality:x.quality??null,reason,pinnedStatResearch:byStatId.get(String(x.id))||null,routes:routes.map(r=>({rel:r.rel,kind:r.kind,sourceId:r.sourceId,installs:r.installs,lastSeen:r.lastSeen})),source:"https://everloot.app/database/items/"+x.id}));
+fs.writeFileSync("acquisition-research.json",JSON.stringify({format:"tomb-acquisition-research/1",build:raw.meta.client_build,scope:"global-not-tw-specific",dataAsOf:snapshot?.dataAsOf||null,credit:"Data from Everloot (https://everloot.app), CC BY-SA 4.0",pinnedStatAudit:statAudit?{...statAudit,rows:undefined}:null,items:research},null,2)+"\n");
 console.log("Observed research records:",research.length);
 fs.writeFileSync("acquisition-coverage.json",JSON.stringify(report,null,2)+"\n");
 console.log("Acquisition coverage:",JSON.stringify({...report,specs:undefined}));

@@ -74,6 +74,35 @@ function attachPinnedVendorHints(snapshot,db){
  const rows=snapshot.rows.map(r=>{if(r.rel!=="sold_by"||r.kind!=="npc")return r;const k=r.id+":"+r.sourceId;if(conflicts.has(k))return {...r,pinnedVendorConflict:true};if(!hints.has(k))return r;matched++;return {...r,pinnedVendor:hints.get(k)};});
  return {...snapshot,rows,pinnedVendorMatches:matched,pinnedVendorConflicts:conflicts.size};
 }
+// Compare only unambiguous common stat fields. The pinned engine database is
+// independent evidence, not proof that the TW client build or acquisition matches.
+const STAT_FIELDS={strength:0,agility:1,stamina:2,intellect:3,spirit:13,attack_power:14,ranged_attack_power:15,hit:17,crit:18,haste:19,defense:22,block:23,block_value:24,dodge:25,parry:26,armor:27,bonus_armor:28,mp5:31,arcane_res:32,fire_res:33,frost_res:34,nature_res:35,shadow_res:36};
+function pinnedStatAudit(research,db){
+ if(!Array.isArray(research)||!Array.isArray(db?.items))throw Error("invalid stat audit inputs");
+ const idx=new Map(),ambiguous=new Set();
+ const names=v=>typeof v==="string"?v.trim().toLowerCase().replace(/\s+/g," "):"";
+ for(const row of db.items){
+  if(!positive(row?.id)||!names(row.name))continue;
+  if(idx.has(row.id))ambiguous.add(row.id);else idx.set(row.id,row);
+ }
+ const result=[];
+ for(const x of research){
+  const id=Number(x.id),r=idx.get(id);
+  if(!Number(x.estimated)||!r||ambiguous.has(id)||!names(x.name)||names(x.name)!==names(r.name))continue;
+  // No implicit zero for a missing or short stat array. Spell damage/healing
+  // are intentionally omitted until their shared-stat semantics are reconciled.
+  if(!Array.isArray(r.stats)||r.stats.length!==39||r.stats.some(v=>typeof v!=="number"||!Number.isFinite(v)))continue;
+  const fields=Object.fromEntries(Object.entries(STAT_FIELDS).map(([k,i])=>[k,r.stats[i]]));
+  const differences=[];
+  for(const [k,v] of Object.entries(fields)){
+   const old=x[k];
+   if(old!==null&&old!==undefined&&old!==""&&Number.isFinite(Number(old))&&Math.abs(Number(old)-v)>1e-6)differences.push({field:k,estimated:Number(old),pinned:v});
+  }
+  const weapon=["weaponDamageMin","weaponDamageMax","weaponSpeed"].every(k=>typeof r[k]==="number"&&Number.isFinite(r[k])&&r[k]>0)&&r.weaponDamageMax>=r.weaponDamageMin?{min:r.weaponDamageMin,max:r.weaponDamageMax,speed:r.weaponSpeed,dps:(r.weaponDamageMin+r.weaponDamageMax)/2/r.weaponSpeed}:null;
+  result.push({id,name:r.name,phase:r.phase===1||r.phase==="ContentPhase1"?"phase-1":"unknown",stats:fields,weapon,differences,randomSuffixOptions:Array.isArray(r.randomSuffixOptions)&&r.randomSuffixOptions.length>0,rankingEligible:false});
+ }
+ return {commit:PINNED_SOURCE_COMMIT,scope:"research-only; pinned engine stats, not TW client verification",matches:result.length,phaseOne:result.filter(r=>r.phase==="phase-1").length,withDifferences:result.filter(r=>r.differences.length).length,rows:result.sort((a,b)=>a.id-b.id)};
+}
 function pinnedProcRates(db){
  if(!Array.isArray(db?.items))throw Error("invalid pinned item registry");
  const kinds={1:"ppm",2:"chance",ProcRateKindPpm:"ppm",ProcRateKindChance:"chance"};
@@ -132,5 +161,5 @@ async function run(){
  fs.writeFileSync(out,JSON.stringify(enriched,null,2)+"\n");
  console.log("Everloot observations:",result.rows.length,"pages:",result.pages,"complete:",result.complete,"reason:",result.reason||"none","as of:",result.dataAsOf);
 }
-module.exports={collect,parseEdge,attachSourceHints,attachPinnedVendorHints,pinnedProcRates,parseRate,collectRates};
+module.exports={collect,parseEdge,attachSourceHints,attachPinnedVendorHints,pinnedProcRates,pinnedStatAudit,parseRate,collectRates};
 if(require.main===module)run().catch(e=>{console.error(e.message);process.exitCode=1;});

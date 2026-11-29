@@ -2915,3 +2915,12 @@ assert.equal(readProc.catalogPinnedProcIndex({pinnedProcRates:{...data.pinnedPro
 assert.equal(expansion.catalogWeaponEffectKind({id:999,item_class:"Weapon",pinnedProcRate:m.get("999")}),"引擎觸發資料");
 console.log("PASS: pinned proc evidence retained without fabricated combat score");
 }
+
+{
+const record={id:999,name:"Proc",item_class:"Weapon",slot:"Two-Hand",subclass:"Staff"};
+const snap={pinnedProcRates:{commit:"3b9c125a9b1387cd53ce2bb12969e0c6b54b813e",rows:[{id:999,name:"Proc",kind:"ppm",rate:1,status:"game-files"}]}};
+const data=expansion.normalizeGearCatalog({meta:{client_build:"fixture"},items:[record],prof:planProf},snap);
+assert.equal(data.items[0].pinnedProcRate.status,"game-files");assert.equal(expansion.catalogAcquisitionCoverage(data,snap).pinnedProcMatched,1);
+assert.equal(expansion.normalizeGearCatalog({meta:{client_build:"fixture"},items:[{...record,name:"Different"}],prof:planProf},snap).items[0].pinnedProcRate,undefined);
+console.log("PASS: proc evidence is shared between CI audit and browser");
+}

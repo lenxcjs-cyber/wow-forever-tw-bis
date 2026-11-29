@@ -980,7 +980,8 @@ function normalizeGearCatalog(d,snapshot=null,missingEffects=null){
   map.set(id,{...old,catalogConflict:!!old.catalogConflict||conflict,source_summary:[...new Set([old.source_summary,row.source_summary].filter(v=>typeof v==="string"&&v.trim()))].join("；"),source_types:[...new Set([...catalogSourceTypes(old),...catalogSourceTypes(row)])]});
  }
  if(!map.size)throw Error("裝備目錄沒有有效物品ID");const mace=map.get("19323");if(mace)map.set("19323",catalogVerifiedMace(mace));let items=[...map.values()];if(d.meta?.client_build){const counts=new Map();for(const x of items){const k=catalogCurrentKey(x.name);counts.set(k,(counts.get(k)||0)+1);}const observed=catalogObservedIndex(snapshot);items=items.map(x=>{const rows=observed.get(String(x.id))||[];return {...catalogApplyAvailability(x,counts.get(catalogCurrentKey(x.name))===1,rows),observedAcquisition:rows};});}// Derive this marker from the pinned engine list, never trust catalog input.
- items=items.map(x=>({...x,engineMissingEffect:missingEffects?.has(Number(x.id))===true}));
+ const procIndex=catalogPinnedProcIndex(snapshot);
+ items=items.map(x=>{const r=procIndex.get(String(x.id));return {...x,engineMissingEffect:missingEffects?.has(Number(x.id))===true,...(r&&catalogCurrentKey(r.name)===catalogCurrentKey(x.name)?{pinnedProcRate:r}:{})};});
  conflicts=items.filter(x=>x.catalogConflict).length;return {...d,items,catalogAudit:{invalid,duplicates,conflicts}};
 }
 function validGearCatalog(d){return !!d&&Array.isArray(d.items)&&d.items.length>0&&!!d.prof&&typeof d.prof==="object"&&!Array.isArray(d.prof)&&gearCatalogClasses.every(cls=>!!(d.prof[cls]||d.prof[cls.toLowerCase()]))&&typeof d.meta?.client_build==="string"&&!!d.meta.client_build.trim();}
@@ -1021,7 +1022,7 @@ function catalogAcquisitionCoverage(data,snapshot=null){
   const base=variants.find(x=>x.build===defaultBuild);
   return {spec:spec.id,defaultBuild,theory:base.theory,budget:base.budget,positions:base.positions,budgetPositions:base.budgetPositions,anyBuildTheory:unionTheory.size,anyBuildBudget:unionBudget.size,variants};
  });
- return {format:"tomb-acquisition-coverage/1",build:data.meta.client_build,total:items.length,observedItemIds:observed.size,observedCatalogMatches:matched,theory:eligible.length,budget:budget.length,budgetExcluded,observedExcluded,questRoutes:eligible.filter(x=>x.observedRoutes?.some(catalogQuestRouteHint)).length,dungeonRoutes:eligible.filter(x=>x.observedRoutes?.some(catalogDungeonRouteHint)||catalogCuratedDungeonBudget(x)).length,curatedDungeonObserved:eligible.filter(x=>!!catalogCuratedDungeon(x)).length,measuredRoutes:eligible.filter(x=>x.observedRoutes?.some(r=>catalogMeasuredRoute(r))).length,qualifiedMeasuredRoutes:eligible.filter(x=>x.observedRoutes?.some(r=>catalogMeasuredRoute(r)?.qualified)).length,rateAudit:snapshot?.rateAudit||null,kinds,specs};
+ return {format:"tomb-acquisition-coverage/1",build:data.meta.client_build,total:items.length,observedItemIds:observed.size,observedCatalogMatches:matched,theory:eligible.length,budget:budget.length,budgetExcluded,observedExcluded,questRoutes:eligible.filter(x=>x.observedRoutes?.some(catalogQuestRouteHint)).length,dungeonRoutes:eligible.filter(x=>x.observedRoutes?.some(catalogDungeonRouteHint)||catalogCuratedDungeonBudget(x)).length,curatedDungeonObserved:eligible.filter(x=>!!catalogCuratedDungeon(x)).length,measuredRoutes:eligible.filter(x=>x.observedRoutes?.some(r=>catalogMeasuredRoute(r))).length,qualifiedMeasuredRoutes:eligible.filter(x=>x.observedRoutes?.some(r=>catalogMeasuredRoute(r)?.qualified)).length,pinnedProcMatched:items.filter(x=>!!x.pinnedProcRate).length,pinnedProcAdmitted:eligible.filter(x=>!!x.pinnedProcRate).length,rateAudit:snapshot?.rateAudit||null,kinds,specs};
 }
 function catalogSlotCheck(candidate,record){
  const slot=String(candidate.slot||""),type=String(candidate.type||"");
@@ -1922,7 +1923,7 @@ let gearCatalogPromise=null;
 function loadGearCatalog(){
  if(!gearCatalogPromise)gearCatalogPromise=(async()=>{const read=async url=>{const c=new AbortController(),t=setTimeout(()=>c.abort(),18000);try{const r=await fetch(url,{signal:c.signal});if(!r.ok)throw Error("HTTP "+r.status);return await r.json();}finally{clearTimeout(t);}};
  let d;try{d=await read("gear-catalog.json");if(!validGearCatalog(d))throw Error("本地目錄格式不符");}catch(e){const base="https://gblaku.github.io/wow-forever-kb/api/";const [items,prof,meta]=await Promise.all([read(base+"items.json"),read(base+"proficiency.json"),read(base+"meta.json")]);d={items,prof,meta};}
- if(!validGearCatalog(d))throw Error("資料格式不符");let snapshot=null;try{snapshot=await read("everloot-acquisition.json");}catch(e){}casterCatalogData=normalizeGearCatalog(d,snapshot,combatMissingItemEffects);const procIndex=catalogPinnedProcIndex(snapshot);for(const item of casterCatalogData.items){const r=procIndex.get(String(item.id));if(r&&catalogCurrentKey(r.name)===catalogCurrentKey(item.name))item.pinnedProcRate=r;}return casterCatalogData;
+ if(!validGearCatalog(d))throw Error("資料格式不符");let snapshot=null;try{snapshot=await read("everloot-acquisition.json");}catch(e){}casterCatalogData=normalizeGearCatalog(d,snapshot,combatMissingItemEffects);return casterCatalogData;
  })().catch(e=>{gearCatalogPromise=null;throw e;});return gearCatalogPromise;
 }
 function candidateAuditView(spec,slots){
