@@ -3181,11 +3181,18 @@ function combatGearTrial(request,equipment,id,mode,keepMatching=true,preserveEmp
 }
 // Action metrics are totals across all iterations (pinned upstream proto/api.proto).
 // Keep pets separate and never confuse target-level events with unique casts.
+// Pinned TargetedActionMetrics integer counters. These are target events,
+ // not independent casts, proc counts, or proc chances.
+const combatActionEventKeys=["casts","manualCasts","hits","crits","ticks","critTicks","misses","tickMisses","dodges","parries","blocks","blockedCrits","glances","glanceBlocks","crushes","resistedHits","resistedCrits","resistedTicks","resistedCritTicks","piercedHits","piercedCrits","piercedTicks","piercedCritTicks"];
+const combatActionMetrics=["damage","threat","healing","shielding",...combatActionEventKeys];
+const combatActionEventLabels={casts:"施放",manualCasts:"手動施放",hits:"命中",crits:"爆擊",ticks:"週期命中",critTicks:"週期爆擊",misses:"未命中",tickMisses:"週期未命中",dodges:"閃躲",parries:"招架",blocks:"格擋",blockedCrits:"爆擊格擋",glances:"偏斜",glanceBlocks:"偏斜格擋",crushes:"碾壓",resistedHits:"抵抗命中",resistedCrits:"抵抗爆擊",resistedTicks:"抵抗週期命中",resistedCritTicks:"抵抗週期爆擊",piercedHits:"穿透命中",piercedCrits:"穿透爆擊",piercedTicks:"穿透週期命中",piercedCritTicks:"穿透週期爆擊"};
+function combatActionRateUnit(metric){return combatActionEventKeys.includes(metric)?"目標事件／分鐘":"每秒";}
+function combatActionRate(value,metric,duration){return value/duration*(combatActionEventKeys.includes(metric)?60:1);}
 function combatBrowserActionRows(raw,playerKey=""){
  let players;try{players=combatResultPlayers(raw).filter(x=>!x.dummy);}catch(e){return [];}
  const chosen=playerKey?players.find(x=>x.key===playerKey):players.length===1?players[0]:null;
  if(!chosen)return [];
- const n=raw.iterationsDone,rows=[],fields=["damage","threat","healing","shielding","casts","manualCasts"];
+ const n=raw.iterationsDone,rows=[],fields=["damage","threat","healing","shielding",...combatActionEventKeys];
  function visit(unit,owner,depth){
   if(!unit||depth>3||rows.length>=10000)return;
   for(const a of Array.isArray(unit.actions)?unit.actions:[]){
@@ -3195,7 +3202,7 @@ function combatBrowserActionRows(raw,playerKey=""){
    if(kinds.length!==1)continue;
    const kind=kinds[0],id=aid[kind];if(kind==="otherId"?!(typeof id==="string"&&id.length>0&&id.length<=100||Number.isSafeInteger(id)&&id>0):!Number.isSafeInteger(id)||id<=0)continue;
    const totals={};for(const k of fields){
-    let total=0,found=false,invalid=false;for(const t of a.targets){const v=t?.[k];if(v==null)continue;if(Number.isFinite(v)&&v>=0){total+=v;found=true;}else invalid=true;}
+    let total=0,found=false,invalid=false;for(const t of a.targets){const v=t?.[k];if(v==null)continue;if(Number.isFinite(v)&&v>=0&&(!combatActionEventKeys.includes(k)||Number.isSafeInteger(v))){total+=v;found=true;}else invalid=true;}
     if(found&&!invalid&&Number.isFinite(total))totals[k]=total/n;
    }
    if(!Object.keys(totals).length)continue;
@@ -3589,14 +3596,14 @@ function combatActionCoverage(a,b,metric){
 }
 // One-sided actions are useful evidence of a newly observed proc, not a zero-filled delta.
 function combatActionOnly(a,b,metric,duration){
- if(!Array.isArray(a)||!Array.isArray(b)||!["damage","threat","healing","shielding"].includes(metric)||!Number.isFinite(duration)||duration<=0)return {baselineOnly:[],candidateOnly:[]};
- const am=combatActionIndex(a,metric),bm=combatActionIndex(b,metric),only=(left,right)=>[...left].flatMap(([k,x])=>x&&!right.has(k)&&Number.isFinite(x[metric]/duration)?[{owner:x.owner,kind:x.kind,id:x.id,tag:x.tag,rank:x.rank,passive:x.passive===true,rate:x[metric]/duration}]:[]).sort((x,y)=>y.rate-x.rate).slice(0,40);
+ if(!Array.isArray(a)||!Array.isArray(b)||!combatActionMetrics.includes(metric)||!Number.isFinite(duration)||duration<=0)return {baselineOnly:[],candidateOnly:[]};
+ const am=combatActionIndex(a,metric),bm=combatActionIndex(b,metric),only=(left,right)=>[...left].flatMap(([k,x])=>x&&!right.has(k)&&Number.isFinite(combatActionRate(x[metric],metric,duration))?[{owner:x.owner,kind:x.kind,id:x.id,tag:x.tag,rank:x.rank,passive:x.passive===true,rate:combatActionRate(x[metric],metric,duration)}]:[]).sort((x,y)=>y.rate-x.rate).slice(0,40);
  return {baselineOnly:only(am,bm),candidateOnly:only(bm,am)};
 }
 function combatActionDelta(a,b,metric,duration){
- if(!Array.isArray(a)||!Array.isArray(b)||!["damage","threat","healing","shielding"].includes(metric)||!Number.isFinite(duration)||duration<=0)return [];
+ if(!Array.isArray(a)||!Array.isArray(b)||!combatActionMetrics.includes(metric)||!Number.isFinite(duration)||duration<=0)return [];
  const am=combatActionIndex(a,metric),bm=combatActionIndex(b,metric),out=[];
- for(const [k,x] of am){const y=bm.get(k);if(!x||!y)continue;const delta=(y[metric]-x[metric])/duration;const aRate=x[metric]/duration,bRate=y[metric]/duration;if([delta,aRate,bRate].every(Number.isFinite))out.push({owner:x.owner,kind:x.kind,id:x.id,tag:x.tag,rank:x.rank,passive:x.passive===true,a:aRate,b:bRate,delta});}
+ for(const [k,x] of am){const y=bm.get(k);if(!x||!y)continue;const delta=combatActionRate(y[metric]-x[metric],metric,duration);const aRate=combatActionRate(x[metric],metric,duration),bRate=combatActionRate(y[metric],metric,duration);if([delta,aRate,bRate].every(Number.isFinite))out.push({owner:x.owner,kind:x.kind,id:x.id,tag:x.tag,rank:x.rank,passive:x.passive===true,a:aRate,b:bRate,delta});}
  return out.sort((x,y)=>Math.abs(y.delta)-Math.abs(x.delta)).slice(0,40);
 }
 function nativeProcPositionValid(gear,position,meta){
@@ -3764,11 +3771,11 @@ function nativeBrowserView(parent,id){
     if(batch.weaponComparison===true){
      const baseActions=batchActions.get(group.key+":0"),metric=summary.role==="tank"?"threat":summary.role==="heal"?"healing":"damage";
      for(const x of group.comparisons){
-      const d=node("details"),pick=select([["damage","技能傷害"],["threat","技能仇恨"],["healing","技能治療"],["shielding","護盾吸收"]]),out=node("div");pick.value=metric;
-      add(d,node("summary",x.name+"｜逐技能每秒差異"),field("技能比較指標",pick),node("p","每場平均技能總量除以戰鬥秒數；同技能ID／等級／tag／角色或寵物配對。缺少或重複記錄不當0；未計逐技能統計誤差。","gt-muted"),out);
+      const d=node("details"),pick=select([["damage","技能傷害"],["threat","技能仇恨"],["healing","技能治療"],["shielding","護盾吸收"],...combatActionEventKeys.map(k=>[k,combatActionEventLabels[k]+"事件／分鐘"])]),out=node("div");pick.value=metric;
+      add(d,node("summary",x.name+"｜逐技能貢獻與事件差異"),field("技能比較指標",pick),node("p","傷害等以每秒表示；事件以每分鐘目標事件表示。多目標施放、命中或週期事件不等於獨立觸發次數，也不能推算觸發率。相同ID／等級／tag／角色或寵物配對；缺少或重複記錄不當0；未計逐技能統計誤差。","gt-muted"),out);
       function draw(){out.replaceChildren();const candidateActions=batchActions.get(group.key+":"+x.variant),rows=combatActionDelta(baseActions,candidateActions,pick.value,x.duration),coverage=combatActionCoverage(baseActions,candidateActions,pick.value);out.append(node("p","成功配對 "+coverage.matched+"｜僅原始 "+coverage.baselineOnly+"｜僅候選 "+coverage.candidateOnly+"｜重複待核 "+coverage.ambiguous+"；最多顯示40筆差異。","gt-muted"));
-      for(const row of rows){const l=node("p"),label=row.owner+"｜"+(row.kind==="spellId"?"技能":row.kind==="itemId"?"物品":"動作")+" "+row.id+(row.tag?"［tag "+row.tag+"］":"")+(row.rank?" 等級 "+row.rank:"");if(["spellId","itemId"].includes(row.kind))l.append(link(label,"https://www.wowhead.com/forever/tw/"+(row.kind==="spellId"?"spell=":"item=")+row.id));else l.append(node("span",label));l.append(node("span","｜"+row.a.toFixed(2)+" → "+row.b.toFixed(2)+"（"+(row.delta>=0?"+":"")+row.delta.toFixed(2)+"／秒）"));out.append(l);}
-      if(!rows.length)out.append(node("p","沒有可配對的技能數據。","gt-muted"));const only=combatActionOnly(baseActions,candidateActions,pick.value,x.duration);for(const [label,values] of [["僅原始觀測",only.baselineOnly],["僅候選觀測（可能是新觸發）",only.candidateOnly]]){if(!values.length)continue;const d=node("details");d.append(node("summary",label+"（"+values.length+"筆）"));for(const v of values)d.append(node("p",v.owner+"｜"+v.kind+" "+v.id+"｜"+v.rate.toFixed(2)+"／秒（另一組未記錄，不計差值）","gt-muted"));out.append(d);}}pick.addEventListener("change",draw);draw();part.append(d);
+      for(const row of rows){const l=node("p"),label=row.owner+"｜"+(row.kind==="spellId"?"技能":row.kind==="itemId"?"物品":"動作")+" "+row.id+(row.tag?"［tag "+row.tag+"］":"")+(row.rank?" 等級 "+row.rank:"");if(["spellId","itemId"].includes(row.kind))l.append(link(label,"https://www.wowhead.com/forever/tw/"+(row.kind==="spellId"?"spell=":"item=")+row.id));else l.append(node("span",label));l.append(node("span","｜"+row.a.toFixed(2)+" → "+row.b.toFixed(2)+"（"+(row.delta>=0?"+":"")+row.delta.toFixed(2)+" "+combatActionRateUnit(pick.value)+"）"));out.append(l);}
+      if(!rows.length)out.append(node("p","沒有可配對的技能數據。","gt-muted"));const only=combatActionOnly(baseActions,candidateActions,pick.value,x.duration);for(const [label,values] of [["僅原始觀測",only.baselineOnly],["僅候選觀測（可能是新觸發）",only.candidateOnly]]){if(!values.length)continue;const d=node("details");d.append(node("summary",label+"（"+values.length+"筆）"));for(const v of values)d.append(node("p",v.owner+"｜"+v.kind+" "+v.id+"｜"+v.rate.toFixed(2)+" "+combatActionRateUnit(pick.value)+"（另一組未記錄，不計差值）","gt-muted"));out.append(d);}}pick.addEventListener("change",draw);draw();part.append(d);
      }
     }
     const ignored=group.rows.filter(x=>x.error||x.variant>0&&!group.comparisons.some(y=>y.variant===x.variant));if(ignored.length)part.append(node("p","無法比較："+ignored.map(x=>x.name).join("、"),"gt-muted"));
@@ -3779,9 +3786,9 @@ function nativeBrowserView(parent,id){
     part.append(button("下載武器逐技能比較報告",()=>{
      const comparisons=summary.groups.flatMap(g=>g.comparisons.map(x=>{
       const a=batchActions.get(g.key+":0"),b=batchActions.get(g.key+":"+x.variant);
-      return {scenario:g.key,variant:x.variant,name:x.name,duration:x.duration,iterations:x.iterations,baselineMissingEffectItemIds:g.base?.missingEffectItemIds??null,candidateMissingEffectItemIds:x.missingEffectItemIds??null,baselineMissingEffectEnchantIds:g.base?.missingEffectEnchantIds??null,candidateMissingEffectEnchantIds:x.missingEffectEnchantIds??null,baselineMissingSetThresholds:g.base?.missingSetThresholds??null,candidateMissingSetThresholds:x.missingSetThresholds??null,comparisonCoverage:x.coverage,metrics:Object.fromEntries(["damage","threat","healing","shielding"].map(k=>[k,{coverage:combatActionCoverage(a,b,k),rows:combatActionDelta(a,b,k,x.duration),oneSided:combatActionOnly(a,b,k,x.duration)}]))};
+      return {scenario:g.key,variant:x.variant,name:x.name,duration:x.duration,iterations:x.iterations,baselineMissingEffectItemIds:g.base?.missingEffectItemIds??null,candidateMissingEffectItemIds:x.missingEffectItemIds??null,baselineMissingEffectEnchantIds:g.base?.missingEffectEnchantIds??null,candidateMissingEffectEnchantIds:x.missingEffectEnchantIds??null,baselineMissingSetThresholds:g.base?.missingSetThresholds??null,candidateMissingSetThresholds:x.missingSetThresholds??null,comparisonCoverage:x.coverage,metrics:Object.fromEntries(combatActionMetrics.map(k=>[k,{unit:combatActionRateUnit(k),coverage:combatActionCoverage(a,b,k),rows:combatActionDelta(a,b,k,x.duration),oneSided:combatActionOnly(a,b,k,x.duration)}]))};
      }));
-     combatDownloadJSON({format:"tomb-weapon-actions/1",commit:combatPresetCommit,spec:id,effectCoverageCommit:combatPresetCommit,finished:payload.finished,comparisons,...(batch.procComparison?{procComparison:batch.procComparison}:{})},"tomb-"+id+"-weapon-actions.json");
+     combatDownloadJSON({format:"tomb-weapon-actions/2",commit:combatPresetCommit,spec:id,effectCoverageCommit:combatPresetCommit,finished:payload.finished,comparisons,...(batch.procComparison?{procComparison:batch.procComparison}:{})},"tomb-"+id+"-weapon-actions.json");
     }));
    }
   }
