@@ -1671,6 +1671,15 @@ assert.deepEqual(jointSeed.map(p=>p.item.id),[9996,9997,9998]);
 const capHead=hitRow(10001,"頭部",0,20),capChest=hitRow(10002,"胸部",10,20),capHeadAlt=hitRow(10003,"頭部",10,25),capChestAlt=hitRow(10004,"胸部",0,19);
 const capJoint=refineArmor([capHead,capChest],new Map([["頭部",[capHead,capHeadAlt]],["胸部",[capChest,capChestAlt]]]),10,0,1,0);
 assert.equal(capJoint.score.total,44);assert.equal(capJoint.changes,1);
+// The earlier top-16/top-8 shortlist misses the mid-hit offhand below.
+const exactPairMain=hitRow(11000,"主手",5,5),exactPairTwo=hitRow(11001,"雙手武器",0,21),exactPairOff=hitRow(11002,"副手",5,19);
+const exactPairDistractors=[...Array.from({length:20},(_,i)=>hitRow(11100+i,"副手",10,20)),...Array.from({length:10},(_,i)=>hitRow(11200+i,"副手",0,15))];
+const exactPairPools=new Map([["主手",[exactPairMain]],["副手",[...exactPairDistractors,exactPairOff]],["雙手武器",[exactPairTwo]]]);
+const exactPairResult=refineArmor([exactPairTwo],new Map(),10,0,1,0,"",0,exactPairPools,{allowOne:true,allowTwo:true});
+assert.equal(exactPairResult.score.total,24);assert.deepEqual(exactPairResult.picks.map(p=>p.item.id),[11000,11002]);
+// Same-hit highest score may be incompatible with main; use the next legal one.
+const pairConflictPools=new Map([["主手",[exactPairMain]],["副手",[hitRow(11000,"副手",5,50),exactPairOff]],["雙手武器",[exactPairTwo]]]);
+assert.deepEqual(refineArmor([exactPairTwo],new Map(),10,0,1,0,"",0,pairConflictPools,{allowOne:true,allowTwo:true}).picks.map(p=>p.item.id),[11000,11002]);
 const exclusivePair=refineArmor([hitRow(10005,"戒指",0,10),hitRow(10006,"戒指",0,10)],new Map([["戒指",[hitRow(10005,"戒指",0,10),hitRow(10006,"戒指",0,10),hitRow(275968,"戒指",0,100),hitRow(275969,"戒指",0,99)]]]),10,0,1,0);
 assert.equal(exclusivePair.score.total,110);
 assert.equal(new Set(exclusivePair.picks.map(p=>p.item.id)).size,2);
