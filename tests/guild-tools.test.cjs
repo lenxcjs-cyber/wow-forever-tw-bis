@@ -2063,6 +2063,42 @@ console.log("PASS: occupied mixed armor/weapon/relic hit-cap block matches exhau
  assert.equal(pairFallback.score.total,141);
  assert.deepEqual(pairFallback.picks.slice(4).map(p=>p.item.id),[17000,17001]);
  console.log("PASS: main/offhand and armor joint search preserves mode, hand-specific scoring, and legal fallback");
+ // Switching weapon mode and two armor slots together can be necessary.
+ const switchArmorOld=[hitRow(19001,"頭部",0,20,"Keep"),hitRow(19002,"胸部",0,20,"Keep")];
+ const switchArmorNew=[hitRow(19003,"頭部",5,24,"Keep"),hitRow(19004,"胸部",5,24,"Keep")];
+ const switchArmor=new Map(switchArmorOld.map((p,i)=>[p.position,[p,switchArmorNew[i]]]));
+ const switchMain=hitRow(19005,"主手",10,20),switchOff=hitRow(19006,"副手",0,20),switchTwo=hitRow(19007,"雙手武器",0,33);
+ const switchWeapons=new Map([["主手",[switchMain]],["副手",[switchOff]],["雙手武器",[switchTwo]]]);
+ const switchSeed=[...switchArmorOld,switchMain,switchOff];
+ const both={allowOne:true,allowTwo:true};
+ const switchResult=refineArmor(switchSeed,switchArmor,10,0,1,0,"Keep",2,switchWeapons,both);
+ assert.equal(switchResult.score.total,81);assert.equal(switchResult.changes,1);
+ assert.deepEqual(switchResult.picks.map(p=>p.item.id),[19003,19004,19007]);
+ assert.equal(refineArmor(switchSeed,switchArmor,10,0,1,0,"Keep",2,switchWeapons,{allowOne:true,allowTwo:false}).score.total,80);
+ const reverseTwo=hitRow(19008,"雙手武器",10,40),reverseMain=hitRow(19009,"主手",0,17),reverseOff=hitRow(19010,"副手",0,16);
+ const reverseWeapons=new Map([["主手",[reverseMain]],["副手",[reverseOff]],["雙手武器",[reverseTwo]]]);
+ const reverseSeed=[...switchArmorOld,reverseTwo];
+ const reverseResult=refineArmor(reverseSeed,switchArmor,10,0,1,0,"Keep",2,reverseWeapons,both);
+ assert.equal(reverseResult.score.total,81);assert.equal(reverseResult.changes,1);
+ assert.deepEqual(reverseResult.picks.map(p=>p.item.id),[19003,19004,19009,19010]);
+ assert.equal(refineArmor(reverseSeed,switchArmor,10,0,1,0,"Keep",2,reverseWeapons,{allowOne:false,allowTwo:true}).score.total,80);
+ // A candidate in the new hand configuration can conflict with an old
+ // armor item, yet become legal after the joint swap.
+ const crossMain=hitRow(19001,"主手",0,17);
+ const crossModeWeapons=new Map([["主手",[crossMain,reverseMain]],["副手",[reverseOff,hitRow(19001,"副手",0,18)]],["雙手武器",[reverseTwo]]]);
+ for(const cap of [0,5,10,15,20])for(const after of [0,.5,1])for(const [seed,weapons] of [[switchSeed,switchWeapons],[reverseSeed,crossModeWeapons]]){
+  let brute=-Infinity;
+  const options=[...weapons.get("雙手武器").map(p=>[p]),...weapons.get("主手").flatMap(m=>weapons.get("副手").map(o=>[m,o]))];
+  for(const h of switchArmor.get("頭部"))for(const c of switchArmor.get("胸部"))for(const w of options){
+   const rows=[h,c,...w];if(new Set(rows.map(p=>p.item.id)).size!==rows.length)continue;
+   brute=Math.max(brute,blockFn.catalogHitScenarioScore(rows,cap,2,1,after).total);
+  }
+  const best=blockFn.catalogHitArmorBlock(seed,switchArmor,cap,2,1,after,"Keep",2,250000,weapons,both);
+  assert.equal(best.score.total,brute);
+  assert.equal(new Set(best.picks.map(p=>p.item.id)).size,best.picks.length);
+  assert.equal(best.picks.filter(p=>["主手","副手","雙手武器"].includes(p.position)).reduce((n,p)=>n+(p.position==="雙手武器"?2:1),0),2);
+ }
+ console.log("PASS: alternate melee mode plus multi-slot optimization matches exhaustive legal search");
 const exclusivePair=refineArmor([hitRow(10005,"戒指",0,10),hitRow(10006,"戒指",0,10)],new Map([["戒指",[hitRow(10005,"戒指",0,10),hitRow(10006,"戒指",0,10),hitRow(275968,"戒指",0,100),hitRow(275969,"戒指",0,99)]]]),10,0,1,0);
 assert.equal(exclusivePair.score.total,110);
 assert.equal(new Set(exclusivePair.picks.map(p=>p.item.id)).size,2);
