@@ -24,4 +24,20 @@ class Trials(unittest.TestCase):
         m.sets.player(req)["enableItemSwap"]=True
         self.assertEqual(m.candidate_plans(req,"spec-1",[item(2)],[],meta),[])
 
+    def test_weapon_same_family_and_position(self):
+        gear=[{} for _ in range(17)];gear[14]={"id":1,"enchant":7};gear[15]={"id":2,"enchant":9};gear[16]={"id":3}
+        req={"raid":{"parties":[{"players":[{"equipment":{"items":gear},"rotation":{"type":"TypeAPL"}}]}]}}
+        index={"1":[13,2,2,0,0,60],"2":[13,2,2,0,0,60],"3":[14,0,0,0,1,60],"4":[13,1,2,0,0,60],"5":[13,3,2,0,0,60],"6":[13,4,2,0,0,60],"7":[13,2,9,0,0,60],"8":[14,0,0,0,1,60],"9":[14,0,0,0,3,60]}
+        meta={"items":index,"setIds":{i:0 for i in index},"baselineItems":{i:["Weapon "+i,60,3,""] for i in index}}
+        def item(i,positions):
+            return {"id":i,"item_class":"Weapon","allowedSpecs":["spec-10"],"allowedWeaponPositions":{"spec-10":positions},"source_summary":"fixture","quality":3}
+        pool=[item(4,["主手"]),item(5,["副手"]),item(6,["雙手武器"]),item(7,["主手","副手"]),item(8,["遠程"]),item(9,["遠程"])]
+        plans=m.weapon_plans(req,"spec-10",pool,meta)
+        self.assertEqual([(r["position"],r["itemId"]) for r,_,_ in plans],[(14,4),(15,5),(16,8)])
+        for r,a,b in plans:
+            pos=r["position"];ga=m.sets.player(a)["equipment"]["items"];gb=m.sets.player(b)["equipment"]["items"]
+            self.assertEqual([i for i in range(17) if ga[i]!=gb[i]],[pos])
+            self.assertEqual(ga[pos],{"id":r["baseId"]});self.assertEqual(gb[pos],{"id":r["itemId"]})
+        self.assertEqual(m.weapon_plans(req,"spec-10",[item(6,["主手"]),item(7,["主手"])],meta),[])
+
 if __name__=="__main__":unittest.main()

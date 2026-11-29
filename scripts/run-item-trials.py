@@ -1,4 +1,4 @@
-"""Bounded, controlled single-slot armor/trinket trials, not optimized BiS."""
+"""Bounded, controlled single-slot armor/trinket and weapon trials, not optimized BiS."""
 import copy, importlib.util, json, sys, tempfile, time
 from pathlib import Path
 loader=importlib.util.spec_from_file_location("set_trials",Path(__file__).with_name("run-set-trials.py"))
@@ -50,6 +50,59 @@ def candidate_plans(request,sid,formal,research,metadata,limit=2):
         plans.append(((key[0],0 if slot=="Trinket" else 1,key[1],pos),record,control,variant))
     return [(r,a,b) for _,r,a,b in sorted(plans,key=lambda x:x[0])[:limit]]
 
+def weapon_plans(request,sid,formal,metadata,limit=3):
+    """Keep weapon family, hand configuration, rotation and all other slots fixed."""
+    if not isinstance(metadata,dict):return []
+    p=sets.player(request);gear=p.get("equipment",{}).get("items",[])
+    if len(gear)!=17 or any(not isinstance(x,dict) for x in gear) or sets.batch.has_item_swap(p):return []
+    ids=[sets.num(x.get("id")) for x in gear if x.get("id")]
+    if not sets.compatible_gear_ids(ids):return []
+    index=metadata.get("items",{});setids=metadata.get("setIds",{});details=metadata.get("baselineItems",{})
+    if any(str(i) not in index for i in ids):return []
+    cls=sets.CLASSES[int(sid.split("-")[1])-1];clsid=sets.CLASS_IDS[cls]
+    def data(i):
+        a=index.get(str(i));d=details.get(str(i))
+        if not isinstance(a,list) or len(a)<6 or any(type(v) is not int for v in a) or a[5]<0 or a[5]>60 or a[6:] and clsid not in a[6:]:return None
+        if setids.get(str(i))!=0 or not isinstance(d,list) or len(d)!=4 or d[3] or type(d[1]) is not int or d[1]<=0:return None
+        return a,d
+    def position(a,pos):
+        kind,hand,weapon,_,ranged,_=a[:6]
+        if pos==16:return "遠程" if kind==14 and ranged in (1,2,3,4,5) else None
+        if kind!=13 or weapon not in (1,2,3,4,6,8,9):return None
+        if pos==14:
+            if hand==4 and not gear[15].get("id"):return "雙手武器"
+            if hand in (1,2):return "主手"
+        if pos==15 and hand in (2,3):
+            main=index.get(str(gear[14].get("id",0)))
+            if isinstance(main,list) and len(main)>=3 and main[0]==13 and main[1] in (1,2):return "副手"
+        return None
+    plans=[]
+    for pos in (14,15,16):
+        old=sets.num(gear[pos].get("id"));base=data(old)
+        if not base:continue
+        a,d=base;label=position(a,pos)
+        if label is None:continue
+        blocked=set(ids)-{old};pool=[]
+        for x in formal:
+            i=sets.num(x.get("id"))
+            if i<=0 or i==old or i in blocked or sets.quest_choice_conflict(i,blocked) or x.get("item_class")!="Weapon" or sets.num(x.get("estimated")) or x.get("required_reputation") or x.get("required_skill") or x.get("required_profession") or sid not in x.get("allowedSpecs",[]) or label not in x.get("allowedWeaponPositions",{}).get(sid,[]):continue
+            new=data(i)
+            if not new:continue
+            b,e=new
+            # Same family (including dagger vs sword), legal hand, and same ranged type.
+            if position(b,pos)!=label or (a[0],a[2],a[4])!=(b[0],b[2],b[4]):continue
+            special=bool(x.get("pinnedProcRate")) or bool(x.get("effects")) and str(x.get("effects")).strip().lower() not in ("","none","0","[]","{}")
+            key=(not special,abs(e[1]-d[1]),-sets.num(x.get("quality")),i)
+            pool.append((key,x,e))
+        if not pool:continue
+        key,x,e=min(pool,key=lambda v:v[0]);i=sets.num(x["id"])
+        control=copy.deepcopy(request);variant=copy.deepcopy(request)
+        sets.player(control)["equipment"]["items"][pos]={"id":old}
+        sets.player(variant)["equipment"]["items"][pos]={"id":i}
+        row={"spec":sid,"slot":label,"position":pos,"baseId":old,"baseName":d[0],"itemId":i,"itemName":e[0],"researchCandidate":False,"baseIlvl":d[1],"itemIlvl":e[1],"weaponTrial":True,"specialCandidate":not key[0]}
+        plans.append((row,control,variant))
+    return plans[:limit]
+
 def run(cli,root,site):
     site=Path(site).resolve();root=Path(root).resolve();cli=Path(cli).resolve()
     def read(name):return json.loads((site/name).read_text(encoding="utf-8"))
@@ -69,20 +122,26 @@ def run(cli,root,site):
     for n in range(1,29):
         sid="spec-"+str(n)
         if sid in mod.HEALERS:continue
-        best=[]
+        best=[];best_weapons=[]
         for c in snapshot.get("cases",[]):
             file=c.get("requestFile")
             if c.get("spec")!=sid or c.get("scenario")!="guild-boss" or not isinstance(file,str) or not file.startswith("combat-requests/"+sid+"-") or ".." in file:continue
             try:
-                plans=candidate_plans(read(file),sid,formal,research,metadata)
-                for row,a,b in plans:row.update(scenario="guild-boss",baseLabel=c.get("label"),researchOnly=True)
+                request=read(file)
+                plans=candidate_plans(request,sid,formal,research,metadata)
+                weapons=weapon_plans(request,sid,formal,metadata)
+                for row,a,b in plans+weapons:row.update(scenario="guild-boss",baseLabel=c.get("label"),researchOnly=True)
                 if len(plans)>len(best) or len(plans)==len(best) and sum(not x[0]["researchCandidate"] for x in plans)>sum(not x[0]["researchCandidate"] for x in best):best=plans
+                if len(weapons)>len(best_weapons) or len(weapons)==len(best_weapons) and sum(x[0]["specialCandidate"] for x in weapons)>sum(x[0]["specialCandidate"] for x in best_weapons):best_weapons=weapons
             except (ValueError,TypeError,KeyError,OSError):continue
-        jobs.extend(best)
-    # One comparison per spec first, then the second, within the shared time budget.
+        # Interleave weapon and armor comparisons rather than crowding out either family.
+        for j in range(max(len(best),len(best_weapons))):
+            if j<len(best):jobs.append(best[j])
+            if j<len(best_weapons):jobs.append(best_weapons[j])
+    # Round-robin specs within the shared time budget.
     groups={}
     for job in jobs:groups.setdefault(job[0]["spec"],[]).append(job)
-    jobs=[group[i] for i in range(2) for group in groups.values() if i<len(group)]
+    jobs=[group[i] for i in range(5) for group in groups.values() if i<len(group)]
     rows=[];start=time.monotonic()
     def save(finished):
         out=site/"item-trials.json";temp=out.with_suffix(".tmp")
@@ -108,6 +167,6 @@ def run(cli,root,site):
             row["error"]=mod.failure_kind(e)
         rows.append(row);save(False)
     save(len(rows)==len(jobs))
-    print("Item trial results:",json.dumps({"planned":len(jobs),"success":sum("variant" in r and not r.get("error") for r in rows),"failed":sum(bool(r.get("error")) for r in rows),"attempted":len(rows)}),flush=True)
+    print("Item trial results:",json.dumps({"planned":len(jobs),"success":sum("variant" in r and not r.get("error") for r in rows),"failed":sum(bool(r.get("error")) for r in rows),"attempted":len(rows),"weaponPlanned":sum(j[0].get("weaponTrial") is True for j in jobs),"weaponSuccess":sum(r.get("weaponTrial") is True and "variant" in r and not r.get("error") for r in rows),"weaponSpecs":sorted({r["spec"] for r in rows if r.get("weaponTrial") is True and "variant" in r and not r.get("error")})}),flush=True)
 
 if __name__=="__main__":run(*sys.argv[1:])

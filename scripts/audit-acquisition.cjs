@@ -6,7 +6,8 @@ const api=new Function(section("const rogueProfiles=","function syncWeaponCards"
 const raw=JSON.parse(fs.readFileSync("gear-catalog.json","utf8")),snapshot=fs.existsSync("everloot-acquisition.json")?JSON.parse(fs.readFileSync("everloot-acquisition.json","utf8")):null;
 if(!api.validGearCatalog(raw))throw Error("invalid source catalog");
 const normalized=api.normalizeGearCatalog(raw,snapshot);
-const admitted=normalized.items.filter(x=>api.catalogPlanSourceAllowed(x)).map(x=>({...x,allowedSpecs:Array.from({length:28},(_,i)=>({id:"spec-"+(i+1)})).filter(spec=>!api.catalogRoleReason(spec.id,x)&&api.gearCatalogEligible(spec,x,raw.prof)).map(spec=>spec.id)}));
+const specs=Array.from({length:28},(_,i)=>({id:"spec-"+(i+1)}));
+const admitted=normalized.items.filter(x=>api.catalogPlanSourceAllowed(x)).map(x=>({...x,allowedSpecs:specs.filter(spec=>!api.catalogRoleReason(spec.id,x)&&api.gearCatalogEligible(spec,x,raw.prof)).map(spec=>spec.id),allowedWeaponPositions:Object.fromEntries(specs.filter(spec=>!api.catalogRoleReason(spec.id,x)).map(spec=>[spec.id,["主手","副手","雙手武器","遠程","聖物"].filter(pos=>api.gearCatalogEligible(spec,x,raw.prof,pos))]).filter(([,positions])=>positions.length))}));
 fs.writeFileSync("acquisition-admitted.json",JSON.stringify({format:"tomb-acquisition-admitted/1",build:raw.meta.client_build,items:admitted})+"\n");
 const report=api.catalogAcquisitionCoverage(normalized,snapshot);
 const researchRows=api.catalogObservedResearch(normalized);
