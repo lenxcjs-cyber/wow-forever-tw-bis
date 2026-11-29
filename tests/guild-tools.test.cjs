@@ -2905,3 +2905,13 @@ for(const change of [{faction:"Horde"},{phase:2},{itemName:"Wrong"},{hasRepOrPvp
 assert.equal(expansion.catalogPlanSourceAllowed(expansion.catalogApplyAvailability({...base,estimated:1},true,[v])),false);assert.equal(expansion.catalogPlanSourceAllowed(expansion.catalogApplyAvailability({...base,phase:2},true,[v])),false);
 console.log("PASS: observed exact vendor cross-check does not bypass faction, price, or phase gates");
 }
+
+{
+const readProc=new Function(section("function catalogPinnedProcIndex(","function catalogWeaponEffectKind(")+";return {catalogPinnedProcIndex,catalogPinnedProcNote};")();
+const row={id:999,name:"Proc",kind:"ppm",rate:1,status:"vanilla-carryover"},data={pinnedProcRates:{commit:"3b9c125a9b1387cd53ce2bb12969e0c6b54b813e",rows:[row]}};
+const m=readProc.catalogPinnedProcIndex(data);assert.equal(m.size,1);assert.ok(readProc.catalogPinnedProcNote({pinnedProcRate:m.get("999")}).includes("經典沿用"));
+assert.equal(readProc.catalogPinnedProcIndex({pinnedProcRates:{...data.pinnedProcRates,rows:[row,{...row,rate:2}]}}).size,0);
+assert.equal(readProc.catalogPinnedProcIndex({pinnedProcRates:{...data.pinnedProcRates,commit:"bad"}}).size,0);
+assert.equal(expansion.catalogWeaponEffectKind({id:999,item_class:"Weapon",pinnedProcRate:m.get("999")}),"引擎觸發資料");
+console.log("PASS: pinned proc evidence retained without fabricated combat score");
+}

@@ -1,5 +1,5 @@
 const assert=require("node:assert/strict");
-const {collect,parseEdge,attachSourceHints,attachPinnedVendorHints,parseRate,collectRates}=require("../scripts/import-everloot.cjs");
+const {collect,parseEdge,attachSourceHints,attachPinnedVendorHints,pinnedProcRates,parseRate,collectRates}=require("../scripts/import-everloot.cjs");
 const asOf="2026-11-29T00:00:00.000Z",now=Date.parse(asOf),row={fromKind:"item",fromId:11684,rel:"dropped_by",toKind:"npc",toId:9019,evidence:"observed",installs:3,lastSeen:"2026-11-28T00:00:00Z"};
 const page=(offset,edges,next=null,total=edges.length+offset)=>({dataAsOf:asOf,offset,edges,next,total,unreachable:false});
 (async()=>{
@@ -66,4 +66,13 @@ const result=attachPinnedVendorHints(snap,db);assert.equal(result.pinnedVendorMa
 assert.equal(attachPinnedVendorHints(snap,{...db,items:[{...item,phase:2}]}).pinnedVendorMatches,0);
 const conflicted=attachPinnedVendorHints(snap,{...db,items:[{...item,sources:[source,{soldBy:{...source.soldBy,faction:2}}]}]});assert.equal(conflicted.rows[0].pinnedVendorConflict,true);
 console.log("PASS: pinned exact phase-one vendor source cross-check");
+}
+
+{
+const a={id:100,name:"Fixture",procRate:{kind:"ProcRateKindPpm",rate:1.5,status:"ProcRateStatusGameFiles"}};
+const b={id:101,name:"Other",procRate:{kind:2,rate:20,status:5}};
+const rows=pinnedProcRates({items:[a,b,{...a,id:103,procRate:{...a.procRate,rate:-1}}]}).rows;
+assert.deepEqual(rows.map(x=>[x.kind,x.rate,x.status]),[["ppm",1.5,"game-files"],["chance",20,"vanilla-carryover"]]);
+assert.equal(pinnedProcRates({items:[a,{...a,procRate:{...a.procRate,rate:3}}]}).rows.length,0);
+console.log("PASS: pinned proc rate units, evidence grades and conflicts");
 }

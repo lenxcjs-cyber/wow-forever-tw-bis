@@ -1055,7 +1055,7 @@ function catalogHasEffect(value){
  if(typeof value==="object")return Object.values(value).some(catalogHasEffect);
  return !["","0","[]","{}","null","false","none","n/a","unknown","待查","無"].includes(String(value).trim().toLowerCase());
 }
-function catalogHasSpecial(x){return x.engineMissingEffect===true||!!catalogSetName(x)||catalogHasEffect(x.effects)||catalogHasEffect(x.other_stats);}
+function catalogHasSpecial(x){return x.engineMissingEffect===true||!!x.pinnedProcRate||!!catalogSetName(x)||catalogHasEffect(x.effects)||catalogHasEffect(x.other_stats);}
 // Explicit raid-only or unavailable source text is not an obtainable pre-raid candidate.
 function catalogPreRaidReason(x,observedSource=["everloot-observed","observed","market","guild"].includes(x?.releaseEvidence)){
  if(!x)return "";
@@ -1726,14 +1726,31 @@ function catalogSelectedWeights(spec,saved,ep){
  return catalogDefaultWeights(spec.id,buildFor(spec.id),ep);
 }
 // Scan all catalog weapons, not just the top panel-score shortlist.
+function catalogPinnedProcIndex(snapshot){
+ const d=snapshot?.pinnedProcRates,out=new Map(),conflicts=new Set();
+ if(d?.commit!=="3b9c125a9b1387cd53ce2bb12969e0c6b54b813e"||!Array.isArray(d.rows)||d.rows.length>20000)return out;
+ for(const r of d.rows){
+  if(!Number.isSafeInteger(r?.id)||r.id<=0||typeof r.name!=="string"||!r.name.trim()||r.name.length>160||!["ppm","chance"].includes(r.kind)||!Number.isFinite(r.rate)||r.rate<=0||r.rate>100||!["unknown","measured","game-files","observed","tbc-carryover","vanilla-carryover"].includes(r.status))continue;
+  const key=String(r.id),row={name:r.name,kind:r.kind,rate:r.rate,status:r.status};
+  if(out.has(key)&&JSON.stringify(out.get(key))!==JSON.stringify(row))conflicts.add(key);else out.set(key,row);
+ }
+ for(const k of conflicts)out.delete(k);
+ return out;
+}
+function catalogPinnedProcNote(item){
+ const r=item?.pinnedProcRate;if(!r)return "";
+ const labels={"measured":"上游測量","game-files":"遊戲檔案","observed":"上游觀測","tbc-carryover":"燃燒的遠征沿用","vanilla-carryover":"經典沿用","unknown":"證據未知"};
+ return "固定版引擎觸發率 "+r.rate+(r.kind==="ppm"?" PPM":"%")+"｜"+labels[r.status]+"；非台服獨立實測，內置冷卻及觸發資格仍須核對。";
+}
 function catalogWeaponEffectKind(item){
  if(item?.item_class!=="Weapon")return "";
  const e=[item.effects,item.other_stats].map(v=>typeof v==="string"?v:JSON.stringify(v||"")).join(" ");
- if(!catalogHasEffect(item.effects)&&!catalogHasEffect(item.other_stats)&&!catalogSetName(item))return "";
+ if(!catalogHasEffect(item.effects)&&!catalogHasEffect(item.other_stats)&&!catalogSetName(item)&&!item.pinnedProcRate)return "";
  if(String(item.id)==="19323")return "控制效果（免疫目標不加傷害）";
  if(/extra attack|additional attack|additional swing|extra swing|額外攻擊|額外揮擊/i.test(e))return "額外攻擊";
  if(/chance on hit|on hit|chance to|proc|擊中時|機率觸發|命中時/i.test(e))return "機率觸發";
  if(/\buse\s*:|使用[：:]/i.test(e))return "主動使用";
+ if(item.pinnedProcRate)return "引擎觸發資料";
  if(catalogSetName(item))return "套裝／其他效果";
  return "裝備效果／特殊屬性";
 }
@@ -1764,7 +1781,7 @@ function catalogEffectReview(spec,item){
  if(catalogWeaponEffectKind(item))return "武器特殊效果候選；須以原生模擬及觸發資料核對，不以面板分數排除。";
  if(item.slot==="Relic"&&relics[n]?.includes(key))return "外部攻略或上游配裝列入技能型聖物，效果須獨立模擬，不以零面板分數剔除。";
  if(item.slot==="Trinket"&&(casterDpsSpec(spec.id)&&id==="272438"||[4,13,14,18,28].includes(n)&&id==="272439"||[3,5,27].includes(n)&&["272437","272440"].includes(id)))return "外部資料列入職責相關飾品，主動效果與觸發收益待實戰核對。";
- if(catalogHasSpecial(item))return "額外屬性、技能效果或套裝收益尚未完整計算；面板分不等於實戰總收益。";
+ if(catalogHasSpecial(item))return [catalogPinnedProcNote(item),"額外屬性、技能效果或套裝收益尚未完整計算；面板分不等於實戰總收益。"].filter(Boolean).join(" ");
  return "";
 }
 function catalogEffectCandidates(spec,slots,data,profile="theory"){
@@ -1905,7 +1922,7 @@ let gearCatalogPromise=null;
 function loadGearCatalog(){
  if(!gearCatalogPromise)gearCatalogPromise=(async()=>{const read=async url=>{const c=new AbortController(),t=setTimeout(()=>c.abort(),18000);try{const r=await fetch(url,{signal:c.signal});if(!r.ok)throw Error("HTTP "+r.status);return await r.json();}finally{clearTimeout(t);}};
  let d;try{d=await read("gear-catalog.json");if(!validGearCatalog(d))throw Error("本地目錄格式不符");}catch(e){const base="https://gblaku.github.io/wow-forever-kb/api/";const [items,prof,meta]=await Promise.all([read(base+"items.json"),read(base+"proficiency.json"),read(base+"meta.json")]);d={items,prof,meta};}
- if(!validGearCatalog(d))throw Error("資料格式不符");let snapshot=null;try{snapshot=await read("everloot-acquisition.json");}catch(e){}casterCatalogData=normalizeGearCatalog(d,snapshot,combatMissingItemEffects);return casterCatalogData;
+ if(!validGearCatalog(d))throw Error("資料格式不符");let snapshot=null;try{snapshot=await read("everloot-acquisition.json");}catch(e){}casterCatalogData=normalizeGearCatalog(d,snapshot,combatMissingItemEffects);const procIndex=catalogPinnedProcIndex(snapshot);for(const item of casterCatalogData.items){const r=procIndex.get(String(item.id));if(r&&catalogCurrentKey(r.name)===catalogCurrentKey(item.name))item.pinnedProcRate=r;}return casterCatalogData;
  })().catch(e=>{gearCatalogPromise=null;throw e;});return gearCatalogPromise;
 }
 function candidateAuditView(spec,slots){
@@ -2452,7 +2469,7 @@ function catalogWeaponEffectView(spec,profile){
  let started=false;
  d.addEventListener("toggle",async()=>{if(!d.open||started)return;started=true;out.replaceChildren(node("p","正在掃描全目錄…"));
  try{const data=await loadGearCatalog();if(!d.isConnected)return;const rows=catalogWeaponEffectRows(spec,data,profile,combatMissingItemEffects),q=inp("武器名稱、物品ID、特殊效果"),pos=select([["","所有手位"],...["主手","副手","雙手武器","遠程"].map(p=>[p,p])]),list=node("div"),more=button("再顯示30筆",()=>{limit+=30;draw();});let limit=30;
- function draw(){const term=q.value.trim().toLowerCase(),filtered=rows.filter(r=>(!pos.value||r.position===pos.value)&&[r.item.id,r.item.name,zhItem(r.item),r.item.effects,r.item.other_stats,r.kind].join(" ").toLowerCase().includes(term));list.replaceChildren(node("p",new Set(filtered.map(r=>r.item.id)).size+" 件武器／"+filtered.length+" 個合法手位；目前是候選清單而非實測順位。","gt-muted"));for(const r of filtered.slice(0,limit)){const c=box(list,r.position+"｜"+zhItem(r.item),r.kind+"｜"+r.engineNote);add(c,node("p",zhDisplay(String(r.item.effects||r.item.other_stats||r.item.item_set||"效果待核"))),node("p",r.item.source_summary||"來源待核","gt-muted"),link("原始物品資料","https://www.wowhead.com/forever/tw/item="+r.item.id),button("送入原生武器比較",()=>queueCatalogCandidate(spec,r.item,r.position)));}more.hidden=limit>=filtered.length;}
+ function draw(){const term=q.value.trim().toLowerCase(),filtered=rows.filter(r=>(!pos.value||r.position===pos.value)&&[r.item.id,r.item.name,zhItem(r.item),r.item.effects,r.item.other_stats,r.kind].join(" ").toLowerCase().includes(term));list.replaceChildren(node("p",new Set(filtered.map(r=>r.item.id)).size+" 件武器／"+filtered.length+" 個合法手位；目前是候選清單而非實測順位。","gt-muted"));for(const r of filtered.slice(0,limit)){const c=box(list,r.position+"｜"+zhItem(r.item),r.kind+"｜"+r.engineNote);if(r.item.pinnedProcRate)c.append(node("p",catalogPinnedProcNote(r.item),"gt-muted"));add(c,node("p",zhDisplay(String(r.item.effects||r.item.other_stats||r.item.item_set||"效果待核"))),node("p",r.item.source_summary||"來源待核","gt-muted"),link("原始物品資料","https://www.wowhead.com/forever/tw/item="+r.item.id),button("送入原生武器比較",()=>queueCatalogCandidate(spec,r.item,r.position)));}more.hidden=limit>=filtered.length;}
  add(out,field("搜尋效果",q),field("手位",pos),list,more,link("WoWSims 固定版本武器效果程式","https://github.com/wowsims/forever/blob/3b9c125a9b1387cd53ce2bb12969e0c6b54b813e/sim/common/forever/items_weapons.go"));q.addEventListener("input",()=>{limit=30;draw();});pos.addEventListener("change",()=>{limit=30;draw();});draw();
  }catch(e){started=false;out.replaceChildren(node("p","掃描失敗："+e.message));}});
  return d;

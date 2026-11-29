@@ -74,6 +74,19 @@ function attachPinnedVendorHints(snapshot,db){
  const rows=snapshot.rows.map(r=>{if(r.rel!=="sold_by"||r.kind!=="npc")return r;const k=r.id+":"+r.sourceId;if(conflicts.has(k))return {...r,pinnedVendorConflict:true};if(!hints.has(k))return r;matched++;return {...r,pinnedVendor:hints.get(k)};});
  return {...snapshot,rows,pinnedVendorMatches:matched,pinnedVendorConflicts:conflicts.size};
 }
+function pinnedProcRates(db){
+ if(!Array.isArray(db?.items))throw Error("invalid pinned item registry");
+ const kinds={1:"ppm",2:"chance",ProcRateKindPpm:"ppm",ProcRateKindChance:"chance"};
+ const statuses={0:"unknown",1:"measured",2:"game-files",3:"observed",4:"tbc-carryover",5:"vanilla-carryover",ProcRateStatusUnknown:"unknown",ProcRateStatusMeasured:"measured",ProcRateStatusGameFiles:"game-files",ProcRateStatusObserved:"observed",ProcRateStatusTbcCarryover:"tbc-carryover",ProcRateStatusVanillaCarryover:"vanilla-carryover"};
+ const entries=new Map(),conflicts=new Set();
+ for(const x of db.items){
+  const r=x?.procRate;
+  if(!positive(x?.id)||typeof x.name!=="string"||!x.name.trim()||x.name.length>160||!r||!Object.hasOwn(kinds,r.kind)||!Object.hasOwn(statuses,r.status??0)||typeof r.rate!=="number"||!Number.isFinite(r.rate)||r.rate<=0||r.rate>100)continue;
+  const row={id:x.id,name:x.name,kind:kinds[r.kind],rate:r.rate,status:statuses[r.status??0]};
+  if(entries.has(x.id)&&JSON.stringify(entries.get(x.id))!==JSON.stringify(row))conflicts.add(x.id);else entries.set(x.id,row);
+ }
+ return {commit:PINNED_SOURCE_COMMIT,rows:[...entries.values()].filter(x=>!conflicts.has(x.id)).sort((a,b)=>a.id-b.id),conflicts:conflicts.size};
+}
 const RATES="https://everloot.app/api/rollups/drops",MAX_RATE_PAGES=12;
 function parseRate(r,asOf){
  if(!r||r.public!==true||!positive(r.itemId)||!positive(r.kills)||!positive(r.drops)||r.drops>r.kills||!positive(r.reporters)||r.reporters<3||r.reporters>r.kills||typeof r.rate!=="number"||!Number.isFinite(r.rate)||r.rate<=0||r.rate>1||Math.abs(r.rate-r.drops/r.kills)>0.005)return null;
@@ -113,11 +126,11 @@ async function run(){
   return JSON.parse(body);
  });
  let enriched=result;if(process.argv[3]){try{enriched=attachSourceHints(result,JSON.parse(fs.readFileSync(process.argv[3],"utf8")));console.log("Exact observed source metadata matches:",enriched.sourceHintMatches);}catch(e){console.warn("Source metadata unavailable; live evidence retained:",e.message);}}
- if(process.argv[4]){try{enriched=attachPinnedVendorHints(enriched,JSON.parse(fs.readFileSync(process.argv[4],"utf8")));console.log("Pinned observed vendor matches:",enriched.pinnedVendorMatches,"conflicts:",enriched.pinnedVendorConflicts);}catch(e){console.warn("Pinned vendor metadata unavailable:",e.message);}}
+ if(process.argv[4]){try{const db=JSON.parse(fs.readFileSync(process.argv[4],"utf8"));enriched=attachPinnedVendorHints(enriched,db);enriched.pinnedProcRates=pinnedProcRates(db);console.log("Pinned proc rate records:",enriched.pinnedProcRates.rows.length,"conflicts:",enriched.pinnedProcRates.conflicts);console.log("Pinned observed vendor matches:",enriched.pinnedVendorMatches,"conflicts:",enriched.pinnedVendorConflicts);}catch(e){console.warn("Pinned vendor metadata unavailable:",e.message);}}
  enriched=await collectRates(enriched,async offset=>{const url=new URL(RATES);url.search=new URLSearchParams({limit:String(LIMIT),offset:String(offset)});const res=await fetch(url,{signal:AbortSignal.timeout(12000),redirect:"error",headers:{accept:"application/json"}});if(!res.ok)throw Error("HTTP "+res.status);const body=await res.text();if(body.length>4000000)throw Error("oversized response");return JSON.parse(body);});
  console.log("Everloot measured rate join:",JSON.stringify(enriched.rateAudit));
  fs.writeFileSync(out,JSON.stringify(enriched,null,2)+"\n");
  console.log("Everloot observations:",result.rows.length,"pages:",result.pages,"complete:",result.complete,"reason:",result.reason||"none","as of:",result.dataAsOf);
 }
-module.exports={collect,parseEdge,attachSourceHints,attachPinnedVendorHints,parseRate,collectRates};
+module.exports={collect,parseEdge,attachSourceHints,attachPinnedVendorHints,pinnedProcRates,parseRate,collectRates};
 if(require.main===module)run().catch(e=>{console.error(e.message);process.exitCode=1;});
