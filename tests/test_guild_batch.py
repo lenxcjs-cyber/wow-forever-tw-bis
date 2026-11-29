@@ -128,6 +128,29 @@ class BatchValidation(unittest.TestCase):
             (folder/"items.json").write_bytes(raw+b" ")
             with self.assertRaisesRegex(ValueError,"manifest mismatch"):
                 batch.load_proc_metadata(folder)
+    def test_effect_coverage(self):
+        import json,tempfile
+        root=Path(__file__).resolve().parents[1]
+        coverage=batch.load_effect_coverage(root/"engine-effect-coverage.json")
+        self.assertIn(19323,coverage["missingItemIds"])
+        self.assertIn(1899,coverage["missingEnchantIds"])
+        request=fixture()["cases"][0]["request"]
+        gear=batch.get_player(request)["equipment"]["items"]
+        gear[14]={"id":19323,"enchant":1899}
+        self.assertEqual(batch.effect_coverage(request,coverage),{"missingEffectItemIds":[19323],"missingEffectEnchantIds":[1899]})
+        gear[14]={"id":99999999}
+        self.assertEqual(batch.effect_coverage(request,coverage),{"missingEffectItemIds":[],"missingEffectEnchantIds":[]})
+        with tempfile.TemporaryDirectory() as directory:
+            path=Path(directory)/"missing.json"
+            self.assertIsNone(batch.load_effect_coverage(path))
+            data={"format":"tomb-engine-effect-coverage/1","commit":batch.COMMIT,"missingItemIds":[19323,19323],"missingEnchantIds":[1899]}
+            path.write_text(json.dumps(data))
+            with self.assertRaisesRegex(ValueError,"coverage IDs"):
+                batch.load_effect_coverage(path)
+            data["missingItemIds"]=[19323];data["commit"]="wrong"
+            path.write_text(json.dumps(data))
+            with self.assertRaisesRegex(ValueError,"version mismatch"):
+                batch.load_effect_coverage(path)
     def test_bad_suffix_and_scope(self):
         data=fixture()
         batch.get_player(data["cases"][1]["request"])["equipment"]["items"][0]["randomSuffix"]=-2147483648

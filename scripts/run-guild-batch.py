@@ -4,6 +4,7 @@ Usage: python3 scripts/run-guild-batch.py /path/to/wowsimcli batch.json result.j
 Special weapon batches require native-engine-dir containing the published manifest.json and items.json.
 Download both from https://lenxcjs-cyber.github.io/wow-forever-tw-bis/native-engine/ (append each filename).
 The index is checked against the pinned engine commit and manifest checksum; local CLI identity is not independently attested.
+Keep engine-effect-coverage.json in the repository root to report known missing effects; without it coverage remains unknown.
 Requires Python 3.10+, local CLI v1.0.12 and its normal runtime data.
 This runs locally, not in GitHub Pages. Only compare within each encounter.
 Input and output contain character configurations: share only if intended.
@@ -176,6 +177,18 @@ def metrics(raw,request,sid,allow_zero=False):
     if key not in out or not allow_zero and out[key]==0:raise ValueError("Missing valid role metric; baseline must be positive")
     if sid in TANKS and not {"dtps","death"}<=out.keys():raise ValueError("Missing tank survival metrics")
     return {"metrics":out,"iterations":n,"duration":duration}
+def load_effect_coverage(path):
+    path=Path(path)
+    if not path.exists():return None
+    value=json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(value,dict) or value.get("format")!="tomb-engine-effect-coverage/1" or value.get("commit")!=COMMIT:raise ValueError("Effect coverage version mismatch")
+    for key in ("missingItemIds","missingEnchantIds"):
+        ids=value.get(key)
+        if not isinstance(ids,list) or not ids or any(type(x) is not int or not 0<x<=2147483647 for x in ids) or len(set(ids))!=len(ids):raise ValueError("Invalid effect coverage IDs")
+    return {key:set(value[key]) for key in ("missingItemIds","missingEnchantIds")}
+def effect_coverage(request,coverage):
+    gear=get_player(request)["equipment"]["items"]
+    return {"missingEffectItemIds":sorted({x.get("id",0) for x in gear}&coverage["missingItemIds"]),"missingEffectEnchantIds":sorted({x.get("enchant",0) for x in gear}&coverage["missingEnchantIds"])}
 def run(cli,source,dest,metadata_dir=None):
     cli=Path(cli).resolve();source=Path(source).resolve();dest=Path(dest).resolve()
     if source==dest:raise ValueError("Input and output must differ")
@@ -186,6 +199,8 @@ def run(cli,source,dest,metadata_dir=None):
     result={"format":"tomb-guild-results/1","commit":COMMIT,"spec":sid,"inputSha256":hashlib.sha256(raw).hexdigest(),"scenarios":list(dict.fromkeys(c["scenario"] for c in cases)),"expectedCases":len(cases),"cases":[],"finished":False}
     policy=proc_policy(data.get("procComparison"))
     if policy:result["procComparison"]=policy
+    coverage=load_effect_coverage(Path(__file__).resolve().parents[1]/"engine-effect-coverage.json")
+    if coverage is not None:result["effectCoverageCommit"]=COMMIT
     def save():
         temp=dest.with_suffix(dest.suffix+".tmp")
         temp.write_text(json.dumps(result,ensure_ascii=False,allow_nan=False,indent=2),encoding="utf-8");temp.replace(dest)
@@ -199,6 +214,7 @@ def run(cli,source,dest,metadata_dir=None):
                 path.write_text(json.dumps(req,allow_nan=False),encoding="utf-8")
                 proc=subprocess.run([str(cli),"sim","--infile",str(path)],capture_output=True,text=True,timeout=180,check=True)
                 row.update(metrics(json.loads(proc.stdout),req,sid,allow_zero=case["variant"]>0))
+                if coverage is not None:row.update(effect_coverage(req,coverage))
             except (OSError,ValueError,TypeError,KeyError,subprocess.SubprocessError) as e:row["error"]=type(e).__name__
             result["cases"].append(row);save()
             print(row["scenario"],row["name"],row.get("error","OK"),flush=True)

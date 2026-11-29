@@ -2,6 +2,16 @@
 const assert=require("node:assert/strict"),fs=require("node:fs"),vm=require("node:vm");
 const read=p=>fs.readFileSync(p,"utf8");
 const data=JSON.parse(read("weapon-proc-evidence.json")),m=data.unstoppableForce;
+const coverage=JSON.parse(read("engine-effect-coverage.json"));
+assert.equal(coverage.format,"tomb-engine-effect-coverage/1");
+assert.equal(coverage.commit,"3b9c125a9b1387cd53ce2bb12969e0c6b54b813e");
+const js=read("guild-tools.js");
+for(const [name,key] of [["combatMissingItemEffects","missingItemIds"],["combatMissingEnchantEffects","missingEnchantIds"]]){
+ const marker="const "+name+"=new Set(",i=js.indexOf(marker),j=js.indexOf(");",i);
+ assert.ok(i>=0&&j>i);
+ assert.deepEqual(coverage[key],JSON.parse(js.slice(i+marker.length,j)));
+ assert.equal(new Set(coverage[key]).size,coverage[key].length);
+}
 const guild=read("guild-tools.js"),start=guild.indexOf("function catalogVerifiedMace("),end=guild.indexOf("const catalogPhaseCutoff",start);
 assert(start>=0&&end>start);
 const item=new Function(guild.slice(start,end)+";return catalogVerifiedMace({});")();
