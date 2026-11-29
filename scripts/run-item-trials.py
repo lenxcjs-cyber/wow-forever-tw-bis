@@ -50,7 +50,7 @@ def candidate_plans(request,sid,formal,research,metadata,limit=2):
         plans.append(((key[0],0 if slot=="Trinket" else 1,key[1],pos),record,control,variant))
     return [(r,a,b) for _,r,a,b in sorted(plans,key=lambda x:x[0])[:limit]]
 
-def weapon_plans(request,sid,formal,metadata,limit=3):
+def weapon_plans(request,sid,formal,metadata,limit=3,research=()):
     """Keep weapon family, hand configuration, rotation and all other slots fixed."""
     if not isinstance(metadata,dict):return []
     p=sets.player(request);gear=p.get("equipment",{}).get("items",[])
@@ -83,7 +83,8 @@ def weapon_plans(request,sid,formal,metadata,limit=3):
         a,d=base;label=position(a,pos)
         if label is None:continue
         blocked=set(ids)-{old};pool=[]
-        for x in formal:
+        for x in [*formal,*research]:
+            tier=x.get("nativeResearchOnly") is True
             i=sets.num(x.get("id"))
             if i<=0 or i==old or i in blocked or sets.quest_choice_conflict(i,blocked) or x.get("item_class")!="Weapon" or sets.num(x.get("estimated")) or x.get("required_reputation") or x.get("required_skill") or x.get("required_profession") or sid not in x.get("allowedSpecs",[]) or label not in x.get("allowedWeaponPositions",{}).get(sid,[]):continue
             new=data(i)
@@ -92,14 +93,14 @@ def weapon_plans(request,sid,formal,metadata,limit=3):
             # Same family (including dagger vs sword), legal hand, and same ranged type.
             if position(b,pos)!=label or (a[0],a[2],a[4])!=(b[0],b[2],b[4]):continue
             special=bool(x.get("pinnedProcRate")) or bool(x.get("effects")) and str(x.get("effects")).strip().lower() not in ("","none","0","[]","{}")
-            key=(not special,abs(e[1]-d[1]),-sets.num(x.get("quality")),i)
+            key=(tier,not special,abs(e[1]-d[1]),-sets.num(x.get("quality")),i)
             pool.append((key,x,e))
         if not pool:continue
         key,x,e=min(pool,key=lambda v:v[0]);i=sets.num(x["id"])
         control=copy.deepcopy(request);variant=copy.deepcopy(request)
         sets.player(control)["equipment"]["items"][pos]={"id":old}
         sets.player(variant)["equipment"]["items"][pos]={"id":i}
-        row={"spec":sid,"slot":label,"position":pos,"baseId":old,"baseName":d[0],"itemId":i,"itemName":e[0],"researchCandidate":False,"baseIlvl":d[1],"itemIlvl":e[1],"weaponTrial":True,"specialCandidate":not key[0]}
+        row={"spec":sid,"slot":label,"position":pos,"baseId":old,"baseName":d[0],"itemId":i,"itemName":e[0],"researchCandidate":key[0],"baseIlvl":d[1],"itemIlvl":e[1],"weaponTrial":True,"specialCandidate":not key[1]}
         plans.append((row,control,variant))
     return plans[:limit]
 
@@ -129,7 +130,7 @@ def run(cli,root,site):
             try:
                 request=read(file)
                 plans=candidate_plans(request,sid,formal,research,metadata)
-                weapons=weapon_plans(request,sid,formal,metadata)
+                weapons=weapon_plans(request,sid,formal,metadata,research=[x for x in research if x.get("nativeResearchOnly") is True])
                 for row,a,b in plans+weapons:row.update(scenario="guild-boss",baseLabel=c.get("label"),researchOnly=True)
                 if len(plans)>len(best) or len(plans)==len(best) and sum(not x[0]["researchCandidate"] for x in plans)>sum(not x[0]["researchCandidate"] for x in best):best=plans
                 if len(weapons)>len(best_weapons) or len(weapons)==len(best_weapons) and sum(x[0]["specialCandidate"] for x in weapons)>sum(x[0]["specialCandidate"] for x in best_weapons):best_weapons=weapons

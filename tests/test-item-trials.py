@@ -39,5 +39,7 @@ class Trials(unittest.TestCase):
             self.assertEqual([i for i in range(17) if ga[i]!=gb[i]],[pos])
             self.assertEqual(ga[pos],{"id":r["baseId"]});self.assertEqual(gb[pos],{"id":r["itemId"]})
         self.assertEqual(m.weapon_plans(req,"spec-10",[item(6,["主手"]),item(7,["主手"])],meta),[])
+        r=m.weapon_plans(req,"spec-10",[],meta,research=[{**item(4,["主手"]),"nativeResearchOnly":True}])
+        self.assertEqual(len(r),1);self.assertTrue(r[0][0]["researchCandidate"])
 
 if __name__=="__main__":unittest.main()

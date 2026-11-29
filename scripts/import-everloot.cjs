@@ -161,6 +161,27 @@ function nativeResearchArmor(x,stat,native){
  if(!base)return null;
  return {id:stat.id,name:stat.name,item_class:"Armor",slot,subclass,item_level:stat.itemLevel,quality:native.quality??0,required_level:level,class_mask:classes.reduce((m,c)=>m|(1<<(c-1)),0),item_set:setName,source_summary:x.source_summary,estimated:0,nativeResearchOnly:true,healing:base.stats[4]>base.stats[5]?base.stats[4]:0,...stat.stats};
 }
+function nativeResearchWeapon(x,stat,native){
+ if(!x||!stat||!native||Number(x.id)!==stat.id||native.id!==stat.id||stat.phase!=="phase-1"||stat.layout!=="base-scaling-map"||x.item_class!=="Weapon"||x.catalogConflict||x.required_reputation||x.required_skill||x.required_profession||stat.randomSuffixOptions||native.requiredProfession||native.limitCategory||native.sources?.some(v=>v?.rep||v?.pvp)||![0,1].includes(native.factionRestriction??0))return null;
+ const level=native.reqLvl??0,classes=native.classAllowlist??[];
+ if(!Number.isSafeInteger(level)||level<0||level>60||!Number.isSafeInteger(stat.itemLevel)||stat.itemLevel<=0||!Array.isArray(classes)||classes.some(c=>![1,2,3,4,5,7,8,9,11].includes(c))||native.setId||native.setName||!stat.weapon)return null;
+ const hand=native.handType??0,w=native.weaponType??0,r=native.rangedWeaponType??0;
+ let slot,subclass;
+ if(native.type===13&&[1,2,3,4].includes(hand)&&[1,2,3,4,6,8,9].includes(w)){
+  slot={1:"Main Hand",2:"One-Hand",3:"Off Hand",4:"Two-Hand"}[hand];
+  const family={1:"Axe",4:"Mace",9:"Sword"}[w];
+  subclass=family?(hand===4?"Two-Handed ":"One-Handed ")+family:({2:"Dagger",3:"Fist Weapon",6:"Polearm",8:"Staff"}[w]);
+  if([6,8].includes(w)&&hand!==4||[2,3].includes(w)&&hand===4)return null;
+ }else if(native.type===14&&[1,2,3,4,5].includes(r)){
+  slot=r===4?"Thrown":"Ranged";subclass={1:"Bow",2:"Crossbow",3:"Gun",4:"Thrown",5:"Wand"}[r];
+ }else return null;
+ // Never substitute an item with contradictory slot or weapon family metadata.
+ if(x.slot!==slot||x.subclass!==subclass)return null;
+ const base=pinnedBaseStats(native);
+ if(!base)return null;
+ const proc=pinnedProcRates({items:[native]}).rows[0]||null;
+ return {id:stat.id,name:stat.name,item_class:"Weapon",slot,subclass,item_level:stat.itemLevel,quality:native.quality??0,required_level:level,class_mask:classes.reduce((m,c)=>m|(1<<(c-1)),0),item_set:"",source_summary:x.source_summary,estimated:0,nativeResearchOnly:true,healing:base.stats[4]>base.stats[5]?base.stats[4]:0,...stat.stats,dps:stat.weapon.dps,speed:stat.weapon.speed,damage_min:stat.weapon.min,damage_max:stat.weapon.max,pinnedProcRate:proc};
+}
 function pinnedProcRates(db){
  if(!Array.isArray(db?.items))throw Error("invalid pinned item registry");
  const kinds={1:"ppm",2:"chance",ProcRateKindPpm:"ppm",ProcRateKindChance:"chance"};
@@ -264,5 +285,5 @@ async function run(){
  fs.writeFileSync(out,JSON.stringify(enriched,null,2)+"\n");
  console.log("Everloot observations:",result.rows.length,"pages:",result.pages,"complete:",result.complete,"reason:",result.reason||"none","as of:",result.dataAsOf);
 }
-module.exports={collect,parseEdge,attachSourceHints,attachPinnedVendorHints,attachPinnedQuestHints,pinnedProcRates,pinnedStatAudit,nativeResearchArmor,parseRate,collectRates,collectItemFacts};
+module.exports={collect,parseEdge,attachSourceHints,attachPinnedVendorHints,attachPinnedQuestHints,pinnedProcRates,pinnedStatAudit,nativeResearchArmor,nativeResearchWeapon,parseRate,collectRates,collectItemFacts};
 if(require.main===module)run().catch(e=>{console.error(e.message);process.exitCode=1;});

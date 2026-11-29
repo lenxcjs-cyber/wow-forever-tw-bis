@@ -23,17 +23,20 @@ if(process.argv[2])try{
 const byStatId=new Map((statAudit?.rows||[]).map(r=>[String(r.id),r]));
 const nativeResearch=[];
 if(statAudit&&nativeDb){
- const index=new Map(nativeDb.items.map(x=>[x.id,x])),convert=require("./import-everloot.cjs").nativeResearchArmor;
+ const index=new Map(nativeDb.items.map(x=>[x.id,x])),{nativeResearchArmor,nativeResearchWeapon}=require("./import-everloot.cjs");
  for(const {item:x} of researchRows){
   // Bypass only estimated-number restriction for this separate research tier.
   if(!api.catalogPlanSourceAllowed({...x,estimated:0})||!x.observedAcquisition?.length)continue;
+  const convert=x.item_class==="Weapon"?nativeResearchWeapon:nativeResearchArmor;
   const r=convert(x,byStatId.get(String(x.id)),index.get(Number(x.id)));if(!r)continue;
   r.allowedSpecs=Array.from({length:28},(_,i)=>({id:"spec-"+(i+1)})).filter(spec=>!api.catalogRoleReason(spec.id,x)&&!api.catalogRoleReason(spec.id,r)&&api.gearCatalogEligible(spec,r,raw.prof)).map(spec=>spec.id);
-  if(r.allowedSpecs.length)nativeResearch.push(r);
+  if(r.item_class==="Weapon")r.allowedWeaponPositions=Object.fromEntries(specs.filter(spec=>r.allowedSpecs.includes(spec.id)).map(spec=>[spec.id,["主手","副手","雙手武器","遠程"].filter(pos=>api.gearCatalogEligible(spec,x,raw.prof,pos)&&api.gearCatalogEligible(spec,r,raw.prof,pos))]).filter(([,positions])=>positions.length));
+  if(r.allowedSpecs.length&&(r.item_class!=="Weapon"||Object.keys(r.allowedWeaponPositions).length))nativeResearch.push(r);
  }
 }
 fs.writeFileSync("acquisition-native-research.json",JSON.stringify({format:"tomb-native-research/1",build:raw.meta.client_build,commit:statAudit?.commit??null,scope:"simulation only; not TW verified or formal BiS",items:nativeResearch})+"\n");
-console.log("Native research armor candidates:",nativeResearch.length,"set pieces:",nativeResearch.filter(x=>x.item_set).length);
+console.log("Native research armor candidates:",nativeResearch.filter(x=>x.item_class==="Armor").length,"set pieces:",nativeResearch.filter(x=>x.item_set).length);
+console.log("Native research weapon candidates:",nativeResearch.filter(x=>x.item_class==="Weapon").length);
 const facts=snapshot?.itemFacts?.build===raw.meta.client_build&&Array.isArray(snapshot.itemFacts.rows)?snapshot.itemFacts.rows:[];
 const byFactId=new Map();
 for(const r of facts){const k=String(r.id),rows=byFactId.get(k)||[];rows.push(r);byFactId.set(k,rows);}

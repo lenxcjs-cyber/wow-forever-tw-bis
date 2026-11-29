@@ -1,5 +1,5 @@
 const assert=require("node:assert/strict");
-const {collect,parseEdge,attachSourceHints,attachPinnedVendorHints,attachPinnedQuestHints,pinnedProcRates,pinnedStatAudit,nativeResearchArmor,parseRate,collectRates,collectItemFacts}=require("../scripts/import-everloot.cjs");
+const {collect,parseEdge,attachSourceHints,attachPinnedVendorHints,attachPinnedQuestHints,pinnedProcRates,pinnedStatAudit,nativeResearchArmor,nativeResearchWeapon,parseRate,collectRates,collectItemFacts}=require("../scripts/import-everloot.cjs");
 const asOf="2026-11-29T00:00:00.000Z",now=Date.parse(asOf),row={fromKind:"item",fromId:11684,rel:"dropped_by",toKind:"npc",toId:9019,evidence:"observed",installs:3,lastSeen:"2026-11-28T00:00:00Z"};
 const page=(offset,edges,next=null,total=edges.length+offset)=>({dataAsOf:asOf,offset,edges,next,total,unreachable:false});
 (async()=>{
@@ -119,4 +119,11 @@ const x={id:100,name:"Fixture",slot:"Head",item_class:"Armor",estimated:1,source
 const native={id:100,name:x.name,type:1,armorType:4,phase:1,reqLvl:60,scalingOptions:{"0":{ilvl:60,stats:{"0":12}}}};
 const stat=pinnedStatAudit([x],{items:[native]}).rows[0];const r=nativeResearchArmor(x,stat,native);assert.equal(r.strength,12);assert.equal(r.nativeResearchOnly,true);assert.equal(r.subclass,"Plate");assert.equal(nativeResearchArmor(x,stat,{...native,factionRestriction:2}),null);assert.equal(nativeResearchArmor(x,stat,{...native,type:3}),null);assert.equal(nativeResearchArmor(x,stat,{...native,requiredProfession:4}),null);assert.equal(nativeResearchArmor(x,{...stat,randomSuffixOptions:true},native),null);
 console.log("PASS: native-only research armor uses actual pinned stats without admitting Classic estimates");
+}
+
+{
+const x={id:101,name:"Fixture Mace",slot:"Two-Hand",subclass:"Two-Handed Mace",item_class:"Weapon",estimated:1,source_summary:"observed"};
+const native={id:101,name:x.name,type:13,handType:4,weaponType:4,phase:1,reqLvl:60,weaponSpeed:3,scalingOptions:{"0":{ilvl:60,stats:{"0":12},weaponDamageMin:30,weaponDamageMax:60}}};
+const stat=pinnedStatAudit([x],{items:[native]}).rows[0],r=nativeResearchWeapon(x,stat,native);assert.equal(r.dps,15);assert.equal(r.nativeResearchOnly,true);assert.equal(r.strength,12);assert.equal(nativeResearchWeapon(x,stat,{...native,handType:2}),null);assert.equal(nativeResearchWeapon(x,stat,{...native,factionRestriction:2}),null);assert.equal(nativeResearchWeapon(x,stat,{...native,setId:7}),null);assert.equal(nativeResearchWeapon(x,{...stat,weapon:null},native),null);assert.equal(nativeResearchWeapon({...x,subclass:"Two-Handed Sword"},stat,native),null);
+console.log("PASS: phase-one observed native weapon research, exact hand and family");
 }
