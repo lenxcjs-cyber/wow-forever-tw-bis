@@ -77,16 +77,21 @@ def slot_candidates(index,slot,subclass,cross_armor=False):
         return [x for armor in ARMOR_ORDER for x in index.get((slot,armor),[])]
     return index.get((slot,subclass),[])
 
-def set_plan(request,spec_id,items,registry,excluded=(),prepared=None,ep=None):
+def set_plan(request,spec_id,items,registry,excluded=(),prepared=None,ep=None,diagnostics=None):
+    def note(reason):
+        if diagnostics is not None:diagnostics[reason]=diagnostics.get(reason,0)+1
     p=player(request);gear=p.get("equipment",{}).get("items",[])
-    if len(gear)!=17 or p.get("enableItemSwap") or any(x.get("id") for x in p.get("itemSwap",{}).get("items",[]) if isinstance(x,dict)) or '"itemSwap":' in json.dumps(p.get("rotation",{})):return None
+    if len(gear)!=17 or p.get("enableItemSwap") or any(x.get("id") for x in p.get("itemSwap",{}).get("items",[]) if isinstance(x,dict)) or '"itemSwap":' in json.dumps(p.get("rotation",{})):
+        note("unsupported_equipment_or_swap");return None
     initial_ids=[num(x.get("id")) for x in gear if x.get("id")]
-    if not compatible_gear_ids(initial_ids):return None
+    if not compatible_gear_ids(initial_ids):
+        note("duplicate_or_exclusive_baseline");return None
     cls=CLASSES[int(spec_id.split("-")[1])-1]
     index,classes,allowed=prepared if prepared is not None else prepare_catalog(items)
     sets,scatter,class_sets=classes[cls]
     equipped=[index.get(num(x.get("id"))) for x in gear]
-    if any(x is None and gear[i].get("id") for i,x in enumerate(equipped)):return None
+    if any(x is None and gear[i].get("id") for i,x in enumerate(equipped)):
+        note("missing_baseline_catalog_item");return None
     current=equipped[:14]
     # The engine treats Name and AlternativeName as one registered set.
     # Merge their pools before ranking, and reject ambiguous alias ownership.
@@ -100,7 +105,8 @@ def set_plan(request,spec_id,items,registry,excluded=(),prepared=None,ep=None):
     for registered,group in registry_aliases:
         name=registered.get("name")
         if not isinstance(name,str) or not name.strip() or not group or group.intersection(excluded) or any(owners[a]!=1 for a in group):continue
-        if not profession_allowed(registered,p):continue
+        if not profession_allowed(registered,p):
+            note("profession_restricted");continue
         # Fixed weapon/relic slots cannot be used in an honest zero-piece control.
         if any(x and item_set(x) in group for x in equipped[14:]):continue
         thresholds=sorted({num(b.get("pieces")) for b in registered.get("bonuses",[]) if 1<=num(b.get("pieces"))<=14})
@@ -113,6 +119,9 @@ def set_plan(request,spec_id,items,registry,excluded=(),prepared=None,ep=None):
         generic=sum(bool(slot_candidates(available,SLOTS[i],old.get("subclass"),bool(weights))) for i,old in enumerate(current) if old)
         if worn_count or class_count or generic>=min(thresholds):
             order.append(((-worn_count,-class_count,-generic,name),registered,group,thresholds,available))
+        elif available:
+            note("insufficient_compatible_set_positions")
+    if not order:note("no_candidate_set")
     order.sort(key=lambda x:x[0])
     for _,registered,group,thresholds,available in order:
         name=registered["name"]
@@ -133,11 +142,14 @@ def set_plan(request,spec_id,items,registry,excluded=(),prepared=None,ep=None):
                 candidate_id=num(x["id"])
                 return candidate_id not in blocked and not quest_choice_conflict(candidate_id,blocked)
             candidates=[x for x in slot_candidates(available,slot,old.get("subclass"),bool(weights)) if compatible(x)]
-            if not candidates:continue
+            if not candidates:
+                if old_set:note("missing_admitted_set_replacement")
+                continue
             # Prefer role-specific verified partial EP; otherwise nearest item level.
             key=lambda x:(-ep_score(x,weights),abs(num(x.get("item_level"))-num(old.get("item_level"))),-num(x.get("quality")),num(x["id"]))
-            if old_set and not any(num(x["id"])==old_id for x in candidates):continue
-            chosen=old if old_set else min(candidates,key=key)
+            # An unadmitted worn set piece may be replaced by a different
+            # admitted piece of the same set, just like an unadmitted scatter.
+            chosen=old if old_set and any(num(x["id"])==old_id for x in candidates) else min(candidates,key=key)
             if not old_set and item_set(old):continue # do not remove another set
             # The original non-set item is only a positional reference.
             # Both tested alternatives may be admitted even if that original
@@ -146,7 +158,8 @@ def set_plan(request,spec_id,items,registry,excluded=(),prepared=None,ep=None):
             if old_set or weights or not old_admitted:
                 alternatives=[x for x in slot_candidates(scatter,slot,old.get("subclass"),bool(weights)) if compatible(x)]
                 if not old_set and old_admitted and compatible(old):alternatives.append(old)
-                if not alternatives:continue
+                if not alternatives:
+                    note("missing_scatter_control");continue
                 loose=min(alternatives,key=key)
             else:
                 if not compatible(old):continue
@@ -154,9 +167,11 @@ def set_plan(request,spec_id,items,registry,excluded=(),prepared=None,ep=None):
             used.update((num(chosen["id"]),num(loose["id"])))
             positions.append((i,chosen,loose,ep_score(loose,weights)-ep_score(chosen,weights) if weights else abs(num(chosen.get("item_level"))-num(loose.get("item_level")))))
         worn={i for i,x in enumerate(current) if x and item_set(x) in group}
-        if not worn<={i for i,_,_,_ in positions}:continue
+        if not worn<={i for i,_,_,_ in positions}:
+            note("cannot_remove_all_worn_set_pieces");continue
         possible=[n for n in thresholds if n<=len(positions)]
-        if not possible:continue
+        if not possible:
+            note("no_reachable_set_threshold");continue
         swapped=p.get("itemSwap",{}).get("items",[])
         if any(i<len(swapped) and swapped[i].get("id") for i,_,_,_ in positions):continue
         positions.sort(key=lambda x:(x[3],x[0]))
@@ -171,7 +186,8 @@ def set_plan(request,spec_id,items,registry,excluded=(),prepared=None,ep=None):
             if not compatible_gear_ids(ids) or any(i not in index for i in ids):break
             if sum(item_set(index[i]) in group for i in ids)!=count:break
             cases.append((count,req))
-        if len(cases)!=1+len(possible)+len(adjacent):continue
+        if len(cases)!=1+len(possible)+len(adjacent):
+            note("invalid_control_equipment");continue
         return {"name":name,"setId":registered.get("id"),"source":registered.get("source"),"thresholds":possible,"registeredThresholds":thresholds,"adjacentCounts":adjacent,"cases":cases,"positions":[i for i,_,_,_ in positions],"crossArmor":bool(weights),"requiredProfession":registered.get("requiredProfession"),"epProfile":{k:ep[k] for k in ("label","source","declaration","catalogWeights","omitted") if k in ep} if weights else None,"items":[{"slot":SLOTS[i],"position":i,"setId":num(yes["id"]),"scatterId":num(no["id"]),"setArmor":yes.get("subclass"),"scatterArmor":no.get("subclass"),"setScore":ep_score(yes,weights) if weights else None,"scatterScore":ep_score(no,weights) if weights else None} for i,yes,no,_ in positions]}
     return None
 
@@ -223,7 +239,7 @@ def run(cli,root,site):
     coverage=batch.load_effect_coverage(site/"engine-effect-coverage.json")
     metadata=set_trial_metadata(site)
     results=[];jobs=[];seen=set();prepared=prepare_catalog(catalog["items"],admitted["items"]);ep_by_spec={}
-    planning={f"spec-{i}:{scenario}":{"spec":f"spec-{i}","scenario":scenario,"requestsExamined":0,"planningErrors":0,"plans":0} for i in range(1,29) for scenario in ("guild-boss","guild-50k","guild-5x50k")}
+    planning={f"spec-{i}:{scenario}":{"spec":f"spec-{i}","scenario":scenario,"requestsExamined":0,"planningErrors":0,"plans":0,"rejections":{}} for i in range(1,29) for scenario in ("guild-boss","guild-50k","guild-5x50k")}
     try:
         ep=read("ep-presets.json")
         if ep.get("commit")==mod.COMMIT:
@@ -240,7 +256,7 @@ def run(cli,root,site):
         try:
             request=read(file);excluded=set()
             for rank in range(3):
-                plan=set_plan(request,sid,catalog["items"],registry["sets"],excluded,prepared,profile_for(ep_by_spec,sid,case.get("label")))
+                plan=set_plan(request,sid,catalog["items"],registry["sets"],excluded,prepared,profile_for(ep_by_spec,sid,case.get("label")),diagnostics=diagnostic["rejections"])
                 if not plan:break
                 excluded.add(plan["name"])
                 row={"spec":sid,"scenario":scenario,"setName":plan["name"],"setId":plan["setId"],"source":plan["source"],"thresholds":plan["thresholds"],"registeredThresholds":plan["registeredThresholds"],"adjacentCounts":plan["adjacentCounts"],"positions":plan["positions"],"items":plan["items"],"epProfile":plan["epProfile"],"crossArmor":plan["crossArmor"],"requiredProfession":plan["requiredProfession"],"baseLabel":case.get("label"),"candidateRank":rank,"cases":[],"failed":[]}
@@ -252,6 +268,9 @@ def run(cli,root,site):
             continue
     start=time.monotonic()
     planned_cases=sum(len(cases) for _,cases in jobs)
+    rejections=Counter()
+    for diagnostic in planning.values():rejections.update(diagnostic["rejections"])
+    print("Set trial rejection reasons:",json.dumps(dict(rejections),sort_keys=True),flush=True)
     print("Set trial planning:",json.dumps({"admittedItems":len(allowed_ids),"plans":len(jobs),"plannedCases":planned_cases,"requestsExamined":sum(x["requestsExamined"] for x in planning.values()),"planningErrors":sum(x["planningErrors"] for x in planning.values())}),flush=True)
     def save(finished=False,stop_reason=""):
         dest=site/"set-trials.json";temp=dest.with_suffix(".tmp")

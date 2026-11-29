@@ -302,6 +302,29 @@ class PresetTests(unittest.TestCase):
                 self.assertIsNone(sets.set_plan(req,"spec-1",items,registry,prepared=sets.prepare_catalog(items,items[2:5]),ep=ep))
                 self.assertIsNone(sets.set_plan(req,"spec-1",items,registry,prepared=sets.prepare_catalog(items,items[3:]),ep=ep))
 
+    def test_unadmitted_worn_set_piece_can_use_admitted_alias_piece(self):
+        loader=importlib.util.spec_from_file_location("set_trials",SCRIPT.with_name("run-set-trials.py"))
+        sets=importlib.util.module_from_spec(loader);loader.loader.exec_module(sets)
+        def item(i,slot,name=""):
+            return {"id":i,"slot":slot,"item_class":"Armor","subclass":"Plate","item_set":name,
+                    "source_summary":"fixture","item_level":60,"quality":3,"required_level":60}
+        items=[item(1,"Head","Fixture"),item(2,"Shoulder","Fixture"),item(3,"Head","Fixture"),
+               item(4,"Head"),item(5,"Shoulder")]
+        gear=[{} for _ in range(17)];gear[0]={"id":1};gear[2]={"id":2}
+        req={"raid":{"parties":[{"players":[{"equipment":{"items":gear},"rotation":{"type":"TypeAPL"}}]}]}}
+        registry=[{"name":"Fixture","bonuses":[{"pieces":2}]}]
+        plan=sets.set_plan(req,"spec-1",items,registry,prepared=sets.prepare_catalog(items,items[1:]))
+        self.assertIsNotNone(plan)
+        self.assertEqual(plan["thresholds"],[2])
+        for n,case in plan["cases"]:
+            ids={x.get("id") for x in sets.player(case)["equipment"]["items"] if x.get("id")}
+            self.assertNotIn(1,ids)
+            self.assertEqual(len(ids & {2,3}),n)
+        reasons={}
+        self.assertIsNone(sets.set_plan(req,"spec-1",items,registry,prepared=sets.prepare_catalog(items,[]),diagnostics=reasons))
+        self.assertGreater(reasons.get("missing_admitted_set_replacement",0),0)
+        self.assertGreater(reasons.get("cannot_remove_all_worn_set_pieces",0),0)
+
     def test_ring_set_adjacent_counts(self):
         loader=importlib.util.spec_from_file_location("set_trials",SCRIPT.with_name("run-set-trials.py"))
         sets=importlib.util.module_from_spec(loader);loader.loader.exec_module(sets)
