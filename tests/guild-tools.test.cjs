@@ -1090,6 +1090,12 @@ assert.equal(closeRanks.best.name,"方案B");assert.equal(closeRanks.allComparab
 assert.equal(closeRanks.distinctBest,null);assert.equal(closeRanks.rivals[0].confirmed,false);
 assert.equal(closeRanks.rivals[0].delta,1);
 assert.equal(rankedScenario(coverageRows).distinctBest.name,"方案B");
+const adjustedBatch=rankedScenario(coverageRows.map(x=>x.variant===1?{...x,metrics:{dps:123,dpsStdev:50}}:x));
+assert.equal(adjustedBatch.best.name,"方案B");assert.equal(adjustedBatch.familyCritical,2.4);assert.equal(adjustedBatch.distinctBest,null);
+assert.equal(adjustedBatch.rivals[0].confirmed,false);
+const weakBase=rankedScenario(coverageRows.map(x=>x.variant===0?{...x,metrics:{dps:123,dpsStdev:50}}:x.variant===1?{...x,metrics:{dps:90,dpsStdev:50}}:x));
+assert.equal(weakBase.best.name,"方案B");assert.equal(weakBase.familyBaselineConfirmed,false);assert.equal(weakBase.rivals[0].confirmed,true);assert.equal(weakBase.distinctBest,null);
+
 const partialRanks=rankedScenario(coverageRows.slice(0,2));
 assert.equal(partialRanks.best.name,"方案A");assert.equal(partialRanks.allComparable,false);assert.equal(partialRanks.distinctBest,null);
 assert.equal(rankedScenario(coverageRows.map(x=>x.variant===1?{...x,error:true}:x)).distinctBest,null);
@@ -1146,6 +1152,15 @@ assert.equal(closeSet.rows[3].previousDelta,1);assert.equal(closeSet.rows[3].pre
 assert.equal(closeSet.distinctBest,null);assert.equal(closeSet.rivals.find(x=>x.pieces===3).confirmed,false);
 const distinctSet=confidence.nativeSetComparison({thresholds:[2,4],adjacentCounts:[1,3],cases:[cRow(0,1000),cRow(1,1000),cRow(2,1030),cRow(3,1040),cRow(4,1080)]},"dps");
 assert.equal(distinctSet.distinctBest.pieces,4);assert.equal(distinctSet.rows[3].previousConfirmed,true);
+const adjustedSet=confidence.nativeSetComparison({thresholds:[2,4],adjacentCounts:[1,3],cases:[cRow(0,1000),cRow(1,1000),cRow(2,1030),cRow(3,1040),cRow(4,1055)]},"dps");
+assert.equal(adjustedSet.rows[3].previousConfirmed,true);
+assert.equal(adjustedSet.bestConfirmed.pieces,4);
+assert.equal(adjustedSet.familyCritical,2.81);
+assert.equal(adjustedSet.distinctBest,null);
+assert.equal(adjustedSet.rivals.find(x=>x.pieces===3).confirmed,false);
+const unexpectedSet=confidence.nativeSetComparison({thresholds:[2],cases:[cRow(0,1000),cRow(2,1100),cRow(3,1010)]},"dps");
+assert.equal(unexpectedSet.allComparable,false);assert.equal(unexpectedSet.distinctBest,null);
+
 const tankSet=confidence.nativeSetComparison({thresholds:[2],adjacentCounts:[1],cases:[0,1,2].map((pieces)=>({pieces,duration:60,iterations:1000,metrics:{tps:100+pieces*30,tpsStdev:10,dtps:pieces===1?70:80,death:0}}))},"tank");
 assert.equal(tankSet.rows[1].confirmedWin,true);assert.equal(tankSet.rows[1].previousSurvival,false);
 assert.equal(tankSet.rows[1].previousConfirmed,false);assert.equal(tankSet.distinctBest,null);
