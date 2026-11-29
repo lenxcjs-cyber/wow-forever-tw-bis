@@ -169,9 +169,9 @@ const server=http.createServer((req,res)=>{
    try{
     await fixturePage.route("**/*",route=>route.request().url().startsWith(origin+"/")?route.continue():route.abort());
     const now=new Date().toISOString(),base={item_class:"Armor",slot:"Head",subclass:"Cloth",source_summary:"Drop in dungeon",source_types:["drop"],required_level:60,quality:3,spell_damage:12};
-    const fixture={...rawGear,items:[{...base,id:99881,name:"Observed caster fixture"},{...base,id:99882,name:"Unverified caster fixture",spell_damage:999},{...base,id:99883,name:"Future caster fixture",spell_damage:9999,release_phase:2}]};
+    const fixture={...rawGear,items:[{...base,id:99881,name:"Observed caster fixture"},{...base,id:99882,name:"Unverified caster fixture",spell_damage:999},{...base,id:99883,name:"Future caster fixture",spell_damage:9999,release_phase:2},{...base,id:99884,name:"Estimated observed fixture",spell_damage:99999,estimated:1}]};
     await fixturePage.route("**/gear-catalog.json",route=>route.fulfill({json:fixture}));
-    await fixturePage.route("**/everloot-acquisition.json",route=>route.fulfill({json:{format:"tomb-everloot-acquisition/1",scope:"global-not-tw-specific",source:"https://everloot.app/api/edges",license:"https://creativecommons.org/licenses/by-sa/4.0/",dataAsOf:now,rows:[{id:99881,rel:"dropped_by",kind:"npc",sourceId:9019,installs:3,lastSeen:now}]}}));
+    await fixturePage.route("**/everloot-acquisition.json",route=>route.fulfill({json:{format:"tomb-everloot-acquisition/1",scope:"global-not-tw-specific",source:"https://everloot.app/api/edges",license:"https://creativecommons.org/licenses/by-sa/4.0/",dataAsOf:now,rows:[{id:99881,rel:"dropped_by",kind:"npc",sourceId:9019,installs:3,lastSeen:now},{id:99884,rel:"dropped_by",kind:"npc",sourceId:9019,installs:3,lastSeen:now}]}}));
     await fixturePage.goto(origin+"/index.html");
     await fixturePage.locator("#class-select").selectOption(classFor["spec-19"]);await fixturePage.locator("#spec-select").selectOption("spec-19");
     await fixturePage.locator('#guild-tools button[data-tab="audit"]').click();
@@ -180,7 +180,13 @@ const server=http.createServer((req,res)=>{
     assert.equal(await head.getAttribute("data-featured-id"),"99881");
     assert.ok(await head.getByText("Unverified caster fixture",{exact:false}).count());
     assert.equal(await head.getByText("Future caster fixture",{exact:false}).count(),0);
-    console.log("PASS: real browser verified acquisition beats unverified score; future gear excluded");
+    assert.equal(await head.getByText("Estimated observed fixture",{exact:false}).count(),0);
+    await fixturePage.locator(".gt-audit-tools > summary").click();
+    const research=fixturePage.locator(".gt-observed-research");await research.locator("summary").click();
+    const estimated=research.locator('article[data-item-id="99884"]');await estimated.waitFor({state:"visible"});
+    assert.ok((await estimated.innerText()).includes("經典推定數值"));assert.ok((await estimated.innerText()).includes("9019"));assert.equal(await estimated.getByRole("button").count(),0);
+    assert.equal(await research.locator('article[data-item-id="99881"]').count(),0);
+    console.log("PASS: real browser verified acquisition beats unverified score; future gear excluded; observed research never ranked");
    }finally{await fixturePage.close();}
   }
   if(fs.existsSync(path.join(root,"gear-catalog.json"))){

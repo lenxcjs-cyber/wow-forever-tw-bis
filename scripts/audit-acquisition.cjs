@@ -2,13 +2,16 @@
 const fs=require("node:fs");
 const js=fs.readFileSync("guild-tools.js","utf8");
 function section(a,b){const start=js.indexOf(a),end=js.indexOf(b,start+a.length);if(start<0||end<0)throw Error("missing "+a);return js.slice(start,end);}
-const api=new Function(section("const rogueProfiles=","function syncWeaponCards")+section("const expandedGear=","let gearCatalogPromise=")+section("function catalogHitZeroEligible(","function catalogHitEquipment(")+";return {normalizeGearCatalog,catalogAcquisitionCoverage,validGearCatalog,catalogPlanSourceAllowed};")();
+const api=new Function(section("const rogueProfiles=","function syncWeaponCards")+section("const expandedGear=","let gearCatalogPromise=")+section("function catalogHitZeroEligible(","function catalogHitEquipment(")+";return {normalizeGearCatalog,catalogAcquisitionCoverage,catalogObservedResearch,validGearCatalog,catalogPlanSourceAllowed};")();
 const raw=JSON.parse(fs.readFileSync("gear-catalog.json","utf8")),snapshot=fs.existsSync("everloot-acquisition.json")?JSON.parse(fs.readFileSync("everloot-acquisition.json","utf8")):null;
 if(!api.validGearCatalog(raw))throw Error("invalid source catalog");
 const normalized=api.normalizeGearCatalog(raw,snapshot);
 const admitted=normalized.items.filter(x=>api.catalogPlanSourceAllowed(x));
 fs.writeFileSync("acquisition-admitted.json",JSON.stringify({format:"tomb-acquisition-admitted/1",build:raw.meta.client_build,items:admitted})+"\n");
 const report=api.catalogAcquisitionCoverage(normalized,snapshot);
+const research=api.catalogObservedResearch(normalized).map(({item:x,reason,routes})=>({id:x.id,name:x.name,slot:x.slot,requiredLevel:x.required_level??null,quality:x.quality??null,reason,routes:routes.map(r=>({rel:r.rel,kind:r.kind,sourceId:r.sourceId,installs:r.installs,lastSeen:r.lastSeen})),source:"https://everloot.app/database/items/"+x.id}));
+fs.writeFileSync("acquisition-research.json",JSON.stringify({format:"tomb-acquisition-research/1",build:raw.meta.client_build,scope:"global-not-tw-specific",dataAsOf:snapshot?.dataAsOf||null,credit:"Data from Everloot (https://everloot.app), CC BY-SA 4.0",items:research},null,2)+"\n");
+console.log("Observed research records:",research.length);
 fs.writeFileSync("acquisition-coverage.json",JSON.stringify(report,null,2)+"\n");
 console.log("Acquisition coverage:",JSON.stringify({...report,specs:undefined}));
 for(const s of report.specs)console.log(s.spec,"eligible",s.theory,"budget",s.budget,"position categories",s.positions.length);
