@@ -2866,6 +2866,7 @@ function nativeBrowserBatchJobs(batch,id,meta,n){
 function nativeBrowserView(parent,id){
  const c=box(parent,"站內原生實戰模擬","本機瀏覽器 WebAssembly 運算；角色 JSON 不傳送外部模擬服務。引擎載入及運算會消耗記憶體與 CPU。");
  const status=node("p","檢查站內引擎與固定版本裝備資料…","gt-muted"),templatePick=select([["","尚未載入範本"]]),area=node("textarea"),readyText=node("p","","gt-muted"),preview=node("div"),results=node("div"),scenario=select([["all","全部三種公會遭遇"],...Object.entries(guildScenarios).map(([k,v])=>[k,v.label])]),iterations=select([["50","50次快速測試"],["200","200次初步比較"],["1000","1000次正式比較"]]);
+ iterations.setAttribute("aria-label","原生迭代數");scenario.setAttribute("aria-label","實戰目標");templatePick.setAttribute("aria-label","原生構築範本");
  area.rows=6;area.placeholder='貼上 WoWSims Exporter /wse export 的完整 JSON，或個人 RaidSimRequest';area.setAttribute("aria-label","角色匯入 JSON");
  let manifest=null,metadata=null,templates=[],character=null,worker=null,active=0,ready=false,timer=null,partialReport=null;
  const upload=combatFileInput(area,status,"上傳角色 JSON");
