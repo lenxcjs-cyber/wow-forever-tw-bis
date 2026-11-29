@@ -2760,7 +2760,7 @@ function combatGearView(parent,id,build,nativeView){
   const valid=combatRequestPath(path,id);if(!valid)throw Error("請求檔案路徑不合法");const token=++requestRevision;
   const response=await fetch(valid,{cache:"no-cache"});if(!response.ok)throw Error("HTTP "+response.status);
   const content=await response.text();if(!c.isConnected||token!==requestRevision)return;combatRequestPlayer(combatReadJSON(content),id);
-  request.value=content;request.dispatchEvent(new Event("input",{bubbles:true}));details.open=true;msg.textContent="已載入原生案例請求；請確認天賦、技能與裝備後再匯出。";request.focus();request.scrollIntoView({block:"nearest"});
+  request.value=content;request.dispatchEvent(new Event("input",{bubbles:true}));details.open=true;msg.textContent="已載入原生案例請求；請確認天賦、技能與裝備後再匯出。";request.focus();request.scrollIntoView({block:"nearest"});return true;
  };
 }
 const nativeClassNames=["warrior","paladin","hunter","rogue","priest","shaman","mage","warlock","druid"];
@@ -3152,7 +3152,7 @@ function combatLab(){
    if(path){
     const download=node("a",requestPath?"下載完整原生 RaidSimRequest":"下載解析後的 SIML 設定範本");download.href=path;download.download=path.split("/").pop();
     const msg=node("p",requestPath?"完整請求為本案例實際送入原生 CLI 的設定。":"此檔由 SIML 設定解析而來，未保證與上方特殊 APL 執行完全一致。"+(typeof x.templateNote==="string"?x.templateNote:""),"gt-muted");
-    add(c,download,msg,button("載入此案例作為配裝範本",async()=>{try{if(loadGearTemplate)await loadGearTemplate(path);}catch(e){msg.textContent="讀取失敗："+e.message;}}));
+    const loadButton=button("載入此案例作為配裝範本",async()=>{loadButton.disabled=true;loadButton.setAttribute("aria-busy","true");msg.textContent="正在讀取原生案例請求…";try{if(!loadGearTemplate)throw Error("配裝編輯器未載入");const loaded=await loadGearTemplate(path);msg.textContent=loaded?"已載入原生案例請求":"已取消過期請求，保留目前資料";}catch(e){msg.textContent="讀取失敗："+e.message;}finally{loadButton.disabled=false;loadButton.removeAttribute("aria-busy");}});add(c,download,msg,loadButton);
    }
    const character=x.character||{};if(character.talents)add(c,node("p","天賦碼："+character.talents,"gt-muted"));if(character.race)add(c,node("p","種族："+character.race,"gt-muted"));
    if(x.nativeMetrics){

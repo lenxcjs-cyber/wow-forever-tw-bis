@@ -555,6 +555,7 @@ const server=http.createServer((req,res)=>{
   await lab.getByRole("button",{name:"載入此案例作為配裝範本"}).click();
   const gearArea=lab.getByRole("textbox",{name:"原生模擬請求"});
   await gearArea.waitFor({state:"visible"});
+  await page.waitForFunction(()=>{const el=document.querySelector('textarea[aria-label="原生模擬請求"]');try{return JSON.parse(el?.value||"null")?.raid?.parties?.[0]?.players?.[0]?.talentsString==="fixture";}catch(e){return false;}},null,{timeout:15000});
   assert.equal(JSON.parse(await gearArea.inputValue()).raid.parties[0].players[0].talentsString,"fixture");
   const unrankedBefore=JSON.parse(await lab.getByRole("textbox",{name:"模擬配裝 JSON"}).inputValue());
   await lab.getByRole("button",{name:"載入本站首列候選（非已驗證 BiS）"}).click();
