@@ -94,6 +94,33 @@ class BuildStatus(unittest.TestCase):
             self.assertEqual(d["stages"], {"wasm":"skipped","browser":"success"})
             put("combat-presets.json", {"commit":"wrong","cases":[case],"finished":True})
             self.assertEqual(status.build(root, SHA, "123", True)["coverage"]["nativePresetCases"], 0)
+    def test_bis_progress_distinguishes_unknown_and_zero(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            def put(name, value):
+                (root / name).write_text(json.dumps(value))
+            put("gear-catalog.json", {"meta":{"client_build":"fixture"},"items":[]})
+            put("acquisition-coverage.json", {"format":"tomb-acquisition-coverage/1","build":"fixture",
+                "specs":[{"spec":"spec-1","theory":12,"budget":0,"positions":["head"]}]})
+            put("bis-reference-sets.json", {"commit":PIN,"sets":[{"specs":["spec-1"],"items":[{}]*17}]})
+            put("ep-presets.json", {"commit":PIN,"profiles":[{"spec":"spec-1"}]})
+            put("combat-presets.json", {"commit":PIN,"cases":[{"spec":"spec-1","scenario":"guild-50k",
+                "iterations":100,"duration":60,"dps":120}],"failed":[{"spec":"spec-6"}]})
+            rows = status.build(root, SHA, "123", True)["bisProgress"]["specs"]
+            self.assertEqual(len(rows),28)
+            self.assertEqual(rows[0]["referenceSets"],1)
+            self.assertEqual(rows[0]["epProfiles"],1)
+            self.assertEqual(rows[0]["theoryCandidates"],12)
+            self.assertEqual(rows[0]["budgetCandidates"],0)
+            self.assertEqual(rows[0]["positionCategories"],1)
+            self.assertEqual(rows[0]["scenarioCases"]["guild-50k"],1)
+            self.assertEqual(rows[5]["nativeFailures"],1)
+            self.assertIsNone(rows[1]["budgetCandidates"])
+            self.assertTrue(all(not r["finalBisVerified"] for r in rows))
+            put("acquisition-coverage.json", {"format":"tomb-acquisition-coverage/1","build":"stale",
+                "specs":[{"spec":"spec-1","theory":12,"budget":0}]})
+            self.assertIsNone(status.build(root,SHA,"123",True)["bisProgress"]["specs"][0]["theoryCandidates"])
+
     def test_invalid_provenance(self):
         for sha, run in (("wrong","123"), (SHA,"a"), (SHA,"../123")):
             with self.assertRaises(ValueError):

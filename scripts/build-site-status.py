@@ -82,6 +82,49 @@ def result_coverage(presets, sets, trials, pinned):
             "setTrialSpecs": len({r["spec"] for r in comparisons}),
             "setTrialsFinished": trials.get("commit") == pinned and trials.get("finished") is True}
 
+def bis_progress(root, pinned, catalog_build, presets, sets, trials):
+    """Report evidence coverage, never claim that a reference is final BiS."""
+    refs = read(root, "bis-reference-sets.json")
+    ep = read(root, "ep-presets.json")
+    acquisition = read(root, "acquisition-coverage.json")
+    def pinned_rows(data, key):
+        rows = data.get(key)
+        return [r for r in rows if isinstance(r, dict)] if data.get("commit") == pinned and isinstance(rows, list) else []
+    reference_rows = pinned_rows(refs, "sets")
+    ep_rows = pinned_rows(ep, "profiles")
+    cases = [c for c in pinned_rows(presets, "cases")
+             if valid_spec(c.get("spec")) and valid_measurement(c, c.get("dps"))]
+    failed = pinned_rows(presets, "failed")
+    trial_rows = pinned_rows(trials, "trials")
+    acq_rows = acquisition.get("specs")
+    acq_valid = (acquisition.get("format") == "tomb-acquisition-coverage/1"
+                 and isinstance(catalog_build, str) and acquisition.get("build") == catalog_build
+                 and isinstance(acq_rows, list))
+    def nonnegative_integer(x):
+        return x if type(x) is int and x >= 0 else None
+    result = []
+    for n in range(1,29):
+        sid = f"spec-{n}"
+        rows = [c for c in cases if c.get("spec") == sid]
+        matching = [r for r in acq_rows if isinstance(r,dict) and r.get("spec")==sid] if acq_valid else []
+        a = matching[0] if len(matching)==1 else {}
+        positions = a.get("positions")
+        own_trials = {"commit":pinned,"trials":[r for r in trial_rows if r.get("spec")==sid]}
+        result.append({"spec":sid,
+            "referenceSets":sum(isinstance(r.get("specs"),list) and sid in r["specs"]
+                                and isinstance(r.get("items"),list) and len(r["items"])>=10 for r in reference_rows),
+            "epProfiles":sum(r.get("spec")==sid for r in ep_rows),
+            "theoryCandidates":nonnegative_integer(a.get("theory")),
+            "budgetCandidates":nonnegative_integer(a.get("budget")),
+            "positionCategories":len(positions) if isinstance(positions,list) else None,
+            "nativeCases":len(rows),
+            "nativeFailures":sum(r.get("spec")==sid for r in failed),
+            "scenarioCases":{key:sum(c.get("scenario")==key for c in rows)
+                             for key in ("guild-50k","guild-boss","guild-5x50k")},
+            "setComparisons":result_coverage({},sets,own_trials,pinned)["setTrialComparisons"],
+            "finalBisVerified":False})
+    return {"scope":"Evidence coverage only; not verified final BiS", "specs":result}
+
 def build(root, commit, run_id, browser_smoke, stages=None):
     if not re.fullmatch(r"[0-9a-f]{40}", commit) or not re.fullmatch(r"[0-9]+", run_id):
         raise ValueError("Invalid build provenance")
@@ -115,6 +158,7 @@ def build(root, commit, run_id, browser_smoke, stages=None):
         "nativePresetsPresent": coverage["nativePresetCases"] > 0,
         "setEffectsPresent": coverage["setEffectEntries"] > 0,
         "coverage": coverage,
+        "bisProgress": bis_progress(root, pinned, catalog_build, presets, sets, trials),
         "stages": stages,
     }
 
@@ -134,4 +178,13 @@ if __name__ == "__main__":
             summary.write("\n### Native data generation and coverage\n\n")
             for key, value in {**data["stages"], **data["coverage"]}.items():
                 summary.write(f"- {key}: {value}\n")
-            summary.write("\nCounts describe available measurements, not verified final BiS.\n")
+            summary.write("\\nCounts describe available measurements, not verified final BiS.\\n")
+            summary.write("\\n### BiS evidence by specialization\\n\\n| Spec | References | EP | Theory | Budget | Position categories | Native cases | Failed | 50k / Boss / 5x | Set comparisons |\\n|---|---:|---:|---:|---:|---:|---:|---:|---|---:|\\n")
+            for row in data["bisProgress"]["specs"]:
+                sc = row["scenarioCases"]
+                def shown(key):
+                    return "unknown" if row[key] is None else str(row[key])
+                summary.write("| " + " | ".join([row["spec"], shown("referenceSets"), shown("epProfiles"),
+                    shown("theoryCandidates"), shown("budgetCandidates"), shown("positionCategories"),
+                    shown("nativeCases"), shown("nativeFailures"),
+                    "/".join(str(sc[k]) for k in ("guild-50k","guild-boss","guild-5x50k")), shown("setComparisons")]) + " |\\n")
