@@ -50,6 +50,9 @@ const server=http.createServer((req,res)=>{
   assert.equal(await widthToggle.getAttribute("aria-pressed"),"true");
   await page.setViewportSize({width:1920,height:1000});
   assert.ok((await page.locator("main#top").boundingBox()).width>1800);
+  await page.setViewportSize({width:2560,height:1200});
+  assert.ok((await page.locator("main#top").boundingBox()).width>=2500,"wide mode must not stop at 1920px");
+  await page.setViewportSize({width:1920,height:1000});
   await widthToggle.click();
   assert.equal(await widthToggle.getAttribute("aria-pressed"),"false");
   assert.ok((await page.locator("main#top").boundingBox()).width<=1240);
@@ -278,9 +281,14 @@ const server=http.createServer((req,res)=>{
   assert.equal(await pane.locator(".gt-stat-wrap:visible").count(),0);
   await density.selectOption("full");
   assert.ok(await pane.locator(".gt-stat-wrap:visible").count()>0);
+  const featuredBefore=await pane.locator(".gt-bis-slot[data-featured-id]").evaluateAll(nodes=>nodes.map(n=>[n.dataset.slot,n.dataset.featuredId]));
   await workspace.locator(".gt-gear-filters input").fill("not-a-real-item-xyz");
-  assert.equal(await pane.locator(".gt-bis-slot").count(),0);
+  assert.deepEqual(await pane.locator(".gt-bis-slot h4").allTextContents(),["戒指 1","戒指 2","飾品 1","飾品 2"]);
+  assert.equal(await pane.locator(".gt-bis-name").count(),0);
+  assert.equal(await pane.locator("[data-featured-id]").count(),0);
+  assert.ok((await pane.innerText()).includes("沒有符合條件的候選"));
   await workspace.getByRole("button",{name:"清除篩選"}).click();
+  assert.deepEqual(await pane.locator(".gt-bis-slot[data-featured-id]").evaluateAll(nodes=>nodes.map(n=>[n.dataset.slot,n.dataset.featuredId])),featuredBefore,"clearing search must restore original ranked items");
   await workspace.locator(".gt-gear-more-filters > summary").click();
   assert.equal(await density.isVisible(),false);
   assert.ok(await pane.locator(".gt-bis-slot").count()>0);
