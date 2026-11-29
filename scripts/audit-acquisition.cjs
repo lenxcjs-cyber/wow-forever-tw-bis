@@ -12,7 +12,10 @@ const report=api.catalogAcquisitionCoverage(normalized,snapshot);
 const researchRows=api.catalogObservedResearch(normalized);
 let statAudit=null;
 if(process.argv[2])try{
- statAudit=require("./import-everloot.cjs").pinnedStatAudit(researchRows.map(r=>r.item),JSON.parse(fs.readFileSync(process.argv[2],"utf8")));
+ const mainDb=JSON.parse(fs.readFileSync(process.argv[2],"utf8"));
+ let extra=[];if(process.argv[3])try{const db=JSON.parse(fs.readFileSync(process.argv[3],"utf8"));if(Array.isArray(db.items))extra=db.items;}catch(e){console.warn("Pinned leftover item data unavailable:",e.message);}
+ const mainIds=new Set(mainDb.items.map(x=>x.id));
+ statAudit=require("./import-everloot.cjs").pinnedStatAudit(researchRows.map(r=>r.item),{items:[...mainDb.items,...extra.filter(x=>!mainIds.has(x.id))]});
  console.log("Observed estimated item pinned stat audit:",JSON.stringify({...statAudit,rows:undefined}));
 }catch(e){console.warn("Pinned stat research unavailable:",e.message);}
 const byStatId=new Map((statAudit?.rows||[]).map(r=>[String(r.id),r]));

@@ -102,6 +102,20 @@ function attachPinnedQuestHints(snapshot,db){
 // Compare only unambiguous common stat fields. The pinned engine database is
 // independent evidence, not proof that the TW client build or acquisition matches.
 const STAT_FIELDS={strength:0,agility:1,stamina:2,intellect:3,spirit:13,attack_power:14,ranged_attack_power:15,hit:17,crit:18,haste:19,defense:22,block:23,block_value:24,dodge:25,parry:26,armor:27,bonus_armor:28,mp5:31,arcane_res:32,fire_res:33,frost_res:34,nature_res:35,shadow_res:36};
+// At the pinned revision UIItem's base stats live in scalingOptions["0"].
+// ToProtoMap explicitly omits zero entries; never use a non-base scaling row.
+function pinnedBaseStats(r){
+ const scaling=r?.scalingOptions;
+ if(scaling!=null){
+  const base=scaling["0"];
+  if(!base||!Number.isSafeInteger(base.ilvl)||base.ilvl<=0)return null;
+  const m=base.stats??{};
+  if(typeof m!=="object"||Array.isArray(m)||Object.entries(m).some(([k,v])=>!/^(?:[0-9]|[12][0-9]|3[0-8])$/.test(k)||typeof v!=="number"||!Number.isFinite(v)))return null;
+  return {stats:Array.from({length:39},(_,i)=>m[String(i)]??0),min:base.weaponDamageMin,max:base.weaponDamageMax,ilvl:base.ilvl,unroundedDps:base.unroundedDps,layout:"base-scaling-map"};
+ }
+ if(!Array.isArray(r?.stats)||r.stats.length!==39||r.stats.some(v=>typeof v!=="number"||!Number.isFinite(v)))return null;
+ return {stats:r.stats,min:r.weaponDamageMin,max:r.weaponDamageMax,ilvl:r.ilvl??null,layout:"legacy-array"};
+}
 function pinnedStatAudit(research,db){
  if(!Array.isArray(research)||!Array.isArray(db?.items))throw Error("invalid stat audit inputs");
  const idx=new Map(),ambiguous=new Set();
@@ -110,23 +124,27 @@ function pinnedStatAudit(research,db){
   if(!positive(row?.id)||!names(row.name))continue;
   if(idx.has(row.id))ambiguous.add(row.id);else idx.set(row.id,row);
  }
- const result=[];
+ const result=[],rejections={};let examined=0;
+ const reject=k=>{rejections[k]=(rejections[k]||0)+1;};
  for(const x of research){
+  if(!Number(x.estimated))continue;
+  examined++;
   const id=Number(x.id),r=idx.get(id);
-  if(!Number(x.estimated)||!r||ambiguous.has(id)||!names(x.name)||names(x.name)!==names(r.name))continue;
-  // No implicit zero for a missing or short stat array. Spell damage/healing
-  // are intentionally omitted until their shared-stat semantics are reconciled.
-  if(!Array.isArray(r.stats)||r.stats.length!==39||r.stats.some(v=>typeof v!=="number"||!Number.isFinite(v)))continue;
-  const fields=Object.fromEntries(Object.entries(STAT_FIELDS).map(([k,i])=>[k,r.stats[i]]));
+  if(!r){reject("missing_id");continue;}
+  if(ambiguous.has(id)){reject("duplicate_id");continue;}
+  if(!names(x.name)||names(x.name)!==names(r.name)){reject("name_mismatch");continue;}
+  const base=pinnedBaseStats(r);
+  if(!base){reject("invalid_base_stats");continue;}
+  const fields=Object.fromEntries(Object.entries(STAT_FIELDS).map(([k,i])=>[k,base.stats[i]]));
   const differences=[];
   for(const [k,v] of Object.entries(fields)){
    const old=x[k];
    if(old!==null&&old!==undefined&&old!==""&&Number.isFinite(Number(old))&&Math.abs(Number(old)-v)>1e-6)differences.push({field:k,estimated:Number(old),pinned:v});
   }
-  const weapon=["weaponDamageMin","weaponDamageMax","weaponSpeed"].every(k=>typeof r[k]==="number"&&Number.isFinite(r[k])&&r[k]>0)&&r.weaponDamageMax>=r.weaponDamageMin?{min:r.weaponDamageMin,max:r.weaponDamageMax,speed:r.weaponSpeed,dps:(r.weaponDamageMin+r.weaponDamageMax)/2/r.weaponSpeed}:null;
-  result.push({id,name:r.name,phase:r.phase===1||r.phase==="ContentPhase1"?"phase-1":"unknown",stats:fields,weapon,differences,randomSuffixOptions:Array.isArray(r.randomSuffixOptions)&&r.randomSuffixOptions.length>0,rankingEligible:false});
+  const weapon=[base.min,base.max,r.weaponSpeed].every(v=>typeof v==="number"&&Number.isFinite(v)&&v>0)&&base.max>=base.min?{min:base.min,max:base.max,speed:r.weaponSpeed,dps:(base.min+base.max)/2/r.weaponSpeed,...(Number.isFinite(base.unroundedDps)&&base.unroundedDps>0?{unroundedDps:base.unroundedDps}:{})}:null;
+  result.push({id,name:r.name,layout:base.layout,itemLevel:base.ilvl,phase:r.phase===1||r.phase==="ContentPhase1"?"phase-1":"unknown",stats:fields,weapon,differences,randomSuffixOptions:Array.isArray(r.randomSuffixOptions)&&r.randomSuffixOptions.length>0,rankingEligible:false});
  }
- return {commit:PINNED_SOURCE_COMMIT,scope:"research-only; pinned engine stats, not TW client verification",matches:result.length,phaseOne:result.filter(r=>r.phase==="phase-1").length,withDifferences:result.filter(r=>r.differences.length).length,rows:result.sort((a,b)=>a.id-b.id)};
+ return {commit:PINNED_SOURCE_COMMIT,scope:"research-only; pinned engine stats, not TW client verification",examined,rejections,matches:result.length,phaseOne:result.filter(r=>r.phase==="phase-1").length,withDifferences:result.filter(r=>r.differences.length).length,rows:result.sort((a,b)=>a.id-b.id)};
 }
 function pinnedProcRates(db){
  if(!Array.isArray(db?.items))throw Error("invalid pinned item registry");

@@ -18,7 +18,9 @@ func main() {
    for _, class := range item.ClassAllowlist { row = append(row, int32(class)) }
    items[item.Id] = row
    setIds[item.Id] = item.SetId
-   baselineItems[item.Id] = []any{item.Name, item.Ilvl, int32(item.Quality), item.SetName}
+   level := item.Ilvl
+   if base := item.ScalingOptions[0]; base != nil && base.Ilvl > 0 { level = base.Ilvl }
+   baselineItems[item.Id] = []any{item.Name, level, int32(item.Quality), item.SetName}
   }
  }
  suffixes := make(map[int32]bool)

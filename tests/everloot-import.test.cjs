@@ -95,3 +95,11 @@ assert.equal(attachPinnedQuestHints(snapshot,{...db,items:[{...item,phase:2}]}).
 assert.equal(attachPinnedQuestHints(snapshot,{...db,items:[{...item,sources:[quest,{quest:{...quest.quest,faction:2}}]}]}).rows[0].pinnedQuestConflict,true);
 console.log("PASS: exact pinned quest ID, phase and faction evidence");
 }
+
+{
+const old={id:100,name:"Fixture",estimated:1,strength:10,hit:2};
+const item={id:100,name:"Fixture",phase:1,weaponSpeed:2,scalingOptions:{"0":{ilvl:60,stats:{"0":12,"17":28},weaponDamageMin:10,weaponDamageMax:30,unroundedDps:10.1},"65":{ilvl:65,stats:{"0":999}}}};
+const result=pinnedStatAudit([old],{items:[item]});assert.equal(result.matches,1);assert.equal(result.rows[0].stats.strength,12);assert.equal(result.rows[0].stats.agility,0);assert.equal(result.rows[0].weapon.dps,10);assert.equal(result.rows[0].weapon.unroundedDps,10.1);assert.equal(result.rows[0].itemLevel,60);assert.equal(result.rows[0].rankingEligible,false);
+const malformed=pinnedStatAudit([old],{items:[{...item,scalingOptions:{"65":item.scalingOptions["65"]}}]});assert.equal(malformed.matches,0);assert.equal(malformed.rejections.invalid_base_stats,1);assert.equal(pinnedStatAudit([old],{items:[]}).rejections.missing_id,1);assert.equal(pinnedStatAudit([old],{items:[{...item,name:"Other"}]}).rejections.name_mismatch,1);assert.equal(pinnedStatAudit([old],{items:[{...item,scalingOptions:{"0":{ilvl:60,stats:{"0":"12"}}}}]}).matches,0);
+console.log("PASS: current upstream base scaling map and unrounded weapon DPS");
+}
