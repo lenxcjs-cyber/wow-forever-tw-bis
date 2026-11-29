@@ -586,6 +586,13 @@ const server=http.createServer((req,res)=>{
   await lab.getByRole("button",{name:"依原條件重新執行完整批次",exact:true}).click();
   await reportBtn.waitFor({state:"visible"});
   assert.ok(await lab.getByText(/已依原始請求及迭代數重跑全部案例/).isVisible());
+  assert.ok(await lab.getByText("所有規劃案例的已記錄指標數值相符。",{exact:true}).isVisible());
+  const agreementDownload=page.waitForEvent("download");
+  await lab.getByRole("button",{name:"下載重現數值核對報告",exact:true}).click();
+  const agreement=JSON.parse(fs.readFileSync(await (await agreementDownload).path(),"utf8"));
+  assert.equal(agreement.format,"tomb-native-replay-agreement/1");
+  assert.equal(agreement.complete,true);
+  assert.equal(agreement.counts.match,2);
   await lab.getByLabel("原生迭代數",{exact:true}).selectOption("200");
   assert.equal(await reportBtn.count(),0);
   assert.ok(await lab.getByText("模擬條件已變更，請重新執行；舊結果已清除。",{exact:true}).isVisible());

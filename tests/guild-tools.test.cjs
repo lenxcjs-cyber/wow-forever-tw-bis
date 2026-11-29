@@ -1319,7 +1319,7 @@ console.log("PASS: equal-slot coverage for set wins, duplicate bonus rejection, 
 
 // Forever addon exports can be compact and carry signed random_suffix IDs.
 // Use the pinned native item types rather than guessing positional slots.
-const nativeImport=new Function(section("function nativeSetUncertainty(","function nativeSetComparison(")+"const gearClassIndex=id=>Math.min(8,Math.floor((Number(id.split('-')[1])-1)/3));"+section("function questChoiceGroup(","function questSourceText(")+section("const combatPaths=","function nativeBrowserView(")+";return {nativeImportGear,nativeCharacterRequest,nativeBrowserRequest,nativeBrowserResult,nativeBrowserBatchJobs,nativeBatchEvidence,nativeEvidenceReplay,nativeCanonicalJSON,combatEquipmentSpec,combatModifierValid,combatCandidateReplacement,combatProcVariants,nativeProcBatchPlan,combatBrowserActionRows,nativeWeaponVariants,combatActionDelta,combatActionCoverage,combatActionOnly,combatActionRateUnit,combatEffectCoverage,combatEffectCoverageText,combatMissingEnchants,combatMissingSetThresholds,combatMissingSetCoverage,combatMissingSetCoverageText,nativeValidateEquipmentHands};")();
+const nativeImport=new Function(section("function nativeSetUncertainty(","function nativeSetComparison(")+"const gearClassIndex=id=>Math.min(8,Math.floor((Number(id.split('-')[1])-1)/3));"+section("function questChoiceGroup(","function questSourceText(")+section("const combatPaths=","function nativeBrowserView(")+";return {nativeImportGear,nativeCharacterRequest,nativeBrowserRequest,nativeBrowserResult,nativeBrowserBatchJobs,nativeBatchEvidence,nativeEvidenceReplay,nativeReplayAgreement,nativeCanonicalJSON,combatEquipmentSpec,combatModifierValid,combatCandidateReplacement,combatProcVariants,nativeProcBatchPlan,combatBrowserActionRows,nativeWeaponVariants,combatActionDelta,combatActionCoverage,combatActionOnly,combatActionRateUnit,combatEffectCoverage,combatEffectCoverageText,combatMissingEnchants,combatMissingSetThresholds,combatMissingSetCoverage,combatMissingSetCoverageText,nativeValidateEquipmentHands};")();
 const metadata={items:{1:[1,0,0,4],2:[11,0,0,0],3:[11,0,0,0],4:[12,0,0,0],5:[12,0,0,0],6:[13,4,9,0],7:[14,0,0,0],8:[13,3,7,0],9:[13,2,9,0]},enchants:{99:true},suffixes:{"-15":true}};
 const compactGear={items:[{id:1,random_suffix:-15},{id:2},{id:3},{id:4},{id:5},{id:6,enchant:99},{id:7}]};
 const nativeGear=nativeImport.nativeImportGear(compactGear,metadata);
@@ -1604,6 +1604,23 @@ const replayBefore=JSON.stringify(replaySource),replay=nativeImport.nativeEviden
 assert.equal(replay.iterations,200);assert.equal(replay.batch.weaponComparison,true);
 assert.deepEqual(nativeImport.nativeBrowserBatchJobs(replay.batch,"spec-1",weaponMeta,200),evidenceJobs);
 assert.equal(JSON.stringify(replaySource),replayBefore);
+const agreement=nativeImport.nativeReplayAgreement(replaySource,replay.evidence);
+assert.equal(agreement.complete,true);assert.equal(agreement.counts.match,2);
+const copyEvidence=()=>JSON.parse(replayBefore);
+const numericallyClose=copyEvidence();numericallyClose.results.cases[1].metrics.dps+=1e-8;
+assert.equal(nativeImport.nativeReplayAgreement(replaySource,numericallyClose).complete,true);
+const numericallyDifferent=copyEvidence();numericallyDifferent.results.cases[1].metrics.dps+=1;
+const mismatch=nativeImport.nativeReplayAgreement(replaySource,numericallyDifferent);
+assert.equal(mismatch.complete,false);assert.equal(mismatch.counts.different,1);
+const absentMetric=copyEvidence();delete absentMetric.results.cases[1].metrics.dps;
+assert.equal(nativeImport.nativeReplayAgreement(replaySource,absentMetric).counts.unknown,1);
+const missingReplay=copyEvidence();missingReplay.requests[1].status="pending";missingReplay.results.cases.pop();missingReplay.finished=false;
+assert.equal(nativeImport.nativeReplayAgreement(replaySource,missingReplay).counts["no-replay"],1);
+assert.equal(nativeImport.nativeReplayAgreement(missingReplay,replaySource).counts["no-original"],1);
+const mismatchedSeed=copyEvidence();mismatchedSeed.requests[1].request.simOptions.randomSeed="9";
+assert.throws(()=>nativeImport.nativeReplayAgreement(replaySource,mismatchedSeed),/條件不一致/);
+assert.equal(JSON.stringify(replaySource),replayBefore);
+
 assert.throws(()=>nativeImport.nativeEvidenceReplay(replaySource,"spec-1","other",weaponMeta),/構築/);
 for(const [edit,pattern] of [
  [x=>x.requests[1].request.simOptions.randomSeed="2",/固定模擬條件/],
@@ -1644,8 +1661,8 @@ assert.throws(()=>batchImport.combatGuildBatchResults({...scopedResult,procCompa
 
 assert.throws(()=>nativeImport.nativeProcBatchPlan(genuineProc.cases[0].request,"spec-1","雙手武器",[99999999,9],"guild-50k",weaponMeta));
 assert.throws(()=>nativeImport.nativeProcBatchPlan(genuineProc.cases[0].request,"spec-1","主手",[9],"guild-50k",weaponMeta),/基準角色/);
-assert.ok(section("function nativeBrowserView(","function combatLab(").includes("function run(batch=null)"));
-assert.ok(!section("function nativeBrowserView(","function combatLab(").includes("async function run(batch=null)"));
+assert.ok(section("function nativeBrowserView(","function combatLab(").includes("function run(batch=null,replayOriginal=null)"));
+assert.ok(!section("function nativeBrowserView(","function combatLab(").includes("async function run(batch=null,replayOriginal=null)"));
 
 const mislabeledProc=JSON.parse(JSON.stringify(genuineProc));mislabeledProc.procComparison.position="主手";
 assert.throws(()=>nativeImport.nativeBrowserBatchJobs(mislabeledProc,"spec-1",weaponMeta,200),/特殊武器比較須/);
