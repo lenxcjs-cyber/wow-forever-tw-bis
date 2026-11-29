@@ -1079,7 +1079,7 @@ console.log("PASS: equal-slot coverage for set wins, duplicate bonus rejection, 
 
 // Forever addon exports can be compact and carry signed random_suffix IDs.
 // Use the pinned native item types rather than guessing positional slots.
-const nativeImport=new Function("const gearClassIndex=id=>Math.min(8,Math.floor((Number(id.split('-')[1])-1)/3));"+section("function questChoiceGroup(","function questSourceText(")+section("const combatPaths=","function nativeBrowserView(")+";return {nativeImportGear,nativeCharacterRequest,nativeBrowserRequest,nativeBrowserResult,nativeBrowserBatchJobs,nativeCanonicalJSON,combatEquipmentSpec,combatModifierValid,combatCandidateReplacement,combatProcVariants,combatBrowserActionRows,nativeWeaponVariants,combatActionDelta,combatActionCoverage,combatActionOnly,combatEffectCoverage,combatEffectCoverageText,combatMissingEnchants,combatMissingSetThresholds,combatMissingSetCoverage,combatMissingSetCoverageText,nativeValidateEquipmentHands};")();
+const nativeImport=new Function("const gearClassIndex=id=>Math.min(8,Math.floor((Number(id.split('-')[1])-1)/3));"+section("function questChoiceGroup(","function questSourceText(")+section("const combatPaths=","function nativeBrowserView(")+";return {nativeImportGear,nativeCharacterRequest,nativeBrowserRequest,nativeBrowserResult,nativeBrowserBatchJobs,nativeCanonicalJSON,combatEquipmentSpec,combatModifierValid,combatCandidateReplacement,combatProcVariants,nativeProcBatchPlan,combatBrowserActionRows,nativeWeaponVariants,combatActionDelta,combatActionCoverage,combatActionOnly,combatEffectCoverage,combatEffectCoverageText,combatMissingEnchants,combatMissingSetThresholds,combatMissingSetCoverage,combatMissingSetCoverageText,nativeValidateEquipmentHands};")();
 const metadata={items:{1:[1,0,0,4],2:[11,0,0,0],3:[11,0,0,0],4:[12,0,0,0],5:[12,0,0,0],6:[13,4,9,0],7:[14,0,0,0],8:[13,3,7,0],9:[13,2,9,0]},enchants:{99:true},suffixes:{"-15":true}};
 const compactGear={items:[{id:1,random_suffix:-15},{id:2},{id:3},{id:4},{id:5},{id:6,enchant:99},{id:7}]};
 const nativeGear=nativeImport.nativeImportGear(compactGear,metadata);
@@ -1301,6 +1301,14 @@ const genuineProc=JSON.parse(JSON.stringify(scopedAB));
 genuineProc.procComparison=procPolicy;
 for(const row of genuineProc.cases){const eq=row.request.raid.parties[0].players[0].equipment;delete eq.items[14].enchant;if(row.variant){eq.items[0]={...nativeGear.items[0]};eq.items[14]={id:13};}}
 assert.equal(nativeImport.nativeBrowserBatchJobs(genuineProc,"spec-1",weaponMeta,200).length,2);
+const preflight=nativeImport.nativeProcBatchPlan(genuineProc.cases[0].request,"spec-1","雙手武器",[13,99999999,9,6],"guild-50k",weaponMeta);
+assert.equal(preflight.variants.length,1);assert.equal(preflight.variants[0].equipment.items[14].id,13);assert.equal(preflight.skipped.length,3);
+assert.equal(nativeImport.nativeBrowserBatchJobs(preflight.batch,"spec-1",weaponMeta,200).length,2);
+assert.throws(()=>nativeImport.nativeProcBatchPlan(genuineProc.cases[0].request,"spec-1","雙手武器",[99999999,9],"guild-50k",weaponMeta));
+assert.throws(()=>nativeImport.nativeProcBatchPlan(genuineProc.cases[0].request,"spec-1","主手",[9],"guild-50k",weaponMeta),/基準角色/);
+assert.ok(section("function nativeBrowserView(","function combatLab(").includes("function run(batch=null)"));
+assert.ok(!section("function nativeBrowserView(","function combatLab(").includes("async function run(batch=null)"));
+
 const mislabeledProc=JSON.parse(JSON.stringify(genuineProc));mislabeledProc.procComparison.position="主手";
 assert.throws(()=>nativeImport.nativeBrowserBatchJobs(mislabeledProc,"spec-1",weaponMeta,200),/特殊武器比較須/);
 const mixedHandProc=JSON.parse(JSON.stringify(genuineProc));mixedHandProc.cases[1].request.raid.parties[0].players[0].equipment.items[14]={id:9};
