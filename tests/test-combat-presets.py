@@ -430,6 +430,14 @@ class PresetTests(unittest.TestCase):
         self.assertEqual([key for _,key in schedule[3:9]], ["guild-boss","guild-5x50k"]*3)
         self.assertEqual(mod.guild_schedule([],[],[],[]), [])
 
+    def test_guild_case_budget_reserves_all_baselines(self):
+        self.assertEqual(mod.guild_case_seconds(0, 0, 23, 69), 800/23)
+        self.assertEqual(mod.guild_case_seconds(800, 22, 23, 69), 0)
+        self.assertEqual(mod.guild_case_seconds(800, 23, 23, 69), 400/46)
+        self.assertEqual(mod.guild_case_seconds(1190, 67, 23, 69), 5)
+        self.assertEqual(mod.guild_case_seconds(1190, 69, 23, 69), 10)
+        self.assertEqual(mod.guild_case_seconds(1201, 69, 23, 69), 0)
+
     def test_baseline_case_budget_and_shared_cli_deadline(self):
         self.assertEqual(mod.baseline_case_seconds(800, 23), 800/23)
         self.assertEqual(mod.baseline_case_seconds(100, 1), 45)

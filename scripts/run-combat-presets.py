@@ -563,6 +563,15 @@ def baseline_case_seconds(remaining, cases_left):
         return 0
     return min(45, remaining / cases_left)
 
+def guild_case_seconds(elapsed, index, first_count, baseline_count):
+    """Share the remaining stage budget across all unattempted baseline cases."""
+    remaining = 1200 - elapsed
+    if index < first_count:
+        return baseline_case_seconds(min(remaining, 800 - elapsed), first_count - index)
+    if index < baseline_count:
+        return baseline_case_seconds(remaining, baseline_count - index)
+    return max(0, min(45, remaining))
+
 def preset_progress(planned, successful, failed, final=False):
     attempted = successful + failed
     if min(planned, successful, failed) < 0 or attempted > planned:
@@ -604,11 +613,13 @@ def main(cli,root,output):
     except (OSError,ValueError,TypeError):pass
     template_start=time.monotonic()
     for job,key in scenario_grid:
-        if time.monotonic()-template_start>180:break
+        remaining = 180 - (time.monotonic() - template_start)
+        if remaining <= 0:break
         if key!="guild-50k" or (job[0],job[1]) in seen_templates:continue
         seen_templates.add((job[0],job[1]))
         try:
-            data,_,_,_,config=direct_settings(root,cli,job)
+            with invocation_budget(min(45, remaining)):
+                data,_,_,_,config=direct_settings(root,cli,job)
             request=guild_scenario(direct_request(data),job[0],"guild-50k")
             if len(request["raid"]["parties"][0]["players"][0].get("equipment",{}).get("items",[]))!=17:raise ValueError("Template gear must have 17 positions")
             row={"spec":job[0],"label":job[1],"requestFile":write_request_file(output.parent,job[0],request),"configuration":config}
@@ -670,32 +681,27 @@ def main(cli,root,output):
     # Reserve one third of the simulation budget for later encounters.
     # A slow early single-target setup cannot consume the whole baseline round.
     first_count=len(first_direct)+len(siml_first)
+    baseline_count=first_count*len(GUILD_SCENARIOS)
     for index,(job,key) in enumerate(scenario_grid):
-        remaining=1200-(time.monotonic()-start)
-        if remaining<=0:break
-        if index<first_count:
-            primary_remaining=800-(time.monotonic()-start)
-            seconds=baseline_case_seconds(min(remaining,primary_remaining),first_count-index)
-            # Record exhausted per-case budget as an explicit timeout, rather
-            # than letting the next spec consume a fresh 45 seconds.
-        else:
-            seconds=min(45,remaining)
+        elapsed=time.monotonic()-start
+        if elapsed>=1200:break
+        seconds=guild_case_seconds(elapsed,index,first_count,baseline_count)
         with invocation_budget(seconds):
             run_direct(job,scenario=key)
-    # Preserve legacy baseline evidence only if time remains.
+    # Preserve legacy baseline evidence only if time remains. Each complete
+    # case, including optional parses and tank metrics, shares one deadline.
+    legacy=[]
     for index in range(max(len(first_direct),len(siml_first))):
-        if time.monotonic()-start>1200:break
-        if index<len(first_direct):run_direct(first_direct[index])
-        if index<len(siml_first):run_siml_case(siml_first[index])
-    for entry in siml_extra:
-        if time.monotonic()-start>1200:break
-        run_siml_case(entry)
-    for job in extra_direct:
-        if time.monotonic()-start>1200:break
-        run_direct(job)
-    for entry in feral_extra:
-        if time.monotonic()-start>1200:break
-        run_siml_case(entry)
+        if index<len(first_direct):legacy.append((run_direct,first_direct[index]))
+        if index<len(siml_first):legacy.append((run_siml_case,siml_first[index]))
+    legacy.extend((run_siml_case,e) for e in siml_extra)
+    legacy.extend((run_direct,j) for j in extra_direct)
+    legacy.extend((run_siml_case,e) for e in feral_extra)
+    for runner,entry in legacy:
+        remaining=1200-(time.monotonic()-start)
+        if remaining<=0:break
+        with invocation_budget(min(45,remaining)):
+            runner(entry)
     publish(complete=True)
     progress=preset_progress(planned,len(cases),len(failed),True)
     print("Native preset progress:",json.dumps(progress),flush=True)
