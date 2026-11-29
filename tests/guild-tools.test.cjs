@@ -127,7 +127,7 @@ const restored=new Function("localStorage",section("const rogueProfiles=","funct
 for(const id of ["spec-26","spec-27"]){assert.equal(restored.buildFor(id),"feral_onehand");assert.equal(restored.skillGate(id,{slot:"主手",type:"單手錘"}),"");assert.ok(restored.skillGate(id,{slot:"主手",type:"雙手錘"}));}
 console.log("PASS: feral alternative builds persist after reload");
 
-const expansion=new Function(section("const rogueProfiles=","function syncWeaponCards")+section("const expandedGear=","let gearCatalogPromise=")+section("function catalogHitZeroEligible(","function catalogHitEquipment(")+";return {expandedGear,expandCandidateSlots,gearCatalogEligible,gearCatalogTags,gearClassIndex,gearType,catalogDiff,catalogWeightScore,catalogWeightCoverage,catalogSameSlot,catalogCandidateFilter,catalogSourceRecorded,normalizeGearCatalog,validGearCatalog,catalogSlotCheck,candidateCatalogPosition,catalogHasSpecial,catalogPlanSourceAllowed,catalogArmorPlan,catalogSetPools,catalogSetOptions,catalogSetAlternative,catalogSetCounts,catalogSetTradeoff,catalogPlanText,catalogWeaponPlan,catalogWeaponScore,catalogRankableWeights,catalogPositionRankScore,catalogPositionCompare,casterCatalogSlots,casterHealingGear,catalogPreRaidReason,catalogAcquisitionCoverage,catalogObservedResearch,catalogObservedExclusion,catalogMeasuredRoute,catalogObservedIndex,catalogApplyAvailability,catalogAvailabilityReason,catalogRoleReason,referenceCatalogIndex,resolveReferenceItem,referenceCatalogAudit,catalogLegacyReview,catalogDefaultWeights,catalogEpWeights,catalogEpVariant,catalogOptimizerRows,catalogRankWithHit,catalogSupplementSlots,catalogEffectReview,catalogEffectCandidates,catalogWeaponEffectKind,catalogWeaponEffectRows,catalogVerifiedMace,catalogFactionReason,catalogBudgetReason,catalogProfileAllows,questChoiceGroup,questChoiceConflicts,effectiveGearWeights,omittedFeralWeights,feralDpsReady,weaponHandProfile,omittedRoleWeaponWeights,candidateCatalogCheck,acquisitionMatches,allowed,buildChoice};")();
+const expansion=new Function(section("const rogueProfiles=","function syncWeaponCards")+section("const expandedGear=","let gearCatalogPromise=")+section("function catalogHitZeroEligible(","function catalogHitEquipment(")+";return {expandedGear,expandCandidateSlots,gearCatalogEligible,gearCatalogTags,gearClassIndex,gearType,catalogDiff,catalogWeightScore,catalogWeightCoverage,catalogSameSlot,catalogCandidateFilter,catalogSourceRecorded,normalizeGearCatalog,validGearCatalog,catalogSlotCheck,candidateCatalogPosition,catalogHasSpecial,catalogPlanSourceAllowed,catalogArmorPlan,catalogSetPools,catalogSetOptions,catalogSetAlternative,catalogSetCounts,catalogSetTradeoff,catalogPlanText,catalogWeaponPlan,catalogWeaponScore,catalogRankableWeights,catalogPositionRankScore,catalogPositionCompare,casterCatalogSlots,casterHealingGear,catalogPreRaidReason,catalogAcquisitionCoverage,catalogObservedResearch,catalogObservedExclusion,catalogMeasuredRoute,catalogObservedIndex,catalogApplyAvailability,catalogAvailabilityReason,catalogRoleReason,referenceCatalogIndex,resolveReferenceItem,referenceCatalogAudit,catalogLegacyReview,catalogDefaultWeights,catalogEpWeights,catalogEpVariant,catalogOptimizerRows,catalogRankWithHit,catalogSupplementSlots,catalogEffectReview,catalogEffectCandidates,catalogWeaponEffectKind,catalogWeaponEffectRows,catalogProcVisibleRows,catalogVerifiedMace,catalogFactionReason,catalogBudgetReason,catalogProfileAllows,questChoiceGroup,questChoiceConflicts,effectiveGearWeights,omittedFeralWeights,feralDpsReady,weaponHandProfile,omittedRoleWeaponWeights,candidateCatalogCheck,acquisitionMatches,allowed,buildChoice};")();
 const cat={id:"spec-26",slots:new Map([["主手 / 單手武器",[]],["雙手武器",[]],["戒指1",[]],["戒指2",[]],["胸部",[]]])};
 const catSlots=expansion.expandCandidateSlots(cat);
 assert.equal(expansion.expandCandidateSlots({id:"spec-19",slots:new Map()}).size,0,"caster without catalog must not require saved weights or show stale recommendations");
@@ -1567,6 +1567,14 @@ const preflight=nativeImport.nativeProcBatchPlan(genuineProc.cases[0].request,"s
 assert.equal(preflight.variants.length,1);assert.equal(preflight.variants[0].equipment.items[14].id,13);assert.equal(preflight.skipped.length,3);
 assert.equal(nativeImport.nativeBrowserBatchJobs(preflight.batch,"spec-1",weaponMeta,200).length,2);
 assert.equal(preflight.batch.procComparison.policy,"tested-slot-unmodified");
+assert.deepEqual(preflight.testedWeapons.map(x=>x.itemId),[6,13]);
+assert.equal(preflight.testedWeapons.every(x=>x.missing===false),true);
+const avMeta={...weaponMeta,items:{...weaponMeta.items,19323:[13,4,9,0]}};
+const avPlan=nativeImport.nativeProcBatchPlan(genuineProc.cases[0].request,"spec-1","雙手武器",[19323],"guild-50k",avMeta);
+assert.equal(avPlan.testedWeapons[1].itemId,19323);
+assert.equal(avPlan.testedWeapons[1].missing,true);
+assert.equal(avPlan.testedWeapons[1].controlOnly,true);
+assert.equal(nativeImport.nativeBrowserBatchJobs(avPlan.batch,"spec-1",avMeta,200)[1].missingEffectItemIds.includes(19323),true);
 assert.equal(preflight.batch.procComparison.removedSuffix,genuineProc.cases[0].request.raid.parties[0].players[0].equipment.items[14].randomSuffix??0);
 const suffixSource=JSON.parse(JSON.stringify(genuineProc.cases[0].request));
 suffixSource.raid.parties[0].players[0].equipment.items[14].randomSuffix=-15;
@@ -1817,6 +1825,21 @@ assert.deepEqual(expansion.catalogWeaponEffectRows({id:"spec-2"},procData).map(r
 assert.equal(expansion.catalogEffectCandidates({id:"spec-2"},new Map(),procData).get("副手")[0].id,"9801");
 assert.ok(expansion.catalogEffectCandidates({id:"spec-2"},new Map(),procData).get("主手")[0].review);
 assert.equal(expansion.catalogWeaponEffectRows({id:"spec-20"},procData).length,0);
+
+const plainWeapon=weaponForPlan(9802,"One-Hand","One-Handed Sword",1,{source_summary:"Drop in dungeon"});
+const missingTextWeapon=weaponForPlan(9803,"One-Hand","One-Handed Sword",1,{source_summary:"Drop in dungeon"});
+const compareData={...procData,items:[procItem,plainWeapon,missingTextWeapon]};
+const compareRows=expansion.catalogWeaponEffectRows({id:"spec-2"},compareData,"theory",new Set([9803]),true);
+assert.deepEqual(compareRows.filter(x=>x.position==="主手").map(x=>x.item.id).sort((a,b)=>a-b),[9801,9802,9803]);
+assert.equal(compareRows.find(x=>x.item.id===9802).special,false);
+assert.equal(compareRows.find(x=>x.item.id===9803).missing,true);
+assert.equal(compareRows.find(x=>x.item.id===9803).special,true);
+const visible=(filter,q,selected=[])=>expansion.catalogProcVisibleRows(compareRows,"主手",filter,q,selected).map(r=>r.item.id).sort((a,b)=>a-b);
+assert.deepEqual(visible("special",""),[9801,9803]);
+assert.deepEqual(visible("missing",""),[9803]);
+assert.deepEqual(visible("all","9802"),[9802]);
+assert.deepEqual(visible("missing","9803",["9801"]),[9801,9803]);
+assert.equal(expansion.catalogWeaponEffectRows({id:"spec-2"},compareData,"theory",new Set([9803])).some(x=>x.item.id===9803),true);
 console.log("PASS: verified AV mace and complete proc candidate enumeration for both hands");
 
 
