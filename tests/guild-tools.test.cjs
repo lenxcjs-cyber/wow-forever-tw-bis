@@ -1010,6 +1010,21 @@ const batchRanks=batchImport.combatGuildBatchResults(batchOut(batchRows),"spec-1
 assert.equal(batchRanks.groups[0].best.name,"方案B");
 assert.equal(batchRanks.groups[0].comparisons[1].confirmed,false);
 assert.equal(batchRanks.groups[1].best,null);
+assert.equal(batchRanks.groups[0].best.coverage.status,"unknown");
+assert.equal(batchRanks.groups[0].coverageQualifiedBest,null);
+const coverageRows=[batchMetric(0,"原始配裝",100),batchMetric(1,"方案A",120),batchMetric(2,"方案B",130)].map(x=>({...x,missingEffectItemIds:[],missingEffectEnchantIds:[],missingSetThresholds:[]}));
+const coverageBatch=cases=>batchImport.combatGuildBatchResults({...batchOut(cases),effectCoverageCommit:combat.combatPresetCommit,scenarios:["guild-50k"]},"spec-1").groups[0];
+assert.equal(coverageBatch(coverageRows).coverageQualifiedBest.name,"方案B");
+const missingCandidate=coverageBatch(coverageRows.map(x=>x.variant===2?{...x,missingSetThresholds:[{setId:162,threshold:4}]}:x));
+assert.equal(missingCandidate.best.name,"方案B");assert.equal(missingCandidate.coverageQualifiedBest,null);
+assert.deepEqual(missingCandidate.best.coverage.changed,["套裝"]);
+const missingBaseline=coverageBatch(coverageRows.map(x=>x.variant===0?{...x,missingEffectItemIds:[19323]}:x));
+assert.equal(missingBaseline.coverageQualifiedBest,null);assert.equal(missingBaseline.best.coverage.status,"missing");
+const incompleteLoser=coverageBatch(coverageRows.map(x=>x.variant===1?{...x,missingEffectEnchantIds:null}:x));
+assert.equal(incompleteLoser.best.coverage.status,"no-known-missing");assert.equal(incompleteLoser.coverageQualifiedBest,null);
+const commonMissing=coverageBatch(coverageRows.map(x=>({...x,missingEffectItemIds:[19323]})));
+assert.equal(commonMissing.best.coverage.status,"missing");assert.deepEqual(commonMissing.best.coverage.changed,[]);assert.equal(commonMissing.coverageQualifiedBest,null);
+
 const zeroRank=batchImport.combatGuildBatchResults(batchOut([batchMetric(0,"原始配裝",100),batchMetric(1,"零輸出候選",0)]),"spec-1");
 assert.equal(zeroRank.groups[0].comparisons[0].percent,-100);
 assert.equal(zeroRank.groups[0].best,null);
