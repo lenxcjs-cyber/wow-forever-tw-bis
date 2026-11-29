@@ -1535,7 +1535,17 @@ assert.ok(expansion.catalogOptimizerRows(hitSpec,optData,"頭部",{"力量":1},"
 assert.deepEqual(expansion.catalogOptimizerRows(hitSpec,null,"頭部",{"力量":1}),[]);
 const optEffects={...optData,items:[itemForPlan(99524,"Trinket","Miscellaneous",0,{effects:"Use: increases attack power",source_summary:"Drop in dungeon"})]};
 assert.ok(expansion.catalogOptimizerRows(hitSpec,optEffects,"飾品",{"力量":1})[0].review);
+const optMixed={...optData,items:[
+ itemForPlan(99526,"Trinket","Miscellaneous",0,{strength:30,effects:"Use: increases attack power",source_summary:"Drop in dungeon"}),
+ itemForPlan(99527,"Trinket","Miscellaneous",0,{strength:20,item_set:"Fixture Set",source_summary:"Drop in dungeon"}),
+ itemForPlan(99528,"Trinket","Miscellaneous",0,{strength:10,source_summary:"Drop in dungeon"})]};
+const optMixedRows=expansion.catalogOptimizerRows(hitSpec,optMixed,"飾品",{"力量":1});
+assert.ok(optMixedRows.find(x=>x.id==="99526").review);
+assert.ok(optMixedRows.find(x=>x.id==="99527").review);
+assert.equal(optMixedRows.find(x=>x.id==="99528").review,"");
 const optWeapon={...optData,prof:wp,items:[weaponForPlan(99525,"One-Hand","One-Handed Sword",40,{source_summary:"Drop in dungeon"})]};
 assert.equal(expansion.catalogOptimizerRows(hitSpec,optWeapon,"主手",{"主手DPS":1})[0].slot,"主手");
 assert.equal(expansion.catalogOptimizerRows(hitSpec,optWeapon,"副手",{"副手DPS":1})[0].slot,"副手");
+const procWeapon={...optWeapon,items:[weaponForPlan(99529,"One-Hand","One-Handed Sword",40,{strength:20,effects:"Chance on hit: deals damage",source_summary:"Drop in dungeon"})]};
+for(const [position,key] of [["主手","主手DPS"],["副手","副手DPS"]])assert.match(expansion.catalogOptimizerRows(hitSpec,procWeapon,position,{[key]:1,"力量":1})[0].review,/武器特殊效果/);
 console.log("PASS: full optimizer candidate pool reranks previously truncated equipment and preserves eligibility and effect review");
