@@ -530,6 +530,15 @@ def guild_schedule(first_direct,extra_direct,siml_first,siml_extra):
     for key in keys:rounds.extend((job,key) for job in ordered)
     return rounds
 
+def preset_progress(planned, successful, failed, final=False):
+    attempted = successful + failed
+    if min(planned, successful, failed) < 0 or attempted > planned:
+        raise ValueError("Invalid preset progress")
+    pending = planned - attempted
+    return {"attempted": attempted, "pending": pending,
+            "finished": final and pending == 0,
+            "stopReason": ("completed" if pending == 0 else "budget") if final else "running"}
+
 def main(cli,root,output):
     output=Path(output).resolve();root=Path(root).resolve();cli=Path(cli).resolve()
     cases=[]
@@ -581,7 +590,7 @@ def main(cli,root,output):
     start=time.monotonic()
     started_at=datetime.now(timezone.utc).isoformat()
     def publish(complete=False):
-        payload={"format":1,"release":RELEASE,"commit":COMMIT,"seed":SEED,"cases":cases,"planned":planned,"plannedBySpec":dict(planned_by_spec),"plannedScenarios":{sid:{key:planned_scenarios[sid,key] for key in GUILD_SCENARIOS} for sid in planned_by_spec},"failed":failed,"finished":complete,"startedAt":started_at,"elapsedSeconds":round(time.monotonic()-start,1),"healerPending":[{"spec":spec,"source":"ui/specs/"+folder+"/presets.ts","reason":"尚缺可驗證的治療遭遇、完整技能策略及有效治療基準；不以 DPS 代替 HPS。"} for spec,folder in HEALERS.items()],"guildScenarios":GUILD_SCENARIOS,"scope":"Upstream and controlled presets, not guild BiS. SIML CLI does not add the UI-generated potion/conjured APL rows. Timeline is one iteration."}
+        payload={"format":1,"release":RELEASE,"commit":COMMIT,"seed":SEED,"cases":cases,"planned":planned,"plannedBySpec":dict(planned_by_spec),"plannedScenarios":{sid:{key:planned_scenarios[sid,key] for key in GUILD_SCENARIOS} for sid in planned_by_spec},"failed":failed,**preset_progress(planned,len(cases),len(failed),complete),"startedAt":started_at,"elapsedSeconds":round(time.monotonic()-start,1),"healerPending":[{"spec":spec,"source":"ui/specs/"+folder+"/presets.ts","reason":"尚缺可驗證的治療遭遇、完整技能策略及有效治療基準；不以 DPS 代替 HPS。"} for spec,folder in HEALERS.items()],"guildScenarios":GUILD_SCENARIOS,"scope":"Upstream and controlled presets, not guild BiS. SIML CLI does not add the UI-generated potion/conjured APL rows. Timeline is one iteration."}
         temp=output.with_suffix(output.suffix+".tmp")
         temp.write_text(json.dumps(payload,ensure_ascii=False,allow_nan=False),encoding="utf-8")
         temp.replace(output)
@@ -644,6 +653,9 @@ def main(cli,root,output):
         if time.monotonic()-start>1200:break
         run_siml_case(entry)
     publish(complete=True)
+    progress=preset_progress(planned,len(cases),len(failed),True)
+    print("Native preset progress:",json.dumps(progress),flush=True)
+    if progress["pending"]:print("::warning::Native preset time budget exhausted; "+str(progress["pending"])+" planned cases were not attempted.",flush=True)
     if not cases: raise SystemExit("No successful native engine samples")
 
 if __name__=="__main__":main(*sys.argv[1:])

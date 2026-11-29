@@ -11,6 +11,17 @@ mod=importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
 
 class PresetTests(unittest.TestCase):
+    def test_progress(self):
+        self.assertEqual(mod.preset_progress(10, 3, 2), {"attempted": 5, "pending": 5, "finished": False, "stopReason": "running"})
+        self.assertEqual(mod.preset_progress(10, 3, 2, True), {"attempted": 5, "pending": 5, "finished": False, "stopReason": "budget"})
+        self.assertEqual(mod.preset_progress(10, 7, 3, True), {"attempted": 10, "pending": 0, "finished": True, "stopReason": "completed"})
+        self.assertFalse(mod.preset_progress(10, 10, 0)["finished"])
+        self.assertTrue(mod.preset_progress(10, 0, 10, True)["finished"])
+        self.assertRaises(ValueError, mod.preset_progress, 2, 2, 1)
+        self.assertRaises(ValueError, mod.preset_progress, 2, -1, 1)
+        self.assertEqual(mod.preset_progress(0, 0, 0, True)["pending"], 0)
+
+
     def test_controlled_variants(self):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp)
