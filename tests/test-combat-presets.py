@@ -1,5 +1,6 @@
 """Offline regression checks for the preset generator; no WoWSims download needed."""
 import importlib.util
+import json
 import tempfile
 import unittest
 from pathlib import Path
