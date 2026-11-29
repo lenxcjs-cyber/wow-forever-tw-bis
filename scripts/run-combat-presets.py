@@ -1,6 +1,7 @@
 """Run a bounded subset of upstream WoWSims presets; never invent missing values."""
 import copy, hashlib, json, math, re, subprocess, sys, tempfile, time
 from collections import Counter
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -70,8 +71,27 @@ def guild_scenario(request,spec,key,duration=None):
             del debuffs[name]
     return result
 def finite(x): return type(x) in (float,int) and math.isfinite(x)
+# Each case may parse a setup and then invoke the engine. Share one deadline
+# across those subprocesses rather than granting each a fresh 45 seconds.
+_invocation_deadline = None
+
+@contextmanager
+def invocation_budget(seconds):
+    global _invocation_deadline
+    previous = _invocation_deadline
+    deadline = time.monotonic() + max(0, seconds)
+    _invocation_deadline = min(previous, deadline) if previous is not None else deadline
+    try:
+        yield
+    finally:
+        _invocation_deadline = previous
+
 def invoke(cli,root,args,payload=None):
-    result=subprocess.run([str(cli),*args],cwd=root,input=payload,text=True,capture_output=True,timeout=45,check=True)
+    command = [str(cli),*args]
+    timeout = 45 if _invocation_deadline is None else min(45, _invocation_deadline-time.monotonic())
+    if timeout <= 0:
+        raise subprocess.TimeoutExpired(command, 0)
+    result=subprocess.run(command,cwd=root,input=payload,text=True,capture_output=True,timeout=timeout,check=True)
     data=json.loads(result.stdout)
     if not isinstance(data,dict):raise ValueError("Engine output must be a JSON object")
     if data.get("error"):raise ValueError("Engine reported error: "+str(data.get("error"))[:500])
@@ -524,11 +544,24 @@ def guild_schedule(first_direct,extra_direct,siml_first,siml_extra):
     # Complete baseline coverage first; rotate order by scenario so classes
     # at the end of the numerical sequence do not always go last.
     rounds=[]
-    for i,key in enumerate(keys):
-        k=i*len(baseline)//len(keys)
-        rounds.extend((job,key) for job in baseline[k:]+baseline[:k])
+    if baseline:
+        rounds.extend((job,keys[0]) for job in baseline)
+        # Interleave the two remaining baseline encounters. Keep the rotated
+        # ordering so a truncated run does not always omit the same specs.
+        rotated=[]
+        for i,key in enumerate(keys[1:],1):
+            k=i*len(baseline)//len(keys)
+            rotated.append([(job,key) for job in baseline[k:]+baseline[:k]])
+        for i in range(len(baseline)):
+            rounds.extend(group[i] for group in rotated)
     for key in keys:rounds.extend((job,key) for job in ordered)
     return rounds
+
+def baseline_case_seconds(remaining, cases_left):
+    """Bound a single baseline attempt; unused time remains available."""
+    if cases_left < 1 or remaining <= 0:
+        return 0
+    return min(45, remaining / cases_left)
 
 def preset_progress(planned, successful, failed, final=False):
     attempted = successful + failed
@@ -634,10 +667,21 @@ def main(cli,root,output):
             publish()
     # Publish even when no case has completed yet; failures remain visible.
     publish()
-    # The three guild fixtures take priority over legacy encounters and variants.
-    for job,key in scenario_grid:
-        if time.monotonic()-start>1200:break
-        run_direct(job,scenario=key)
+    # Reserve one third of the simulation budget for later encounters.
+    # A slow early single-target setup cannot consume the whole baseline round.
+    first_count=len(first_direct)+len(siml_first)
+    for index,(job,key) in enumerate(scenario_grid):
+        remaining=1200-(time.monotonic()-start)
+        if remaining<=0:break
+        if index<first_count:
+            primary_remaining=800-(time.monotonic()-start)
+            seconds=baseline_case_seconds(min(remaining,primary_remaining),first_count-index)
+            # Record exhausted per-case budget as an explicit timeout, rather
+            # than letting the next spec consume a fresh 45 seconds.
+        else:
+            seconds=min(45,remaining)
+        with invocation_budget(seconds):
+            run_direct(job,scenario=key)
     # Preserve legacy baseline evidence only if time remains.
     for index in range(max(len(first_direct),len(siml_first))):
         if time.monotonic()-start>1200:break

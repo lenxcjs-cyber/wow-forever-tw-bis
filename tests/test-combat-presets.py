@@ -3,6 +3,7 @@ import importlib.util
 import json
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 SCRIPT=Path(__file__).resolve().parents[1]/"scripts/run-combat-presets.py"
@@ -425,6 +426,32 @@ class PresetTests(unittest.TestCase):
         self.assertEqual({(j[0],key) for j,key in schedule[:9]},{(sid,key) for sid in ("spec-1","spec-2","spec-7") for key in mod.GUILD_SCENARIOS})
         self.assertTrue(all(j[1]=="base" for j,key in schedule[:9]))
         self.assertTrue(all(j[1]=="alt" for j,key in schedule[9:]))
+        self.assertEqual([key for _,key in schedule[:3]], ["guild-50k"]*3)
+        self.assertEqual([key for _,key in schedule[3:9]], ["guild-boss","guild-5x50k"]*3)
+        self.assertEqual(mod.guild_schedule([],[],[],[]), [])
+
+    def test_baseline_case_budget_and_shared_cli_deadline(self):
+        self.assertEqual(mod.baseline_case_seconds(800, 23), 800/23)
+        self.assertEqual(mod.baseline_case_seconds(100, 1), 45)
+        self.assertEqual(mod.baseline_case_seconds(0, 4), 0)
+        self.assertEqual(mod.baseline_case_seconds(10, 0), 0)
+        with patch.object(mod.time, "monotonic", side_effect=[100, 103, 110, 121]), patch.object(mod.subprocess, "run") as run:
+            run.return_value.stdout = '{}'
+            with mod.invocation_budget(20):
+                mod.invoke("cli", ".", ["parse"])
+                mod.invoke("cli", ".", ["sim"])
+                with self.assertRaises(mod.subprocess.TimeoutExpired):
+                    mod.invoke("cli", ".", ["late"])
+            self.assertEqual([c.kwargs["timeout"] for c in run.call_args_list], [17, 10])
+        self.assertIsNone(mod._invocation_deadline)
+        with patch.object(mod.time, "monotonic", side_effect=[100, 102, 104, 110]), patch.object(mod.subprocess, "run") as run:
+            run.return_value.stdout = '{}'
+            with mod.invocation_budget(20):
+                with mod.invocation_budget(100):
+                    mod.invoke("cli", ".", ["nested"])
+                mod.invoke("cli", ".", ["outer"])
+            self.assertEqual([c.kwargs["timeout"] for c in run.call_args_list], [16, 10])
+        self.assertIsNone(mod._invocation_deadline)
 
     def test_local_guild_batch_validation(self):
         loader=importlib.util.spec_from_file_location("guild_batch",SCRIPT.with_name("run-guild-batch.py"))
