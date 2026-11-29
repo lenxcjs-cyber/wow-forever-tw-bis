@@ -1992,6 +1992,42 @@ for(const cap of [0,5,10,15,20])for(const after of [0,.5,1]){
  assert.equal(best.score.total,brute);
 }
 console.log("PASS: occupied mixed armor/weapon/relic hit-cap block matches exhaustive search");
+ // Both jewelry positions and one armor slot may have to change together.
+ // The old fixed-jewelry block could not find this legal improvement.
+ for(const slot of ["戒指","飾品"]){
+  const h=hitRow(16001,"頭部",10,20,"Keep"),hn=hitRow(16002,"頭部",0,16,"Keep");
+  const a=hitRow(16003,slot,0,20),b=hitRow(16004,slot,0,20);
+  const an=hitRow(slot==="戒指"?275968:13965,slot,5,23,"Keep"),bn=hitRow(16006,slot,5,23,"Keep");
+  const conflict=hitRow(slot==="戒指"?275969:13966,slot,5,22,"Keep");
+  const pool=new Map([["頭部",[h,hn]],[slot,[a,b,an,bn,conflict]]]);
+  const seed=[a,h,b],original=JSON.stringify(seed);
+  const result=refineArmor(seed,pool,10,0,1,0,"Keep",1);
+  assert.equal(result.score.total,62);assert.equal(result.changes,1);
+  assert.equal(result.setCount,3);assert.equal(JSON.stringify(seed),original);
+  assert.deepEqual(result.picks.map(p=>p.position),[slot,"頭部",slot]);
+  for(const cap of [0,5,10,15,20])for(const after of [0,.5,1])for(const required of [0,1,2,3]){
+   let brute=-Infinity;
+   for(const x of pool.get(slot))for(const y of pool.get(slot))for(const z of pool.get("頭部")){
+    if(x.item.id===y.item.id||[an.item.id,conflict.item.id].includes(x.item.id)&&[an.item.id,conflict.item.id].includes(y.item.id))continue;
+    const candidate=[x,z,y];
+    if(candidate.filter(p=>p.item.item_set==="Keep").length<required)continue;
+    brute=Math.max(brute,blockFn.catalogHitScenarioScore(candidate,cap,2,1,after).total);
+   }
+   const best=blockFn.catalogHitArmorBlock(seed,pool,cap,2,1,after,"Keep",required);
+   assert.equal(best.score.total,brute);
+   assert.equal(new Set(best.picks.map(p=>p.item.id)).size,3);
+   assert.equal(best.picks.filter(p=>p.position===slot).length,2);
+  }
+ }
+ // The fallback should preserve the earlier result when the jewelry
+ // search runs over its work cap. The baseline armor search needs 10 steps.
+ const manyRings=Array.from({length:25},(_,i)=>hitRow(17000+i,"戒指",0,30));
+ const fallbackSeed=[...blockOld,...manyRings.slice(0,2)];
+ const fallbackPool=new Map([...blockPools,["戒指",manyRings]]);
+ const fallback=blockFn.catalogHitArmorBlock(fallbackSeed,fallbackPool,10,0,1,0,"A",2,20);
+ assert.equal(fallback.score.total,122);
+ assert.deepEqual(fallback.picks.slice(3).map(p=>p.item.id),[17000,17001]);
+ console.log("PASS: joint ring/trinket hit-cap search and bounded fallback match legal exhaustive cases");
 const exclusivePair=refineArmor([hitRow(10005,"戒指",0,10),hitRow(10006,"戒指",0,10)],new Map([["戒指",[hitRow(10005,"戒指",0,10),hitRow(10006,"戒指",0,10),hitRow(275968,"戒指",0,100),hitRow(275969,"戒指",0,99)]]]),10,0,1,0);
 assert.equal(exclusivePair.score.total,110);
 assert.equal(new Set(exclusivePair.picks.map(p=>p.item.id)).size,2);
