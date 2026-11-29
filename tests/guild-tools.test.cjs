@@ -1946,6 +1946,34 @@ for(const cap of [0,5,10,15,20])for(const after of [0,.5,1]){
 const conflictBlock=new Map(blockPools);conflictBlock.set("胸部",[...blockPools.get("胸部"),hitRow(14004,"胸部",0,99)]);
 assert.equal(blockFn.catalogHitArmorBlock(blockOld,conflictBlock,10,0,1,0),null);
 console.log("PASS: bounded multi-slot armor hit-cap optimization matches exhaustive search, preserves gear and set minimum");
+// A two-handed weapon, an occupied ranged/relic slot and armor can
+// jointly improve the capped score when every individual/pair swap loses.
+const mixedBlockOld=[hitRow(15001,"頭部",0,20,"Keep"),hitRow(15002,"雙手武器",10,20),hitRow(15003,"遠程",0,20)];
+const mixedBlockNew=[hitRow(15004,"頭部",5,23,"Keep"),hitRow(15005,"雙手武器",0,16),hitRow(15006,"聖物",5,23)];
+const mixedBlockArmor=new Map([["頭部",[mixedBlockOld[0],mixedBlockNew[0]]]]);
+const mixedBlockWeapons=new Map([["雙手武器",[mixedBlockOld[1],mixedBlockNew[1]]],["遠程",[mixedBlockOld[2]]],["聖物",[mixedBlockNew[2]]]]);
+const mixedBlockResult=refineArmor(mixedBlockOld,mixedBlockArmor,10,0,1,0,"Keep",1,mixedBlockWeapons,{allowOne:false,allowTwo:true});
+assert.equal(mixedBlockResult.score.total,62);assert.equal(mixedBlockResult.changes,1);assert.equal(mixedBlockResult.setCount,1);
+assert.deepEqual(mixedBlockResult.picks.map(x=>x.item.id),[15004,15005,15006]);
+assert.deepEqual(mixedBlockResult.picks.map(x=>x.position),["頭部","雙手武器","聖物"]);
+assert.deepEqual(mixedBlockOld.map(x=>x.item.id),[15001,15002,15003]);
+const singleShared=refineArmor([mixedBlockOld[2]],new Map(),10,0,1,0,"",0,mixedBlockWeapons);
+assert.equal(singleShared.picks[0].position,"聖物");
+assert.equal(singleShared.score.total,23);
+const sharedConflicts=new Map([...mixedBlockWeapons,["聖物",[hitRow(15002,"聖物",5,100)]]]);
+const sharedSafe=refineArmor(mixedBlockOld,mixedBlockArmor,10,0,1,0,"Keep",1,sharedConflicts,{allowOne:false,allowTwo:true});
+assert.equal(new Set(sharedSafe.picks.map(x=>x.item.id)).size,3);
+assert.equal(sharedSafe.picks.filter(x=>["遠程","聖物"].includes(x.position)).length,1);
+for(const cap of [0,5,10,15,20])for(const after of [0,.5,1]){
+ const best=blockFn.catalogHitArmorBlock(mixedBlockOld,mixedBlockArmor,cap,2,1,after,"Keep",1,250000,mixedBlockWeapons);
+ let brute=-Infinity;
+ for(let mask=0;mask<8;mask++){
+  const candidate=mixedBlockOld.map((p,i)=>mask&(1<<i)?mixedBlockNew[i]:p);
+  brute=Math.max(brute,blockFn.catalogHitScenarioScore(candidate,cap,2,1,after).total);
+ }
+ assert.equal(best.score.total,brute);
+}
+console.log("PASS: occupied mixed armor/weapon/relic hit-cap block matches exhaustive search");
 const exclusivePair=refineArmor([hitRow(10005,"戒指",0,10),hitRow(10006,"戒指",0,10)],new Map([["戒指",[hitRow(10005,"戒指",0,10),hitRow(10006,"戒指",0,10),hitRow(275968,"戒指",0,100),hitRow(275969,"戒指",0,99)]]]),10,0,1,0);
 assert.equal(exclusivePair.score.total,110);
 assert.equal(new Set(exclusivePair.picks.map(p=>p.item.id)).size,2);
