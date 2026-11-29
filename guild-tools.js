@@ -3604,34 +3604,38 @@ function nativeWeaponVariants(before,after,meta,id=""){
 }
 // Compare only actions present in both engine outputs; absent actions are not
 // assumed to be zero, because some engines omit metrics or truncate action rows.
-function combatActionIndex(rows,metric){
+function combatActionMetricValid(x,metric){return !!x&&Number.isFinite(x[metric])&&x[metric]>=0;}
+// Index identity even when this particular metric is unavailable.
+function combatActionIndex(rows){
  const m=new Map();for(const x of rows){
-  if(!x||typeof x.owner!=="string"||!x.owner||!["spellId","itemId","otherId"].includes(x.kind)||!Number.isFinite(x[metric])||x[metric]<0)continue;
+  if(!x||typeof x.owner!=="string"||!x.owner||!["spellId","itemId","otherId"].includes(x.kind) )continue;
   if(x.kind==="otherId"?!(typeof x.id==="string"&&x.id.length>0||Number.isSafeInteger(x.id)&&x.id>0):!Number.isSafeInteger(x.id)||x.id<=0)continue;
   const k=JSON.stringify([x.owner,x.kind,x.id,x.tag??0,x.rank??0,x.passive===true]);if(m.has(k))m.set(k,null);else m.set(k,x);
  }
  return m;
 }
 function combatActionCoverage(a,b,metric){
- const am=combatActionIndex(Array.isArray(a)?a:[],metric),bm=combatActionIndex(Array.isArray(b)?b:[],metric),out={matched:0,baselineOnly:0,candidateOnly:0,ambiguous:0};
+ const am=combatActionIndex(Array.isArray(a)?a:[]),bm=combatActionIndex(Array.isArray(b)?b:[]),out={matched:0,baselineOnly:0,candidateOnly:0,ambiguous:0};
  for(const k of new Set([...am.keys(),...bm.keys()])){
-  if(am.has(k)&&am.get(k)===null||bm.has(k)&&bm.get(k)===null)out.ambiguous++;
-  else if(am.has(k)&&bm.has(k))out.matched++;
-  else if(am.has(k))out.baselineOnly++;
-  else out.candidateOnly++;
+  const x=am.get(k),y=bm.get(k),av=combatActionMetricValid(x,metric),bv=combatActionMetricValid(y,metric);
+  if(x===null||y===null){out.ambiguous++;continue;}
+  if(!av&&!bv)continue;
+  if(am.has(k)&&bm.has(k)){if(av&&bv)out.matched++;else out.ambiguous++;}
+  else if(av)out.baselineOnly++;
+  else if(bv)out.candidateOnly++;
  }
  return out;
 }
 // One-sided actions are useful evidence of a newly observed proc, not a zero-filled delta.
 function combatActionOnly(a,b,metric,duration){
  if(!Array.isArray(a)||!Array.isArray(b)||!combatActionMetrics.includes(metric)||!Number.isFinite(duration)||duration<=0)return {baselineOnly:[],candidateOnly:[]};
- const am=combatActionIndex(a,metric),bm=combatActionIndex(b,metric),only=(left,right)=>[...left].flatMap(([k,x])=>x&&!right.has(k)&&Number.isFinite(combatActionRate(x[metric],metric,duration))?[{owner:x.owner,kind:x.kind,id:x.id,tag:x.tag,rank:x.rank,passive:x.passive===true,rate:combatActionRate(x[metric],metric,duration)}]:[]).sort((x,y)=>y.rate-x.rate).slice(0,40);
+ const am=combatActionIndex(a),bm=combatActionIndex(b),only=(left,right)=>[...left].flatMap(([k,x])=>combatActionMetricValid(x,metric)&&!right.has(k)&&Number.isFinite(combatActionRate(x[metric],metric,duration))?[{owner:x.owner,kind:x.kind,id:x.id,tag:x.tag,rank:x.rank,passive:x.passive===true,rate:combatActionRate(x[metric],metric,duration)}]:[]).sort((x,y)=>y.rate-x.rate).slice(0,40);
  return {baselineOnly:only(am,bm),candidateOnly:only(bm,am)};
 }
 function combatActionDelta(a,b,metric,duration){
  if(!Array.isArray(a)||!Array.isArray(b)||!combatActionMetrics.includes(metric)||!Number.isFinite(duration)||duration<=0)return [];
- const am=combatActionIndex(a,metric),bm=combatActionIndex(b,metric),out=[];
- for(const [k,x] of am){const y=bm.get(k);if(!x||!y)continue;const delta=combatActionRate(y[metric]-x[metric],metric,duration);const aRate=combatActionRate(x[metric],metric,duration),bRate=combatActionRate(y[metric],metric,duration);if([delta,aRate,bRate].every(Number.isFinite))out.push({owner:x.owner,kind:x.kind,id:x.id,tag:x.tag,rank:x.rank,passive:x.passive===true,a:aRate,b:bRate,delta});}
+ const am=combatActionIndex(a),bm=combatActionIndex(b),out=[];
+ for(const [k,x] of am){const y=bm.get(k);if(!combatActionMetricValid(x,metric)||!combatActionMetricValid(y,metric))continue;const delta=combatActionRate(y[metric]-x[metric],metric,duration);const aRate=combatActionRate(x[metric],metric,duration),bRate=combatActionRate(y[metric],metric,duration);if([delta,aRate,bRate].every(Number.isFinite))out.push({owner:x.owner,kind:x.kind,id:x.id,tag:x.tag,rank:x.rank,passive:x.passive===true,a:aRate,b:bRate,delta});}
  return out.sort((x,y)=>Math.abs(y.delta)-Math.abs(x.delta)).slice(0,40);
 }
 function nativeProcPositionValid(gear,position,meta){
@@ -3905,7 +3909,7 @@ function nativeBrowserView(parent,id){
      for(const x of group.comparisons){
       const d=node("details"),pick=select([["damage","技能傷害"],["threat","技能仇恨"],["healing","技能治療"],["shielding","護盾吸收"],...combatActionEventKeys.map(k=>[k,combatActionEventLabels[k]+"事件／分鐘"])]),out=node("div");pick.value=metric;pick.setAttribute("aria-label","技能比較指標");
       add(d,node("summary",x.name+"｜逐技能貢獻與事件差異"),field("技能比較指標",pick),node("p","傷害等以每秒表示；事件以每分鐘目標事件表示。多目標施放、命中或週期事件不等於獨立觸發次數，也不能推算觸發率。相同ID／等級／tag／角色或寵物配對；缺少或重複記錄不當0；未計逐技能統計誤差。","gt-muted"),out);
-      function draw(){out.replaceChildren();const candidateActions=batchActions.get(group.key+":"+x.variant),rows=combatActionDelta(baseActions,candidateActions,pick.value,x.duration),coverage=combatActionCoverage(baseActions,candidateActions,pick.value);out.append(node("p","成功配對 "+coverage.matched+"｜僅原始 "+coverage.baselineOnly+"｜僅候選 "+coverage.candidateOnly+"｜重複待核 "+coverage.ambiguous+"；最多顯示40筆差異。","gt-muted"));
+      function draw(){out.replaceChildren();const candidateActions=batchActions.get(group.key+":"+x.variant),rows=combatActionDelta(baseActions,candidateActions,pick.value,x.duration),coverage=combatActionCoverage(baseActions,candidateActions,pick.value);out.append(node("p","成功配對 "+coverage.matched+"｜僅原始 "+coverage.baselineOnly+"｜僅候選 "+coverage.candidateOnly+"｜重複／指標缺漏待核 "+coverage.ambiguous+"；最多顯示40筆差異。","gt-muted"));
       for(const row of rows){const l=node("p"),label=row.owner+"｜"+(row.kind==="spellId"?"技能":row.kind==="itemId"?"物品":"動作")+" "+row.id+(row.tag?"［tag "+row.tag+"］":"")+(row.rank?" 等級 "+row.rank:"");if(["spellId","itemId"].includes(row.kind))l.append(link(label,"https://www.wowhead.com/forever/tw/"+(row.kind==="spellId"?"spell=":"item=")+row.id));else l.append(node("span",label));l.append(node("span","｜"+row.a.toFixed(2)+" → "+row.b.toFixed(2)+"（"+(row.delta>=0?"+":"")+row.delta.toFixed(2)+" "+combatActionRateUnit(pick.value)+"）"));out.append(l);}
       if(!rows.length)out.append(node("p","沒有可配對的技能數據。","gt-muted"));const only=combatActionOnly(baseActions,candidateActions,pick.value,x.duration);for(const [label,values] of [["僅原始觀測",only.baselineOnly],["僅候選觀測（可能是新觸發）",only.candidateOnly]]){if(!values.length)continue;const d=node("details");d.append(node("summary",label+"（"+values.length+"筆）"));for(const v of values)d.append(node("p",v.owner+"｜"+v.kind+" "+v.id+"｜"+v.rate.toFixed(2)+" "+combatActionRateUnit(pick.value)+"（另一組未記錄，不計差值）","gt-muted"));out.append(d);}}pick.addEventListener("change",draw);draw();part.append(d);
      }

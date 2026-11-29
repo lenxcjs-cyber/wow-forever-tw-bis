@@ -2616,3 +2616,25 @@ const quest={...row,rel:"reward_from",kind:"quest",sourceId:42,sourceHint:{name:
 assert.equal(expansion.catalogPlanSourceAllowed(expansion.catalogApplyAvailability(base,true,[{...row,liveRateConflict:true},quest]),{profile:"budget"}),true);
 console.log("PASS: rejected route retention, conflicting samples, independent alternatives and exact boss identity");
 }
+
+
+{
+const identity={owner:"角色",kind:"itemId",id:11815,tag:0,rank:0,passive:true};
+const measured={...identity,damage:600,hits:3},unmeasured={...identity,hits:2};
+for(const missing of [unmeasured,{...unmeasured,damage:null},{...unmeasured,damage:-1},{...unmeasured,damage:NaN}]){
+ const a=[missing],b=[measured];
+ assert.deepEqual(nativeImport.combatActionCoverage(a,b,"damage"),{matched:0,baselineOnly:0,candidateOnly:0,ambiguous:1});
+ assert.deepEqual(nativeImport.combatActionCoverage(b,a,"damage"),{matched:0,baselineOnly:0,candidateOnly:0,ambiguous:1});
+ assert.equal(nativeImport.combatActionOnly(a,b,"damage",60).candidateOnly.length,0);
+ assert.equal(nativeImport.combatActionOnly(b,a,"damage",60).baselineOnly.length,0);
+ assert.equal(nativeImport.combatActionDelta(a,b,"damage",60).length,0);
+ assert.equal(nativeImport.combatActionDelta(a,b,"hits",60)[0].delta,1);
+}
+assert.equal(nativeImport.combatActionDelta([measured,unmeasured],[measured],"damage",60).length,0);
+assert.equal(nativeImport.combatActionCoverage([measured,unmeasured],[measured],"damage").ambiguous,1);
+assert.equal(nativeImport.combatActionOnly([unmeasured,measured],[{...identity,id:2,damage:120}],"damage",60).baselineOnly.length,0);
+assert.equal(nativeImport.combatActionOnly([{...identity,id:2,damage:120}],[measured],"damage",60).candidateOnly[0].rate,10);
+assert.equal(nativeImport.combatActionDelta([{...measured,damage:0}],[measured],"damage",60)[0].delta,10);
+assert.deepEqual(nativeImport.combatActionCoverage([unmeasured],[unmeasured],"damage"),{matched:0,baselineOnly:0,candidateOnly:0,ambiguous:0});
+console.log("PASS: action identity independent of metric, missing versus zero, duplicate rows and genuine one-sided evidence");
+}
