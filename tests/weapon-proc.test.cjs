@@ -19,6 +19,17 @@ for(const [a,b] of [["id","itemId"],["strength","strength"],["stamina","stamina"
 assert.match(item.effects,/Stuns target for 1 sec/);assert.match(m.effect,/昏迷 1 秒/);
 assert.equal(Math.round((m.minDamage+m.maxDamage)/2/m.speed*10)/10,m.dps);
 for(const r of data.records){assert.equal(r.rankingEligible,false);assert.equal(r.foreverPPM,null);assert.equal(r.foreverICD,null);assert.ok(Math.abs(r.observedHitFraction-r.procs/r.hits)<1e-12);}
+const research=read("proc-research.html").match(/<script>([\s\S]*?)<\/script>/)[1];
+const obs=new Function(research.slice(0,research.indexOf("const el=id=>"))+";return {validateObservation,observationMetrics,mergeObservations,PROC_FORMAT};")();
+const sample={weapon:"無堅不摧之力",itemId:19323,build:"1.60.1.71139",realm:"台服",form:"貓形態",attack:"僅普攻",conditions:"雙手、固定目標",seconds:600,hits:500,procs:5,damage:null,evidence:"log-1"};
+assert.equal(obs.observationMetrics(sample).ppm,.5);
+assert.equal(obs.observationMetrics({...sample,damage:0}).directDps,0);
+assert.equal(obs.observationMetrics(sample).directDps,null);
+assert.equal(obs.observationMetrics({...sample,procs:0}).upper>0,true);
+assert.equal(obs.mergeObservations([sample],{format:obs.PROC_FORMAT,records:[sample,{...sample,form:"熊形態"}]}).length,2);
+for(const patch of [{build:"unknown"},{itemId:0},{seconds:0},{hits:1.5},{procs:501},{damage:-1},{damage:Infinity},{attack:"任意"}])assert.throws(()=>obs.validateObservation({...sample,...patch}));
+assert.throws(()=>obs.mergeObservations([sample],{format:obs.PROC_FORMAT,records:[{...sample,procs:-1}]}));
+assert.throws(()=>obs.mergeObservations([],{format:obs.PROC_FORMAT,records:Array.from({length:101},(_,i)=>({...sample,evidence:String(i)}))}));
 function element(){return {children:[],textContent:"",value:"",append(x){this.children.push(x)},replaceChildren(){this.children=[]},addEventListener(k,fn){this[k]=fn}}}
 const script=read("weapon-proc-library.html").match(/<script>([\s\S]*?)<\/script>/)[1];
 async function run(ok){
