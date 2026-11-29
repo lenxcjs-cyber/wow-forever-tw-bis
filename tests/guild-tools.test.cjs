@@ -1529,6 +1529,25 @@ assert.equal(zeroHitArmor.groups.find(g=>g.slot==="頭部").picks[0].item.id,990
 assert.equal(zeroHitArmor.groups.find(g=>g.slot==="肩部").picks.length,0);
 assert.equal(zeroHitArmor.total,22);
 assert.equal(expansion.catalogArmorPlan(hitSpec,hitItems,planProf,hitTrial).filled,2);
+const hitArmorTieRecords=[
+ itemForPlan(9930,"Head","Plate",10,{item_set:"HitA",hit:0}),
+ itemForPlan(9940,"Head","Plate",10,{item_set:"HitA",hit:12}),
+ itemForPlan(9931,"Chest","Plate",10,{item_set:"HitA",hit:0}),
+ itemForPlan(9941,"Chest","Plate",10,{item_set:"HitA",hit:10}),
+ itemForPlan(9932,"Finger","Miscellaneous",10,{hit:0}),
+ itemForPlan(9942,"Finger","Miscellaneous",10,{hit:8}),
+ itemForPlan(9943,"Finger","Miscellaneous",10,{hit:7})
+];
+const hitArmorTieOpts={hitBaselineWeights:hitBase};
+const hitArmorTiePlan=expansion.catalogArmorPlan(hitSpec,hitArmorTieRecords,planProf,hitTrial,hitArmorTieOpts);
+const hitArmorTiePools=expansion.catalogSetPools(hitSpec,hitArmorTieRecords,planProf,hitTrial,hitArmorTieOpts);
+const hitArmorTieIds=picks=>picks.map(p=>p.item.id).sort((a,b)=>a-b);
+assert.deepEqual(hitArmorTieIds(hitArmorTiePlan.groups.flatMap(g=>g.picks)),[9940,9941,9942,9943]);
+assert.deepEqual(hitArmorTieIds(setScreen.catalogExactSetPlans(hitArmorTiePools,"HitA",2).get(2).picks),[9940,9941,9942,9943]);
+assert.deepEqual(hitArmorTieIds(multiSet.catalogMultiSetAlternative(hitArmorTiePools,[{name:"HitA",minimum:2}]).picks),[9940,9941,9942,9943]);
+assert.equal(hitArmorTiePlan.total,40);
+assert.deepEqual(hitArmorTieIds(expansion.catalogArmorPlan(hitSpec,hitArmorTieRecords,planProf,hitTrial).groups.flatMap(g=>g.picks)),[9930,9931,9932,9942]);
+
 const onlyHitWeapons=[weaponForPlan(9911,"Main Hand","One-Handed Sword",40,{hit:8}),weaponForPlan(9912,"Off Hand","One-Handed Sword",30,{hit:4})];
 const zeroHitWeapons=expansion.catalogWeaponPlan(hitSpec,onlyHitWeapons,wp,{"命中等級":0},{hitBaselineWeights:{"命中等級":1},hitMeleeCoverage:"主手|副手"});
 assert.deepEqual(zeroHitWeapons.melee.picks.map(p=>p.item.id),[9911,9912]);assert.equal(zeroHitWeapons.total,0);

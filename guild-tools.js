@@ -709,15 +709,18 @@ function legacyCandidateSlots(spec){
 function questChoiceGroup(id){const k=String(id);if(["13965","13966","13968"].includes(k))return "blackrock-quest-trinkets";if(["272437","272438","272439","272440"].includes(k))return "undermine-trinkets";if(/^(?:27596[89]|27597[0-79]|27598[0-4])$/.test(k))return "watchers-ring";return "";}
 function questChoiceConflicts(id,ids){const group=questChoiceGroup(id);return !!group&&[...ids].some(other=>String(other)!==String(id)&&questChoiceGroup(other)===group);}
 function questChoiceError(id){const group=questChoiceGroup(id);return group==="watchers-ring"?"守望者戒指（Watcher’s Ring）同群組只能裝備一件":group==="undermine-trinkets"?"Undermine Trinkets 同群組四種飾品只能裝備一件":"黑石塔任務三選一飾品不能同時裝備";}
+function catalogPickBaseline(picks){return picks.reduce((n,p)=>n+(Number.isFinite(p.baselineScore)?p.baselineScore:0),0);}
+function catalogPickOrder(a,b){return b.score.total-a.score.total||catalogPickBaseline([b])-catalogPickBaseline([a])||Number(a.item.id)-Number(b.item.id);}
+function catalogPlanBetter(picks,total,prior){return !prior||picks.length>prior.picks.length||picks.length===prior.picks.length&&(total>prior.total||total===prior.total&&catalogPickBaseline(picks)>catalogPickBaseline(prior.picks));}
 function catalogCompatiblePicks(rows,count,selected=[]){
  const ids=new Set(selected.map(p=>String(p.item.id)));
- const valid=rows.filter(p=>p?.item?.id!=null&&Number.isFinite(p?.score?.total)&&!ids.has(String(p.item.id))&&!questChoiceConflicts(p.item.id,ids)).sort((a,b)=>b.score.total-a.score.total||Number(a.item.id)-Number(b.item.id));
+ const valid=rows.filter(p=>p?.item?.id!=null&&Number.isFinite(p?.score?.total)&&!ids.has(String(p.item.id))&&!questChoiceConflicts(p.item.id,ids)).sort(catalogPickOrder);
  if(count<=0)return [];
  if(count===2){
   let best=null;
   for(let i=0;i<valid.length;i++){
    const a=valid[i],b=valid.slice(i+1).find(p=>String(p.item.id)!==String(a.item.id)&&!questChoiceConflicts(a.item.id,[p.item.id]));
-   if(b&&(!best||a.score.total+b.score.total>best.total))best={picks:[a,b],total:a.score.total+b.score.total};
+   if(b&&catalogPlanBetter([a,b],a.score.total+b.score.total,best))best={picks:[a,b],total:a.score.total+b.score.total};
   }
   return best?best.picks:valid.slice(0,1);
  }
@@ -1007,15 +1010,18 @@ function catalogArmorPlan(spec,records,prof,weights,options={}){
 function catalogSetName(x){return typeof x.item_set==="string"?x.item_set.trim():"";}
 function catalogSetPools(spec,records,prof,weights,options={}){
  weights=catalogRoleWeights(spec.id,weights);
+ const baselineWeights=options.hitBaselineWeights?catalogRoleWeights(spec.id,options.hitBaselineWeights):null;
  const pools=new Map(catalogArmorGroups.map(([slot])=>[slot,[]])),seen=new Set();
  for(const x of records){
   const slot=gearSlotNames[x.slot],id=String(x.id??"");
   if(!id||seen.has(id)||!pools.has(slot)||!catalogPlanSourceAllowed(x,options)||!gearCatalogEligible(spec,x,prof)||Number(x.quality||0)<Number(options.minQuality||0))continue;
   if(options.excludeEffects&&catalogHasSpecial(x)||catalogRoleReason(spec.id,x))continue;
-  const score=catalogWeightScore(x,weights),hitZeroEligible=catalogHitZeroEligible(x,slot,score,options.hitBaselineWeights);if((!score.used&&!hitZeroEligible)||score.incomplete||!Number.isFinite(score.total)||casterDpsSpec(spec.id)&&casterHealingGear(x))continue;
-  seen.add(id);pools.get(slot).push({item:x,score,...(hitZeroEligible?{hitZeroEligible:true}:{})});
+  const score=catalogWeightScore(x,weights),hitZeroEligible=catalogHitZeroEligible(x,slot,score,baselineWeights);if((!score.used&&!hitZeroEligible)||score.incomplete||!Number.isFinite(score.total)||casterDpsSpec(spec.id)&&casterHealingGear(x))continue;
+  const original=baselineWeights?catalogWeightScore(x,baselineWeights):null;
+  const baselineScore=original&&!original.incomplete&&Number.isFinite(original.total)?original.total:0;
+  seen.add(id);pools.get(slot).push({item:x,score,baselineScore,...(hitZeroEligible?{hitZeroEligible:true}:{})});
  }
- for(const rows of pools.values())rows.sort((a,b)=>b.score.total-a.score.total||Number(a.item.id)-Number(b.item.id));
+ for(const rows of pools.values())rows.sort(catalogPickOrder);
  return pools;
 }
 function catalogSetCounts(picks){
@@ -1042,12 +1048,12 @@ function catalogSlotChoices(rows,slot,capacity,names,exactCoverage=false){
   if(!buckets.has(key))buckets.set(key,[]);
   const list=buckets.get(key),id=String(row.item.id);if(!seen.has(id)){seen.add(id);list.push(row);}
  }
- const candidates=[...buckets].flatMap(([key,list])=>list.sort((a,b)=>b.score.total-a.score.total||Number(a.item.id)-Number(b.item.id)).slice(0,key.endsWith(":")?capacity:1));
+ const candidates=[...buckets].flatMap(([key,list])=>list.sort(catalogPickOrder).slice(0,key.endsWith(":")?capacity:1));
  const best=new Map();
  function record(items){
   if(exactCoverage&&items.length!==capacity)return;
   const counts=names.map(n=>items.filter(p=>catalogSetName(p.item)===n).length),total=items.reduce((n,p)=>n+p.score.total,0),key=counts.join(","),prior=best.get(key);
-  if(!prior||items.length>prior.picks.length||items.length===prior.picks.length&&total>prior.total)best.set(key,{counts,total,picks:items.map(p=>({...p,slot}))});
+  if(catalogPlanBetter(items,total,prior))best.set(key,{counts,total,picks:items.map(p=>({...p,slot}))});
  }
  record([]);
  if(capacity>=1)for(const a of candidates)record([a]);
@@ -1071,7 +1077,7 @@ function catalogMultiSetAlternative(pools,requirements,coverage=null){
   const next=new Map();
   for(const prev of states.values())for(const c of choices){
    const counts=prev.counts.map((n,i)=>n+c.counts[i]),key=counts.map((n,i)=>Math.min(n,minima[i])).join(","),total=prev.total+c.total;
-   const picks=[...prev.picks,...c.picks],prior=next.get(key);if(!prior||picks.length>prior.picks.length||picks.length===prior.picks.length&&total>prior.total)next.set(key,{counts,total,picks});
+   const picks=[...prev.picks,...c.picks],prior=next.get(key);if(catalogPlanBetter(picks,total,prior))next.set(key,{counts,total,picks});
   }
   states=next;
  }
@@ -1092,7 +1098,7 @@ function catalogExactSetPlans(pools,name,max,coverage=null){
    const n=choice.counts[0],picks=choice.picks,k=old+n;if(k>max)continue;
    const total=prev.total+choice.total;
    const combined=[...prev.picks,...picks],prior=next.get(k);
-   if(!prior||combined.length>prior.picks.length||combined.length===prior.picks.length&&total>prior.total)next.set(k,{total,picks:combined});
+   if(catalogPlanBetter(combined,total,prior))next.set(k,{total,picks:combined});
   }
   states=next;
  }
