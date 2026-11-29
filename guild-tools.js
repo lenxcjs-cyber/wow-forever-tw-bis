@@ -1544,7 +1544,35 @@ function nativeSetCaseCoverage(row,commit){
  return {missingEffectItemIds:ids("missingEffectItemIds",combatMissingItemEffects),missingEffectEnchantIds:ids("missingEffectEnchantIds",combatMissingEnchantEffects),missingSetThresholds:commit===combatPresetCommit&&combatMissingSetCoverageValid(row?.missingSetThresholds)?row.missingSetThresholds:null};
 }
 let nativeSetTrialsPromise=null;
+let nativeItemTrialsPromise=null;
+function nativeItemTrialView(parent,id){
+ const c=box(parent,"單件裝備原生比較","同一首領遭遇、天賦與技能循環，僅更換一件非套裝防具／飾品；兩邊移除該欄附魔及詞綴。研究對照，非完整 BiS。");
+ if(!nativeItemTrialsPromise)nativeItemTrialsPromise=fetch("item-trials.json",{cache:"no-cache"}).then(r=>{if(!r.ok)throw Error("HTTP "+r.status);return r.json();}).then(d=>d?.format==="tomb-item-trials/1"&&d.commit===combatPresetCommit&&Array.isArray(d.trials)?d:null).catch(()=>null);
+ nativeItemTrialsPromise.then(data=>{
+  if(!c.isConnected)return;
+  const rows=data?.trials.filter(r=>r?.spec===id)||[],metric=combatRole(id)==="tank"?"tps":"dps";
+  if(!rows.length){c.append(node("p","尚無可用單件對照；未測不等於無收益。","gt-muted"));return;}
+  for(const r of rows){
+   if(![r.baseId,r.itemId].every(v=>Number.isSafeInteger(v)&&v>0))continue;
+   const d=node("details");d.append(node("summary",(gearSlotNames[r.slot]||r.slot)+"｜"+zhDisplay(r.itemName||String(r.itemId))));
+   d.append(node("p","基準 "+zhDisplay(r.baseName||String(r.baseId))+" → "+zhDisplay(r.itemName||String(r.itemId))+"；"+(r.researchCandidate?"候選台服數值待核":"候選通過取得初審")+"；基準未必可取得。","gt-muted"));
+   const a=r.control,b=r.variant,x=a?.metrics?.[metric],y=b?.metrics?.[metric];
+   if(r.error||!Number.isFinite(x)||x<=0||!Number.isFinite(y)||y<0||!Number.isSafeInteger(a.iterations)||a.iterations<=0||a.iterations!==b.iterations||a.duration!==b.duration){d.append(node("p","無有效可比結果。","gt-stat-warning"));c.append(d);continue;}
+   const delta=y-x,sa=a.metrics[metric+"Stdev"],sb=b.metrics[metric+"Stdev"],u=Number.isFinite(sa)&&sa>=0&&Number.isFinite(sb)&&sb>=0?1.96*(sa+sb)/Math.sqrt(a.iterations):null;
+   d.append(node("p",metric.toUpperCase()+" "+x.toFixed(2)+" → "+y.toFixed(2)+"｜差值 "+(delta>=0?"+":"")+delta.toFixed(2)+(u===null?"；波動未知":"；保守近似波動 ±"+u.toFixed(2)),"gt-muted"));
+   if(metric==="tps"&&[a.metrics.dtps,b.metrics.dtps,a.metrics.death,b.metrics.death].every(Number.isFinite))d.append(node("p","承傷 "+a.metrics.dtps.toFixed(2)+" → "+b.metrics.dtps.toFixed(2)+"；死亡率 "+(100*a.metrics.death).toFixed(1)+"% → "+(100*b.metrics.death).toFixed(1)+"%","gt-muted"));
+   for(const [label,row] of [["基準",a],["替換",b]]){
+    if(Array.isArray(row.unverifiedItemIds)&&row.unverifiedItemIds.length)d.append(node("p",label+"未驗證取得："+row.unverifiedItemIds.join("、"),"gt-stat-warning"));
+    const path=combatRequestPath(row.requestFile,id);if(path)d.append(link("下載"+label+"模擬請求",path));
+    for(const [field,format] of [["missingEffectItemIds",combatEffectCoverageText],["missingEffectEnchantIds",combatMissingEnchantText],["missingSetThresholds",combatMissingSetCoverageText]])d.append(node("p",format(row[field]),"gt-muted"));
+   }
+   d.append(node("p","只比較已測候選及已建模效果，不代表全域最佳。","gt-stat-warning"));c.append(d);
+  }
+ });
+ return c;
+}
 function nativeSetTrialView(parent,id){
+ nativeItemTrialView(parent,id);
  const c=box(parent,"套裝效果原生實戰比較","比較同一目標、技能策略、天賦與團隊條件的0件散裝對照與各已登錄套裝門檻；原生引擎自動計入已實作效果。");
  if(!nativeSetTrialsPromise)nativeSetTrialsPromise=fetch("set-trials.json",{cache:"no-cache"}).then(r=>{if(!r.ok)throw Error("HTTP "+r.status);return r.json();}).then(d=>{if(d?.commit!==combatPresetCommit||!Array.isArray(d.trials))throw Error("版本不符");return d;}).catch(()=>null);
  nativeSetTrialsPromise.then(data=>{

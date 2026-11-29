@@ -41,7 +41,9 @@ jobs:
       - name: Check BiS reference parser offline
         run: python3 tests/test_bis_references.py
       - name: Check native combat preset generator offline
-        run: python3 tests/test-combat-presets.py
+        run: |
+          python3 tests/test-combat-presets.py
+          python3 tests/test-item-trials.py
       - name: Check local guild batch validation
         run: python3 tests/test_guild_batch.py
       - name: Check build status provenance offline
@@ -222,6 +224,18 @@ jobs:
             python3 scripts/run-set-trials.py "$cli" "$work/source" .
           else
             echo "::warning::Required native or item-set data unavailable; no simulated set rankings."
+            exit 1
+          fi
+      - name: Run controlled single-item native research trials
+        continue-on-error: true
+        timeout-minutes: 7
+        run: |
+          work="$RUNNER_TEMP/wowsims-presets"
+          cli="$(find "$work/bin" -type f -name 'wowsimcli*' -print -quit)"
+          if test -n "$cli" && test -s acquisition-admitted.json && test -s combat-presets.json; then
+            python3 scripts/run-item-trials.py "$cli" "$work/source" .
+          else
+            echo "::warning::Missing native item trial inputs."
             exit 1
           fi
       - name: Stamp homepage asset versions
