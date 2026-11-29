@@ -531,7 +531,7 @@ const server=http.createServer((req,res)=>{
     terminate(){this.stopped=true;}
     postMessage(msg){
      const req=JSON.parse(msg.request),p=req.raid.parties.flatMap(q=>q.players||[]).find(x=>x.feralCatDruid),n=req.simOptions.iterations,d=req.encounter.duration,changed=p.equipment.items[14].id===19106;
-     const result={iterationsDone:n,avgIterationDuration:d,raidMetrics:{parties:[{players:[{name:"測試角色",dps:{avg:changed?150:100,stdev:1},actions:[{id:{spellId:5221,tag:14},targets:[{damage:n*d*(changed?15:10)}]}]}]}]}};
+     const result={iterationsDone:n,avgIterationDuration:d,raidMetrics:{parties:[{players:[{name:"測試角色",dps:{avg:changed?150:100,stdev:1},actions:[{id:{spellId:5221,tag:14},targets:[{damage:n*d*(changed?15:10),hits:n*(changed?12:6)}]}]}]}]}};
      setTimeout(()=>{if(!this.stopped)this.onmessage?.({data:{type:"result",jobId:msg.jobId,result}});},0);
     }
    };
@@ -546,12 +546,32 @@ const server=http.createServer((req,res)=>{
   await handButton.click();
   const reportBtn=lab.getByRole("button",{name:"下載武器逐技能比較報告",exact:true});
   await reportBtn.waitFor({state:"visible"});
-  await lab.getByText("只換雙手武器｜逐技能每秒差異",{exact:true}).click();
+  await lab.getByText("只換雙手武器｜逐技能貢獻與事件差異",{exact:true}).click();
   assert.ok(await lab.getByText(/成功配對 1｜僅原始 0｜僅候選 0/).isVisible());
   const handReportDownload=page.waitForEvent("download");await reportBtn.click();
   const handReport=JSON.parse(fs.readFileSync(await (await handReportDownload).path(),"utf8"));
-  assert.equal(handReport.format,"tomb-weapon-actions/1");assert.equal(handReport.finished,true);
+  assert.equal(handReport.format,"tomb-weapon-actions/2");assert.equal(handReport.finished,true);
   assert.equal(handReport.comparisons.length,1);assert.equal(handReport.comparisons[0].metrics.damage.rows[0].delta,5);
+  assert.equal(handReport.comparisons[0].metrics.damage.unit,"每秒");
+  assert.equal(handReport.comparisons[0].metrics.hits.unit,"目標事件／分鐘");
+  assert.equal(handReport.comparisons[0].metrics.hits.rows[0].delta,6);
+  await lab.getByLabel("技能比較指標",{exact:true}).selectOption("hits");
+  assert.ok(await lab.getByText(/6\.00 → 12\.00（\+6\.00 目標事件／分鐘）/).isVisible());
+  await lab.getByText("只換雙手武器｜實際換裝 1 格",{exact:true}).click();
+  assert.ok(await lab.getByText("主手武器｜ID 19323 → ID 19106",{exact:true}).isVisible());
+  const evidenceDownload=page.waitForEvent("download");
+  await lab.getByRole("button",{name:"下載完整實戰研究證據",exact:true}).click();
+  const evidence=JSON.parse(fs.readFileSync(await (await evidenceDownload).path(),"utf8"));
+  assert.equal(evidence.format,"tomb-native-evidence/1");
+  assert.equal(evidence.spec,"spec-26");
+  assert.equal(evidence.build,"feral_onehand");
+  assert.equal(evidence.finished,true);
+  assert.deepEqual(evidence.requests.map(x=>x.status),["recorded","recorded"]);
+  const evidencePlayers=evidence.requests.map(x=>x.request.raid.parties.flatMap(p=>p.players||[]).find(p=>p.feralCatDruid));
+  assert.deepEqual(evidencePlayers.map(p=>p.equipment.items[14].id),[19323,19106]);
+  assert.equal(evidence.comparisons[0].changes[0].index,14);
+  assert.equal(evidence.comparisons[0].changes[0].after.id,19106);
+  assert.equal(evidence.requests[0].request.simOptions.randomSeed,"1");
   await lab.getByLabel("原生迭代數",{exact:true}).selectOption("200");
   assert.equal(await reportBtn.count(),0);
   assert.ok(await lab.getByText("模擬條件已變更，請重新執行；舊結果已清除。",{exact:true}).isVisible());
@@ -626,7 +646,7 @@ const server=http.createServer((req,res)=>{
   assert.ok(await lab.getByText(/^本次固定版引擎已建模指標勝出（非實戰BiS）：測試候選。/).isVisible());
   assert.ok(await lab.getByText("效果缺失清單未核對",{exact:true}).first().isVisible());
   assert.ok(await lab.getByText("未核對：物品、附魔、套裝。僅能比較已建模指標，不判定完整實戰勝負。",{exact:true}).isVisible());
-  assert.ok(await lab.getByText(/至少一組效果缺失或未核對，不能確認完整勝出。/).isVisible());
+  assert.ok(await lab.getByText(/至少一組已比較方案效果缺失或未核對，不能確認完整勝出。/).isVisible());
   const marked={...result,effectCoverageCommit:result.commit,cases:result.cases.map(x=>({...x,missingEffectItemIds:x.variant?[19323]:[],missingEffectEnchantIds:x.variant?[7940]:[],missingSetThresholds:x.variant?[{setId:162,threshold:4}]:[]}))};
   await lab.getByRole("textbox",{name:"三遭遇批次結果 JSON"}).fill(JSON.stringify(marked));
   await lab.getByRole("button",{name:"比較三遭遇批次結果",exact:true}).click();
@@ -639,8 +659,8 @@ const server=http.createServer((req,res)=>{
   await lab.getByRole("textbox",{name:"三遭遇批次結果 JSON"}).fill(JSON.stringify(clean));
   await lab.getByRole("button",{name:"比較三遭遇批次結果",exact:true}).click();
   assert.ok(await lab.getByText("雙方未列已知缺失效果；仍不等於已驗證完整實戰BiS。",{exact:true}).isVisible());
-  assert.ok(await lab.getByText(/所有可比較方案未列已知缺失；仍需實測。/).isVisible());
-  assert.equal(await lab.getByText(/至少一組效果缺失或未核對，不能確認完整勝出。/).count(),0);
+  assert.ok(await lab.getByText(/所有規劃方案未列已知缺失；仍需實測。/).isVisible());
+  assert.equal(await lab.getByText(/至少一組已比較方案效果缺失或未核對，不能確認完整勝出。/).count(),0);
   await lab.getByRole("textbox",{name:"三遭遇批次結果 JSON"}).fill(JSON.stringify({...marked,cases:marked.cases.map(x=>({...x,missingEffectEnchantIds:[123456789]}))}));
   await lab.getByRole("button",{name:"比較三遭遇批次結果",exact:true}).click();
   assert.ok(await lab.getByText(/匯入失敗：批次缺失附魔標記格式不符/).isVisible());
