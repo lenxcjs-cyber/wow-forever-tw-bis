@@ -125,6 +125,21 @@ class BatchValidation(unittest.TestCase):
                 if change=="same weapon":candidate[14]={"id":201,"randomSuffix":-15}
                 with self.assertRaises(ValueError):
                     batch.validate(bad,meta)
+    def test_proc_suffix_control(self):
+        data=fixture()
+        data["procComparison"]={"position":"雙手武器","removedEnchant":99,"removedSuffix":-15,"policy":"tested-slot-unmodified"}
+        meta={"metadataVersion":2,"items":{"201":[13,4,9,0,0,60],"202":[13,4,9,0,0,60]}}
+        for c in data["cases"]:
+            gear=batch.get_player(c["request"])["equipment"]["items"]
+            gear[0]={"id":100,"randomSuffix":-15};gear[14]={"id":201+c["variant"]}
+        self.assertEqual(len(batch.validate(data,meta)[1]),2)
+        self.assertEqual(batch.proc_policy(data["procComparison"]),data["procComparison"])
+        for i in (0,1):
+            bad=copy.deepcopy(data)
+            batch.get_player(bad["cases"][i]["request"])["equipment"]["items"][14]["randomSuffix"]=-15
+            with self.assertRaisesRegex(ValueError,"suffix"):batch.validate(bad,meta)
+        for v in (None,True,"-15",-2147483648):
+            with self.assertRaisesRegex(ValueError,"suffix"):batch.proc_policy({**data["procComparison"],"removedSuffix":v})
     def test_proc_manifest_integrity(self):
         import hashlib,json,tempfile
         with tempfile.TemporaryDirectory() as directory:

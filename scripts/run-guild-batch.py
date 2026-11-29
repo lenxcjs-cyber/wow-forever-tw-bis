@@ -65,8 +65,12 @@ def has_item_swap(p):
 PROC_POSITIONS={"主手":14,"副手":15,"雙手武器":14,"遠程":16}
 def proc_policy(value):
     if value is None:return None
-    if not isinstance(value,dict) or value.get("policy")!="tested-slot-unenchanted" or not isinstance(value.get("position"),str) or value["position"] not in PROC_POSITIONS or type(value.get("removedEnchant")) is not int or not 0<=value["removedEnchant"]<=2147483647:raise ValueError("Invalid special weapon comparison policy")
-    return {k:value[k] for k in ("position","removedEnchant","policy")}
+    if not isinstance(value,dict) or value.get("policy") not in ("tested-slot-unenchanted","tested-slot-unmodified") or not isinstance(value.get("position"),str) or value["position"] not in PROC_POSITIONS or type(value.get("removedEnchant")) is not int or not 0<=value["removedEnchant"]<=2147483647:raise ValueError("Invalid special weapon comparison policy")
+    keys=["position","removedEnchant","policy"]
+    if value["policy"]=="tested-slot-unmodified":
+        if type(value.get("removedSuffix")) is not int or not -2147483647<=value["removedSuffix"]<=2147483647:raise ValueError("Invalid special weapon suffix policy")
+        keys.append("removedSuffix")
+    return {k:value[k] for k in keys}
 def load_proc_metadata(directory):
     folder=Path(directory)
     manifest=json.loads((folder/"manifest.json").read_text(encoding="utf-8"))
@@ -90,7 +94,7 @@ def proc_position_valid(gear,position,metadata):
     return hand in (2,3) and isinstance(main,list) and len(main)>=2 and main[0]==13 and main[1] in (1,2)
 def validate_proc_gear(base,gear,policy,metadata,variant):
     index=PROC_POSITIONS[policy["position"]]
-    if gear[index].get("enchant",0) or not proc_position_valid(gear,policy["position"],metadata):raise ValueError("Special weapon comparison requires occupied matching unenchanted weapon slots")
+    if gear[index].get("enchant",0) or policy["policy"]=="tested-slot-unmodified" and gear[index].get("randomSuffix",0) or not proc_position_valid(gear,policy["position"],metadata):raise ValueError("Special weapon comparison requires matching weapon slots with controlled enchant/suffix")
     if variant:
         sig=lambda x:tuple(x.get(k,0) for k in ("id","enchant","randomSuffix"))
         changes=[i for i,(a,b) in enumerate(zip(base,gear)) if sig(a)!=sig(b)]

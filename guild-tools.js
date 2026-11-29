@@ -2720,16 +2720,16 @@ function combatProcVariants(equipment,mode,position,ids){
  if(!["主手","副手","雙手武器","遠程"].includes(position))throw Error("武器手位不合法");
  const index=({主手:14,副手:15,雙手武器:14,遠程:16})[position];
  if(!["one","two"].includes(mode)||mode==="two"&&["主手","副手"].includes(position)||mode==="one"&&position==="雙手武器")throw Error("目前武器模式與比較手位不符");
- // Strip only the tested slot enchant on both sides. Keep original random suffix and every other slot.
- const baseline=combatEquipmentSpec(combatEquipmentRows(equipment,mode),mode),removedEnchant=baseline.items[index]?.enchant??0;
+ // Strip tested-slot enchant and random suffix on both sides; preserve all other slots.
+ const baseline=combatEquipmentSpec(combatEquipmentRows(equipment,mode),mode),removedEnchant=baseline.items[index]?.enchant??0,removedSuffix=baseline.items[index]?.randomSuffix??0;
  if(!baseline.items[index]?.id)throw Error("特殊武器比較需要已裝備的基準武器");
- delete baseline.items[index].enchant;
+ delete baseline.items[index].enchant;delete baseline.items[index].randomSuffix;
  const variants=[],skipped=[];
  for(const id of ids){
   try{const next=combatCandidateReplacement(baseline,mode,position,id);if(!combatEquipmentDiff(baseline,next).length){skipped.push(String(id)+" 已裝備");continue;}variants.push({name:position+" ID "+id,equipment:next,mode,keepMatching:false,preserveEmpty:false});}
   catch(e){skipped.push(String(id)+"："+e.message);}
  }
- return {baseline,removedEnchant,position,variants,skipped};
+ return {baseline,removedEnchant,removedSuffix,position,variants,skipped};
 }
 function combatEquipmentDiff(before,after){
  if(!Array.isArray(before?.items)||before.items.length!==17||!Array.isArray(after?.items)||after.items.length!==17)throw Error("比較需要兩套17格裝備");
@@ -2861,11 +2861,12 @@ function combatGuildBatch(request,id,variants,scenarios=null){
 }
 function combatProcComparisonPolicy(value){
  if(value==null)return null;
- if(typeof value!=="object"||Array.isArray(value)||value.policy!=="tested-slot-unenchanted"||!["主手","副手","雙手武器","遠程"].includes(value.position)||!Number.isSafeInteger(value.removedEnchant)||value.removedEnchant<0||value.removedEnchant>2147483647)throw Error("特殊武器附魔比較標記不合法");
- return {position:value.position,removedEnchant:value.removedEnchant,policy:value.policy};
+ if(typeof value!=="object"||Array.isArray(value)||!["tested-slot-unenchanted","tested-slot-unmodified"].includes(value.policy)||!["主手","副手","雙手武器","遠程"].includes(value.position)||!Number.isSafeInteger(value.removedEnchant)||value.removedEnchant<0||value.removedEnchant>2147483647)throw Error("特殊武器附魔比較標記不合法");
+ if(value.policy==="tested-slot-unmodified"&&(!Number.isSafeInteger(value.removedSuffix)||Math.abs(value.removedSuffix)>2147483647))throw Error("特殊武器詞綴比較標記不合法");
+ return {position:value.position,removedEnchant:value.removedEnchant,...(value.policy==="tested-slot-unmodified"?{removedSuffix:value.removedSuffix}:{}),policy:value.policy};
 }
 function combatProcComparisonText(p){
- return "特殊武器本體比較： "+p.position+" 基準與候選均不含附魔"+(p.removedEnchant?"（基準暫移除附魔 ID "+p.removedEnchant+"）":"")+"；非完整附魔配裝比較。";
+ return "特殊武器本體比較： "+p.position+" 基準與候選均不含附魔"+(p.removedEnchant?"（基準暫移除附魔 ID "+p.removedEnchant+"）":"")+(p.policy==="tested-slot-unmodified"?"、隨機詞綴"+(p.removedSuffix?"（基準暫移除詞綴 ID "+p.removedSuffix+"）":"")+"；為控制變因的理論裸武器對照，可能非實際可取得詞綴配置。":"；舊版未控制雙方隨機詞綴，不能視為裸武器對照。")+" 非完整配裝比較。";
 }
 // Coverage and statistical evidence are independent: a significant modeled gain
 // cannot establish actual gear superiority when either side omits effects.
@@ -3142,11 +3143,11 @@ function combatGearView(parent,id,build,nativeView){
   msg.textContent="武器專項候選："+plan.variants.map(v=>v.name).join("、")+(plan.skipped.length?"；無法獨立替換："+plan.skipped.join("；"):"")+"；其他14格、天賦與戰鬥設定固定。";
  }catch(e){msg.textContent="武器比較失敗："+e.message;}}),node("p","武器專項：先匯入原始角色，只改武器、盾牌、副手或遠程／聖物欄，再選標準遭遇。自動建立個別替換與整組比較；雙手轉換不可拆成不合法的單欄。結果附逐技能每秒差異。","gt-muted"),button("將替換配裝送至本站原生模擬",async()=>{const rev=requestRevision;try{if(!nativeView)throw Error("站內引擎介面未載入");const ok=await nativeView.load(trial().candidate);if(c.isConnected&&rev===requestRevision)msg.textContent=ok?"已送往站內原生模擬區，請核對後開始。":"未完成角色匯入，請查看原生模擬區的提示。";}catch(e){if(c.isConnected&&rev===requestRevision)msg.textContent=e.message;}}),batchBox,button("下載替換配裝後的 RaidSimRequest",()=>{try{const data=trial().candidate;combatDownloadJSON(data,"tomb-"+id+"-request.json");msg.textContent="已產生請求；請核對構築、附魔、空欄及 APL 再用原生 CLI 執行。";}catch(e){msg.textContent="無法產生請求："+e.message;}}),msg);
  mode.addEventListener("change",()=>{const old=stored.slots||{},rows=all();stored={...stored,mode:mode.value,slots:{...old,...Object.fromEntries(rows.map(x=>[x.name,x.id]))},mods:{...stored.mods,...Object.fromEntries(rows.map(x=>[x.name,{enchant:x.enchant,randomSuffix:x.randomSuffix}]))}};draw();});c.append(details);draw();if(pending)details.open=true;if(stored.source){details.open=true;msg.textContent="已帶入："+stored.source+"；請核對裝備與附魔。";}
- const procPanel=node("details",undefined,"gt-card gt-proc-batch"),procOut=node("div");add(procPanel,node("summary","特殊武器批次比較（同一手位最多5件）"),node("p","先載入原生基準角色、選擇比較手位及公會遭遇；以基準角色的實際武器模式為準，不合引擎資格的候選逐件排除。每件只替換一個武器欄；基準及候選的測試手位均不含附魔，其他裝備／附魔／天賦維持不變。原有隨機詞綴保留，不自動猜測新武器詞綴。此為武器本體比較，非完整附魔配裝比較。引擎未實作的效果不代表零收益。","gt-muted"),procOut);c.append(procPanel);
+ const procPanel=node("details",undefined,"gt-card gt-proc-batch"),procOut=node("div");add(procPanel,node("summary","特殊武器批次比較（同一手位最多5件）"),node("p","先載入原生基準角色、選擇比較手位及公會遭遇；以基準角色的實際武器模式為準，不合引擎資格的候選逐件排除。每件只替換一個武器欄；基準及候選的測試手位均不含附魔與隨機詞綴，其他裝備／附魔／天賦維持不變。此為控制變因的理論裸武器對照，可能非實際可取得詞綴配置；完整配裝請使用一般批次。引擎未實作的效果不代表零收益。","gt-muted"),procOut);c.append(procPanel);
  let procStarted=false;
  procPanel.addEventListener("toggle",async()=>{if(!procPanel.open||procStarted)return;procStarted=true;try{const data=await loadGearCatalog();if(!procPanel.isConnected)return;const rows=catalogWeaponEffectRows(spec,data,activeBisProfile(),combatMissingItemEffects),pos=select(["主手","副手","雙手武器","遠程"].map(p=>[p,p])),pick=node("select"),out=node("p","","gt-muted");pick.multiple=true;pick.size=8;pick.setAttribute("aria-label","選擇特殊武器候選");
  function drawProc(){pick.replaceChildren(...rows.filter(r=>r.position===pos.value).map(r=>new Option(zhItem(r.item)+"｜"+r.kind+"｜"+r.engineNote+"｜ID "+r.item.id,String(r.item.id))));}
- pos.addEventListener("change",drawProc);add(procOut,field("比較手位",pos),pick,button("在本站執行特殊武器批次",()=>{try{if(!nativeView||!guildPick.value||durationPick.value)throw Error("請選公會標準遭遇及沿用原遭遇時間");const raw=combatReadJSON(request.value),ids=[...pick.selectedOptions].map(o=>o.value),plan=nativeView.runProcBatch(raw,pos.value,ids,guildPick.value);out.textContent="送入 "+plan.variants.length+" 件武器；測試手位雙方均不含附魔"+(plan.removedEnchant?"（基準暫時移除 ID "+plan.removedEnchant+"）":"")+"；"+plan.skipped.join("；");}catch(e){out.textContent=e.message;}}),out);drawProc();}catch(e){procStarted=false;procOut.textContent=e.message;}});
+ pos.addEventListener("change",drawProc);add(procOut,field("比較手位",pos),pick,button("在本站執行特殊武器批次",()=>{try{if(!nativeView||!guildPick.value||durationPick.value)throw Error("請選公會標準遭遇及沿用原遭遇時間");const raw=combatReadJSON(request.value),ids=[...pick.selectedOptions].map(o=>o.value),plan=nativeView.runProcBatch(raw,pos.value,ids,guildPick.value);out.textContent="送入 "+plan.variants.length+" 件武器；測試手位雙方均不含附魔及詞綴"+(plan.removedEnchant?"（基準暫移除附魔 ID "+plan.removedEnchant+"）":"")+(plan.removedSuffix?"（基準暫移除詞綴 ID "+plan.removedSuffix+"）":"")+"；"+plan.skipped.join("；");}catch(e){out.textContent=e.message;}}),out);drawProc();}catch(e){procStarted=false;procOut.textContent=e.message;}});
  const receiveNative=e=>{if(!c.isConnected){parent.removeEventListener("gt-native-request",receiveNative);return;}requestRevision++;try{const p=combatRequestPlayer(e.detail.request,id);request.value=JSON.stringify(e.detail.request,null,2);details.open=true;importMode.value=e.detail.mode;imported.value=JSON.stringify(p.equipment,null,2);imported.dispatchEvent(new Event("input",{bubbles:true}));if(!loadEquipment())throw Error("角色配裝未能載入編輯器，請核對匯入資料");preserve.checked=false;batchVariants.splice(0);drawBatch();request.dispatchEvent(new Event("input",{bubbles:true}));msg.textContent="已帶入角色原生請求與現有裝備；修改想測試的部位後加入批次。舊批次已清空。";c.scrollIntoView({block:"start"});}catch(err){msg.textContent=err.message;}};parent.addEventListener("gt-native-request",receiveNative);
  return async path=>{
   const valid=combatRequestPath(path,id);if(!valid)throw Error("請求檔案路徑不合法");const token=++requestRevision;
@@ -3380,7 +3381,7 @@ function nativeProcBatchPlan(raw,id,position,ids,key,meta){
   }catch(e){skipped.push(v.name+"："+e.message);}
  }
  if(!variants.length)throw Error(skipped.join("；")||"沒有合法可比較候選");
- const normalized=combatApplyEquipment(raw,plan.baseline,id,false,false),procComparison={position:plan.position,removedEnchant:plan.removedEnchant,policy:"tested-slot-unenchanted"};
+ const normalized=combatApplyEquipment(raw,plan.baseline,id,false,false),procComparison={position:plan.position,removedEnchant:plan.removedEnchant,removedSuffix:plan.removedSuffix,policy:"tested-slot-unmodified"};
  return {...plan,variants,skipped,batch:{...combatGuildBatch(normalized,id,variants,[key]),weaponComparison:true,procComparison}};
 }
 function nativeBrowserBatchJobs(batch,id,meta,n){
@@ -3406,7 +3407,7 @@ function nativeBrowserBatchJobs(batch,id,meta,n){
   const rows=jobs.filter(x=>x.scenario===k),base=rows.find(x=>x.variant===0);
   if(rows.length!==expected||base?.name!=="原始配裝"||rows.some(x=>signature(x.request)!==signature(base.request)))throw Error("批次比較條件不一致");
   if(procComparison){const index=({"主手":14,"副手":15,"雙手武器":14,"遠程":16})[procComparison.position],gear=combatRequestPlayer(base.request,id).equipment;
-   if(rows.some(x=>{const g=combatRequestPlayer(x.request,id).equipment;if(g.items[index]?.enchant||!nativeProcPositionValid(g,procComparison.position,meta))return true;if(!x.variant)return false;const diff=combatEquipmentDiff(gear,g);return diff.length!==1||diff[0].index!==index||diff[0].before.id===diff[0].after.id;}))throw Error("特殊武器比較須只變更測試手位，且雙方均無附魔");
+   if(rows.some(x=>{const g=combatRequestPlayer(x.request,id).equipment;if(g.items[index]?.enchant||procComparison.policy==="tested-slot-unmodified"&&g.items[index]?.randomSuffix||!nativeProcPositionValid(g,procComparison.position,meta))return true;if(!x.variant)return false;const diff=combatEquipmentDiff(gear,g);return diff.length!==1||diff[0].index!==index||diff[0].before.id===diff[0].after.id;}))throw Error("特殊武器比較須只變更測試手位，且符合附魔／詞綴控制規則");
   }
  }
  return jobs.sort((a,b)=>keys.indexOf(a.scenario)-keys.indexOf(b.scenario)||a.variant-b.variant);

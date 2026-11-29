@@ -1212,7 +1212,9 @@ const procPlan=nativeImport.combatProcVariants(procBase,"two","雙手武器",[6,
 assert.equal(procPlan.removedEnchant,99);
 assert.equal(procPlan.position,"雙手武器");
 assert.equal(procPlan.baseline.items[14].enchant,undefined);
-assert.equal(procPlan.baseline.items[14].randomSuffix,-15);
+assert.equal(procPlan.baseline.items[14].randomSuffix,undefined);
+assert.equal(procPlan.removedSuffix,-15);
+assert.equal(procBase.items[14].randomSuffix,-15);
 assert.equal(procBase.items[14].enchant,99);
 assert.equal(procPlan.variants.length,1);
 assert.equal(procPlan.skipped.length,1);
@@ -1446,6 +1448,22 @@ assert.equal(nativeImport.nativeBrowserBatchJobs(genuineProc,"spec-1",weaponMeta
 const preflight=nativeImport.nativeProcBatchPlan(genuineProc.cases[0].request,"spec-1","雙手武器",[13,99999999,9,6],"guild-50k",weaponMeta);
 assert.equal(preflight.variants.length,1);assert.equal(preflight.variants[0].equipment.items[14].id,13);assert.equal(preflight.skipped.length,3);
 assert.equal(nativeImport.nativeBrowserBatchJobs(preflight.batch,"spec-1",weaponMeta,200).length,2);
+assert.equal(preflight.batch.procComparison.policy,"tested-slot-unmodified");
+assert.equal(preflight.batch.procComparison.removedSuffix,genuineProc.cases[0].request.raid.parties[0].players[0].equipment.items[14].randomSuffix??0);
+const suffixSource=JSON.parse(JSON.stringify(genuineProc.cases[0].request));
+suffixSource.raid.parties[0].players[0].equipment.items[14].randomSuffix=-15;
+const suffixPlan=nativeImport.nativeProcBatchPlan(suffixSource,"spec-1","雙手武器",[13],"guild-50k",weaponMeta);
+assert.equal(suffixPlan.removedSuffix,-15);
+assert.equal(suffixPlan.batch.procComparison.removedSuffix,-15);
+assert.equal(nativeImport.nativeBrowserBatchJobs(suffixPlan.batch,"spec-1",weaponMeta,200).length,2);
+assert.equal(suffixSource.raid.parties[0].players[0].equipment.items[14].randomSuffix,-15);
+for(const i of [0,1]){
+ const bad=JSON.parse(JSON.stringify(suffixPlan.batch));bad.cases[i].request.raid.parties[0].players[0].equipment.items[14].randomSuffix=-15;
+ assert.throws(()=>nativeImport.nativeBrowserBatchJobs(bad,"spec-1",weaponMeta,200),/特殊武器比較須/);
+}
+assert.deepEqual(batchImport.combatGuildBatchResults({...scopedResult,procComparison:suffixPlan.batch.procComparison},"spec-1").procComparison,suffixPlan.batch.procComparison);
+assert.throws(()=>batchImport.combatGuildBatchResults({...scopedResult,procComparison:{...suffixPlan.batch.procComparison,removedSuffix:"-15"}},"spec-1"),/詞綴比較標記/);
+
 assert.throws(()=>nativeImport.nativeProcBatchPlan(genuineProc.cases[0].request,"spec-1","雙手武器",[99999999,9],"guild-50k",weaponMeta));
 assert.throws(()=>nativeImport.nativeProcBatchPlan(genuineProc.cases[0].request,"spec-1","主手",[9],"guild-50k",weaponMeta),/基準角色/);
 assert.ok(section("function nativeBrowserView(","function combatLab(").includes("function run(batch=null)"));
