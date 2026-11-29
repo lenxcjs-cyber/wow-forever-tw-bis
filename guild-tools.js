@@ -1009,6 +1009,25 @@ function catalogArmorPlan(spec,records,prof,weights,options={}){
 }
 // Compare an armor-set constraint against the unconstrained additive armor plan.
 function catalogSetName(x){return typeof x.item_set==="string"?x.item_set.trim():"";}
+// A registry row's primary and alternate name refer to the same effect.
+// Reject alias ownership collisions rather than inventing a set identity.
+function catalogSetAliasIndex(effects){
+ const groups=(Array.isArray(effects)?effects:[]).filter(x=>x&&typeof x.name==="string"&&x.name.trim()).map(row=>({name:row.name.trim(),aliases:[...new Set([row.name,row.alternativeName].filter(v=>typeof v==="string"&&v.trim()).map(v=>v.trim()))]}));
+ const owners=new Map(),names=new Map(),blocked=new Set();
+ for(const g of groups)for(const a of g.aliases)owners.set(a,(owners.get(a)||0)+1);
+ for(const g of groups){
+  if(g.aliases.some(a=>owners.get(a)!==1)){for(const a of g.aliases)blocked.add(a);continue;}
+  for(const a of g.aliases)names.set(a,g.name);
+ }
+ return {names,blocked};
+}
+function catalogSetCanonicalItem(item,index){
+ const raw=catalogSetName(item),name=index?.names.get(raw);
+ return name&&name!==raw?{...item,item_set:name}:item;
+}
+function catalogSetCanonicalPools(pools,index){
+ return new Map([...pools].map(([slot,rows])=>[slot,rows.map(p=>({...p,item:catalogSetCanonicalItem(p.item,index)}))]));
+}
 function catalogSetPools(spec,records,prof,weights,options={}){
  weights=catalogRoleWeights(spec.id,weights);
  const baselineWeights=options.hitBaselineWeights?catalogRoleWeights(spec.id,options.hitBaselineWeights):null;
@@ -1020,7 +1039,7 @@ function catalogSetPools(spec,records,prof,weights,options={}){
   const score=catalogWeightScore(x,weights),hitZeroEligible=catalogHitZeroEligible(x,slot,score,baselineWeights);if((!score.used&&!hitZeroEligible)||score.incomplete||!Number.isFinite(score.total)||casterDpsSpec(spec.id)&&casterHealingGear(x))continue;
   const original=baselineWeights?catalogWeightScore(x,baselineWeights):null;
   const baselineScore=original&&!original.incomplete&&Number.isFinite(original.total)?original.total:0;
-  seen.add(id);pools.get(slot).push({item:x,score,baselineScore,...(hitZeroEligible?{hitZeroEligible:true}:{})});
+  seen.add(id);pools.get(slot).push({item:catalogSetCanonicalItem(x,options.setAliases),score,baselineScore,...(hitZeroEligible?{hitZeroEligible:true}:{})});
  }
  for(const rows of pools.values())rows.sort(catalogPickOrder);
  return pools;
@@ -1126,8 +1145,10 @@ function catalogSetShortlist(pools,effects,baseline){
  if(!Array.isArray(effects)||!Array.isArray(baseline))return [];
  const total=baseline.reduce((n,p)=>n+p.score.total,0),rows=[];
  if(!Number.isFinite(total))return [];
+ const aliases=catalogSetAliasIndex(effects);pools=catalogSetCanonicalPools(pools,aliases);
  for(const [name,max] of catalogSetOptions(pools)){
-  const match=effects.filter(x=>x&&(x.name===name||x.alternativeName===name));
+  if(aliases.blocked.has(name))continue;
+  const match=effects.filter(x=>typeof x?.name==="string"&&x.name.trim()===name);
   if(match.length!==1||!Array.isArray(match[0].bonuses)||!match[0].bonuses.every(b=>b&&Number.isInteger(b.pieces)&&b.pieces>=1&&b.pieces<=14)||new Set(match[0].bonuses.map(b=>b.pieces)).size!==match[0].bonuses.length)continue;
   const thresholds=[...new Set(match[0].bonuses.map(b=>b?.pieces).filter(n=>Number.isInteger(n)&&n>=1&&n<=max))].sort((a,b)=>a-b);
   if(!thresholds.length)continue;
@@ -1146,6 +1167,7 @@ function catalogSetShortlist(pools,effects,baseline){
 function catalogDualSetShortlist(pools,effects,baseline,limit=12){
  if(!Number.isInteger(limit)||limit<2||limit>20||!Array.isArray(baseline))return {rows:[],screened:0,available:0,tested:0};
  const singles=catalogSetShortlist(pools,effects,baseline),selected=singles.slice(0,limit),total=baseline.reduce((sum,p)=>sum+p.score.total,0),rows=[],seen=new Set();let tested=0;
+ pools=catalogSetCanonicalPools(pools,catalogSetAliasIndex(effects));
  for(let i=0;i<selected.length;i++)for(let j=i+1;j<selected.length;j++){
   const a=selected[i],b=selected[j];if(a.name===b.name||a.count+b.count>baseline.length)continue;
   tested++;const plan=catalogMultiSetAlternative(pools,[{name:a.name,minimum:a.count},{name:b.name,minimum:b.count}],baseline);
@@ -1821,7 +1843,7 @@ function catalogHitEquipment(picks){
 function catalogHitScenarioView(spec,data,weights,options){
  const d=node("details",undefined,"gt-card"),cap=inp("必填：命中等級","number"),other=inp("其他來源命中等級","number"),after=inp("0 至 100","number"),out=node("div");
  for(const input of [cap,other,after]){input.min="0";input.step="any";}other.value="0";after.value="0";after.max="100";
- const setChoice=select([["","不指定套裝"],...catalogSetOptions(catalogSetPools(spec,data.items,data.prof,weights,options)).map(([name,max])=>[name,zhDisplay(name)+"（最多 "+max+" 件）"])]),setPieces=inp("最低件數","number");setPieces.min="1";setPieces.max="14";setPieces.step="1";setPieces.value="2";setPieces.disabled=true;setChoice.addEventListener("change",()=>{setPieces.disabled=!setChoice.value;out.replaceChildren();});
+ const setChoices=catalogSetOptions(catalogSetPools(spec,data.items,data.prof,weights,options)),setChoice=select([["","不指定套裝"],...setChoices.map(([name,max])=>[name,zhDisplay(name)+"（最多 "+max+" 件）"])]),setPieces=inp("最低件數","number");setPieces.min="1";setPieces.max="14";setPieces.step="1";setPieces.value="2";setPieces.disabled=true;setChoice.addEventListener("change",()=>{const max=setChoices.find(([name])=>name===setChoice.value)?.[1]||14;setPieces.max=String(max);setPieces.value=String(Math.min(max,Math.max(1,Number(setPieces.value)||2)));setPieces.disabled=!setChoice.value;out.replaceChildren();});
  for(const input of [cap,other,after,setPieces])input.addEventListener("input",()=>out.replaceChildren());
  add(d,node("summary","整套命中門檻比較（試驗功能）"),node("p","使用同一種命中等級單位。請自行輸入此目標、技能及構築的門檻；天賦、種族、附魔等額外命中須先換算成等級。雙持普攻可設定門檻後仍保有部分收益。非百分比；不預設永恆換算率。"),field("總命中等級門檻",cap),field("裝備以外的命中等級",other),field("達標後命中權重保留百分比",after),field("指定防具套裝（選填）",setChoice),field("最低套裝件數",setPieces),button("比較命中情境",()=>{
   out.replaceChildren();
@@ -1876,7 +1898,7 @@ function catalogArmorPlanView(spec,displayMode=()=> "auto",profile="theory"){
    const quality=select([["0","不限品質"],["2","優良以上"],["3","精良以上"],["4","史詩以上"]]),effect=select([["all","保留特殊效果與套裝（不計效果）"],["plain","排除有特殊效果或套裝文字的物品"]]),sourceFilter=select([["all","所有已記載來源"],["no-rep","排除已標記聲望裝備"],["boe","只看已標記裝備綁定"],["quest","只看已標記任務獎勵"]]),planWeapon=select([["follow","沿用上方武器配置"],["auto","比較所有合法配置"],["two","僅雙手武器"],["one","僅單手／副手"]]),rows=node("div");
    const omitted=[...catalogWeightCoverage(weights).filter(k=>!Object.values(catalogDpsKeys).includes(k)&&k!=="武器DPS"),...omittedRoleWeaponWeights(spec.id,model?.weights).map(k=>k+"（非本職責武器傷害）")];out.replaceChildren(node("p","權重來源："+(model.source||"使用者設定")+"｜資料版本："+data.meta.client_build,"gt-muted"),node("p",(damageOnly?"缺少已核對的專精輸出權重，僅以法傷／法術能量比較，命中、爆擊、學派傷害、觸發及套裝不計入；不能視為最終BiS。":"未計入權重："+(omitted.join("、")||"無其他已設定欄位")+"；命中及爆擊以明列等級欄位計分，不將百分比混算；下方可獨立比較命中門檻情境。原面板分未計套裝、特殊效果及完整戰鬥環境；已知陣營與職業限制另行篩選。"),"gt-muted"),field("品質",quality),field("取得條件（依來源標記，非開放驗證）",sourceFilter),field("特殊效果範圍",effect),field("武器配置",planWeapon),rows);
    function draw(){
-    const options={profile,minQuality:Number(quality.value),excludeEffects:effect.value==="plain",excludeReputation:sourceFilter.value==="no-rep",boeOnly:sourceFilter.value==="boe",questOnly:sourceFilter.value==="quest",weaponMode:planWeapon.value==="follow"?displayMode():planWeapon.value},plan=catalogArmorPlan(spec,data.items,data.prof,weights,options),weapon=catalogWeaponPlan(spec,data.items,data.prof,weights,options);
+    const options={profile,setAliases:catalogSetAliasIndex(effectRows),minQuality:Number(quality.value),excludeEffects:effect.value==="plain",excludeReputation:sourceFilter.value==="no-rep",boeOnly:sourceFilter.value==="boe",questOnly:sourceFilter.value==="quest",weaponMode:planWeapon.value==="follow"?displayMode():planWeapon.value},plan=catalogArmorPlan(spec,data.items,data.prof,weights,options),weapon=catalogWeaponPlan(spec,data.items,data.prof,weights,options);
     rows.replaceChildren(node("p","聯盟｜"+(profile==="budget"?"平民配裝來源限制":"理論候選不計成本")+"｜已選 "+plan.filled+" / "+plan.expected+" 個部位｜防具與飾品分 "+plan.total.toFixed(2)+"｜武器與遠程／聖物分 "+weapon.total.toFixed(2)+"｜合計 "+(plan.total+weapon.total).toFixed(2)+"（非整套BiS）","gt-muted"));
     for(const group of plan.groups){
      const c=node("article",undefined,"gt-card");add(c,node("h4",group.slot+"｜"+group.picks.length+"/"+group.count),node("p",group.eligible+" 件有正分的合資格候選","gt-muted"));
@@ -1924,7 +1946,7 @@ function catalogArmorPlanView(spec,displayMode=()=> "auto",profile="theory"){
        }
       }catch(e){dualList.replaceChildren(node("p","雙套裝掃描失敗："+e.message,"gt-muted"));}
      });
-     add(setPanel,node("p","自動掃描只使用已登錄的啟動件數（含1件門檻）；手動指定1件不代表已有套裝效果。效果未量化，不以面板損失宣稱 BiS；原方案已有的套裝收益也須扣除。","gt-muted"),scan,shortlist,dualScan,dualList);
+     add(setPanel,node("p","自動掃描只使用已登錄的啟動件數（含1件門檻）；合併唯一對應套裝別名，歸屬衝突不自動計算效果；手動指定1件不代表已有套裝效果。效果未量化，不以面板損失宣稱 BiS；原方案已有的套裝收益也須扣除。","gt-muted"),scan,shortlist,dualScan,dualList);
      const setSelect=select(sets.map(([n,c])=>[n,zhDisplay(n)+"（最多 "+c+" 件）"])),target=select([]),secondSet=select([]),secondTarget=select([]),detail=node("div"),tiers=node("div"),tierFields=node("div"),bonus=inp("留空＝未知","number");bonus.step="0.01";
      function targets(){const count=sets.find(([n])=>n===setSelect.value)?.[1]||1;target.replaceChildren(...Array.from({length:count},(_,i)=>new Option((i+1)+" 件",String(i+1))));target.value=String(Math.min(4,count));const old=secondSet.value;secondSet.replaceChildren(new Option("不指定第二套",""),...sets.filter(([n])=>n!==setSelect.value).map(([n,c])=>new Option(zhDisplay(n)+"（最多 "+c+" 件）",n)));if([...secondSet.options].some(o=>o.value===old))secondSet.value=old;secondTargets();}
      function secondTargets(){const count=sets.find(([n])=>n===secondSet.value)?.[1]||0;secondTarget.replaceChildren(...Array.from({length:count},(_,i)=>new Option((i+1)+" 件",String(i+1))));secondTarget.disabled=!count;if(count)secondTarget.value=String(Math.min(2,count));}
@@ -1941,7 +1963,7 @@ function catalogArmorPlanView(spec,displayMode=()=> "auto",profile="theory"){
      }
      function setupTiers(){
       tierFields.replaceChildren();tierInputs=[];
-      const name=setSelect.value,max=sets.find(([n])=>n===name)?.[1]||0,match=effectRows.filter(r=>r.name===name||r.alternativeName===name);
+      const name=setSelect.value,max=sets.find(([n])=>n===name)?.[1]||0,match=options.setAliases.blocked.has(name)?[]:effectRows.filter(r=>r.name.trim()===name);
       const thresholds=match.length===1&&Array.isArray(match[0].bonuses)?match[0].bonuses:[];
       knownThresholds=thresholds.length>0;
       add(tierFields,node("h4","套裝效果啟動門檻"),node("p",thresholds.length?"來自固定版本 WoWSims 已登錄套裝實作；不保證所有遊戲效果皆已支援。":"未取得唯一對應的引擎套裝門檻。可填寫已核對的件數收益，但不能當作正式 BiS。","gt-muted"));

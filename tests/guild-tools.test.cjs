@@ -1002,6 +1002,26 @@ assert.equal(new Set(singleDual.rows[0].picks.map(x=>x.item.id)).size,2);
 assert.equal(setScreen.catalogSetTierComparison(singletonPools,"Single",1,[{pieces:1,value:3}],true).firstActiveWin,1);
 assert.equal(setScreen.catalogSetTierComparison(singletonPools,"Single",1,[{pieces:2,value:3}],true).firstActiveWin,null);
 assert.equal(setScreen.catalogSetTierComparison(singletonPools,"Single",1,[],false).rows[0].net,null);
+// Split-name pieces must activate one set together, not two separate sets.
+const aliasPools=new Map([["頭部",[tierItem(71,"Primary",8),tierItem(72,"",10)]],["肩部",[tierItem(73,"Alias",9),tierItem(74,"",10)]],["胸部",[tierItem(75,"Other",9),tierItem(76,"",10)]]]);
+const aliasBase=[...aliasPools].map(([slot,rows])=>({...rows[1],slot}));
+const aliasEffects=[{name:"Primary",alternativeName:"Alias",bonuses:[{pieces:1},{pieces:2}]},{name:"Other",bonuses:[{pieces:1}]}];
+const aliasBefore=JSON.stringify([...aliasPools]);
+const aliasScan=setScreen.catalogSetShortlist(aliasPools,aliasEffects,aliasBase);
+assert.deepEqual(aliasScan.map(x=>[x.name,x.count,x.required]),[["Other",1,1],["Primary",1,1],["Primary",2,3]]);
+const aliasDual=setScreen.catalogDualSetShortlist(aliasPools,aliasEffects,aliasBase);
+assert.equal(aliasDual.tested,2);
+assert.equal(aliasDual.rows.length,2);
+assert.ok(aliasDual.rows.some(x=>x.sets.some(s=>s.name==="Primary"&&s.count===2)&&x.required===4));
+assert.ok(aliasDual.rows.every(x=>x.sets.every(s=>s.name!=="Alias")));
+assert.equal(JSON.stringify([...aliasPools]),aliasBefore);
+const collision=[...aliasEffects,{name:"Conflicting",alternativeName:"Alias",bonuses:[{pieces:1}]}];
+assert.deepEqual(setScreen.catalogSetShortlist(aliasPools,collision,aliasBase).map(x=>x.name),["Other"]);
+assert.equal(setScreen.catalogDualSetShortlist(aliasPools,collision,aliasBase).rows.length,0);
+const aliasIndex=new Function(section("function catalogSetName(","function catalogSetPools(")+";return {catalogSetAliasIndex,catalogSetCanonicalItem};")();
+const knownAlias=aliasIndex.catalogSetAliasIndex(aliasEffects);
+assert.equal(aliasIndex.catalogSetCanonicalItem({item_set:" Alias "},knownAlias).item_set,"Primary");
+assert.equal(aliasIndex.catalogSetCanonicalItem({item_set:"Alias"},aliasIndex.catalogSetAliasIndex(collision)).item_set,"Alias");
 console.log("PASS: exact-count set plans, known inactive vs unknown bonuses and all-set panel-loss screening");
 
 const nativeTier={cases:[{pieces:0,duration:60,metrics:{dps:100,tps:100,dtps:20,death:0}},{pieces:2,duration:60,metrics:{dps:110,tps:110,dtps:30,death:0}},{pieces:4,duration:60,metrics:{dps:120,tps:120,dtps:19,death:0}},{pieces:6,duration:180,metrics:{dps:999,tps:999,dtps:0,death:0}}]};
