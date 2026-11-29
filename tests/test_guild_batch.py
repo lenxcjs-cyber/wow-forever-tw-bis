@@ -92,6 +92,42 @@ class BatchValidation(unittest.TestCase):
             data["cases"][0]["request"]["raid"]["targetDummies"]=value
             with self.assertRaisesRegex(ValueError,"dummy"):
                 batch.validate(data)
+    def test_proc_policy_and_gear(self):
+        data=fixture()
+        data["procComparison"]={"position":"雙手武器","removedEnchant":99,"policy":"tested-slot-unenchanted"}
+        meta={"metadataVersion":2,"items":{"201":[13,4,9,0,0,60],"202":[13,4,9,0,0,60],"203":[13,2,9,0,0,60]}}
+        for c in data["cases"]:
+            gear=batch.get_player(c["request"])["equipment"]["items"]
+            gear[0]={"id":100};gear[14]={"id":201+c["variant"]}
+        self.assertEqual(len(batch.validate(data,meta)[1]),2)
+        with self.assertRaisesRegex(ValueError,"metadata"):
+            batch.validate(data)
+        for change in ("wrong position","mixed hand","empty baseline","enchant","other slot","invalid policy","same weapon"):
+            with self.subTest(change=change):
+                bad=copy.deepcopy(data)
+                base,candidate=[batch.get_player(c["request"])["equipment"]["items"] for c in bad["cases"]]
+                if change=="wrong position":bad["procComparison"]["position"]="主手"
+                if change=="mixed hand":candidate[14]={"id":203}
+                if change=="empty baseline":base[14]={}
+                if change=="enchant":candidate[14]["enchant"]=99
+                if change=="other slot":candidate[0]={"id":101}
+                if change=="invalid policy":bad["procComparison"]["removedEnchant"]=True
+                if change=="same weapon":candidate[14]={"id":201,"randomSuffix":-15}
+                with self.assertRaises(ValueError):
+                    batch.validate(bad,meta)
+    def test_proc_manifest_integrity(self):
+        import hashlib,json,tempfile
+        with tempfile.TemporaryDirectory() as directory:
+            folder=Path(directory)
+            meta={"metadataVersion":2,"items":{"201":[13,4,9,0,0,60]}}
+            raw=json.dumps(meta).encode()
+            (folder/"items.json").write_bytes(raw)
+            manifest={"format":"tomb-wasm/1","commit":batch.COMMIT,"verified":True,"browserVerified":True,"assets":{"items.json":{"bytes":len(raw),"sha256":hashlib.sha256(raw).hexdigest()}}}
+            (folder/"manifest.json").write_text(json.dumps(manifest))
+            self.assertEqual(batch.load_proc_metadata(folder),meta)
+            (folder/"items.json").write_bytes(raw+b" ")
+            with self.assertRaisesRegex(ValueError,"manifest mismatch"):
+                batch.load_proc_metadata(folder)
     def test_bad_suffix_and_scope(self):
         data=fixture()
         batch.get_player(data["cases"][1]["request"])["equipment"]["items"][0]["randomSuffix"]=-2147483648

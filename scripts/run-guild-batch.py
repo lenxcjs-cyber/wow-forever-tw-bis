@@ -1,6 +1,9 @@
 """Run a Tomb guild batch exported by the site with a trusted local v1.0.12 CLI.
 
-Usage: python3 scripts/run-guild-batch.py /path/to/wowsimcli batch.json result.json
+Usage: python3 scripts/run-guild-batch.py /path/to/wowsimcli batch.json result.json [native-engine-dir]
+Special weapon batches require native-engine-dir containing the published manifest.json and items.json.
+Download both from https://lenxcjs-cyber.github.io/wow-forever-tw-bis/native-engine/ (append each filename).
+The index is checked against the pinned engine commit and manifest checksum; local CLI identity is not independently attested.
 Requires Python 3.10+, local CLI v1.0.12 and its normal runtime data.
 This runs locally, not in GitHub Pages. Only compare within each encounter.
 Input and output contain character configurations: share only if intended.
@@ -51,10 +54,45 @@ def has_item_swap(p):
                 if any(not isinstance(x,dict) or x.get("id") for x in value):return True
             elif value:return True
     return bool(re.search(r'"(?:itemSwap|item_swap)"\s*:',json.dumps(p.get("rotation"))))
-def validate(data):
+PROC_POSITIONS={"主手":14,"副手":15,"雙手武器":14,"遠程":16}
+def proc_policy(value):
+    if value is None:return None
+    if not isinstance(value,dict) or value.get("policy")!="tested-slot-unenchanted" or not isinstance(value.get("position"),str) or value["position"] not in PROC_POSITIONS or type(value.get("removedEnchant")) is not int or not 0<=value["removedEnchant"]<=2147483647:raise ValueError("Invalid special weapon comparison policy")
+    return {k:value[k] for k in ("position","removedEnchant","policy")}
+def load_proc_metadata(directory):
+    folder=Path(directory)
+    manifest=json.loads((folder/"manifest.json").read_text(encoding="utf-8"))
+    raw=(folder/"items.json").read_bytes()
+    asset=manifest.get("assets",{}).get("items.json",{})
+    if manifest.get("format")!="tomb-wasm/1" or manifest.get("commit")!=COMMIT or manifest.get("verified") is not True or manifest.get("browserVerified") is not True or asset.get("bytes")!=len(raw) or asset.get("sha256")!=hashlib.sha256(raw).hexdigest():raise ValueError("Weapon metadata manifest mismatch")
+    metadata=json.loads(raw)
+    if metadata.get("metadataVersion")!=2 or not isinstance(metadata.get("items"),dict):raise ValueError("Weapon metadata version mismatch")
+    return metadata
+def proc_position_valid(gear,position,metadata):
+    index=PROC_POSITIONS[position]
+    item=gear[index]
+    row=metadata["items"].get(str(item.get("id",0)))
+    if not item.get("id") or not isinstance(row,list) or len(row)<6 or any(type(v) is not int or v<0 for v in row):return False
+    kind,hand,weapon,_,ranged,_=row[:6]
+    if position=="遠程":return kind==14 and ranged in (1,2,3,4,5,9)
+    if kind!=13 or weapon in (5,7):return False
+    if position=="雙手武器":return hand==4 and not gear[15].get("id")
+    if position=="主手":return hand in (1,2)
+    main=metadata["items"].get(str(gear[14].get("id",0)))
+    return hand in (2,3) and isinstance(main,list) and len(main)>=2 and main[0]==13 and main[1] in (1,2)
+def validate_proc_gear(base,gear,policy,metadata,variant):
+    index=PROC_POSITIONS[policy["position"]]
+    if gear[index].get("enchant",0) or not proc_position_valid(gear,policy["position"],metadata):raise ValueError("Special weapon comparison requires occupied matching unenchanted weapon slots")
+    if variant:
+        sig=lambda x:tuple(x.get(k,0) for k in ("id","enchant","randomSuffix"))
+        changes=[i for i,(a,b) in enumerate(zip(base,gear)) if sig(a)!=sig(b)]
+        if changes!=[index] or base[index].get("id")==gear[index].get("id"):raise ValueError("Special weapon comparison must change only the tested weapon ID")
+def validate(data,metadata=None):
     if not isinstance(data,dict) or data.get("format")!="tomb-guild-batch/1" or data.get("commit")!=COMMIT:raise ValueError("Wrong batch version")
     sid=data.get("spec")
     if not isinstance(sid,str) or not re.fullmatch(r"spec-(?:[1-9]|1[0-9]|2[0-8])",sid):raise ValueError("Invalid specialization")
+    policy=proc_policy(data.get("procComparison"))
+    if policy and (not isinstance(metadata,dict) or metadata.get("metadataVersion")!=2 or not isinstance(metadata.get("items"),dict)):raise ValueError("Special weapon comparison requires version-matched native-engine metadata")
     cases=data.get("cases")
     scope=data.get("scenarios")
     if scope is None:keys=list(SCENARIOS)
@@ -117,6 +155,7 @@ def validate(data):
             if controlled_signature(c["request"])!=sig:raise ValueError("A/B changes more than equipment")
             if c["name"]!=by[first,i]["name"]:raise ValueError("Variant name mismatch")
             if get_player(c["request"])["equipment"]!=get_player(by[first,i]["request"])["equipment"]:raise ValueError("Variant gear mismatch across scenarios")
+            if policy:validate_proc_gear(get_player(base["request"])["equipment"]["items"],get_player(c["request"])["equipment"]["items"],policy,metadata,i)
     return sid,[by[key,i] for key in keys for i in range(expected)]
 
 def metrics(raw,request,sid,allow_zero=False):
@@ -137,12 +176,16 @@ def metrics(raw,request,sid,allow_zero=False):
     if key not in out or not allow_zero and out[key]==0:raise ValueError("Missing valid role metric; baseline must be positive")
     if sid in TANKS and not {"dtps","death"}<=out.keys():raise ValueError("Missing tank survival metrics")
     return {"metrics":out,"iterations":n,"duration":duration}
-def run(cli,source,dest):
+def run(cli,source,dest,metadata_dir=None):
     cli=Path(cli).resolve();source=Path(source).resolve();dest=Path(dest).resolve()
     if source==dest:raise ValueError("Input and output must differ")
     if source.stat().st_size>8_000_000:raise ValueError("Input too large")
-    raw=source.read_bytes();data=json.loads(raw);sid,cases=validate(data)
+    raw=source.read_bytes();data=json.loads(raw)
+    metadata=load_proc_metadata(metadata_dir) if metadata_dir is not None else None
+    sid,cases=validate(data,metadata)
     result={"format":"tomb-guild-results/1","commit":COMMIT,"spec":sid,"inputSha256":hashlib.sha256(raw).hexdigest(),"scenarios":list(dict.fromkeys(c["scenario"] for c in cases)),"expectedCases":len(cases),"cases":[],"finished":False}
+    policy=proc_policy(data.get("procComparison"))
+    if policy:result["procComparison"]=policy
     def save():
         temp=dest.with_suffix(dest.suffix+".tmp")
         temp.write_text(json.dumps(result,ensure_ascii=False,allow_nan=False,indent=2),encoding="utf-8");temp.replace(dest)
@@ -161,5 +204,5 @@ def run(cli,source,dest):
             print(row["scenario"],row["name"],row.get("error","OK"),flush=True)
     result["finished"]=True;save()
 if __name__=="__main__":
-    if len(sys.argv)!=4:raise SystemExit(__doc__)
+    if len(sys.argv) not in (4,5):raise SystemExit(__doc__)
     run(*sys.argv[1:])
