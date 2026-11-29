@@ -153,6 +153,7 @@ jobs:
             echo "::warning::Class-matched skill metadata unavailable; authored guides remain available."
           fi
       - name: Generate version-pinned native combat presets
+        id: native_presets
         continue-on-error: true
         timeout-minutes: 30
         run: |
@@ -176,6 +177,8 @@ jobs:
           python3 scripts/build-ep-presets.py "$work/source" ep-presets.json 3b9c125a9b1387cd53ce2bb12969e0c6b54b813e || echo "::warning::Pinned EP snapshot unavailable"
           python3 scripts/build-bis-references.py "$work/source" bis-reference-sets.json || echo "::warning::Pinned BiS gear reference snapshot unavailable"
           python3 scripts/run-combat-presets.py "$cli" "$work/source" combat-presets.json
+      - name: Clear stale native engine readiness marker
+        run: rm -f native-engine/manifest.json
       - name: Install Go for in-site native browser engine
         id: wasm_go
         continue-on-error: true
@@ -184,6 +187,7 @@ jobs:
           go-version: '1.27.3'
           cache: false
       - name: Build and smoke-test same-origin WebAssembly engine
+        id: native_wasm
         if: steps.wasm_go.outcome == 'success'
         continue-on-error: true
         timeout-minutes: 20
@@ -203,6 +207,7 @@ jobs:
           fi
           bash scripts/build-browser-engine.sh . "$root"
       - name: Run native guild set-versus-scatter threshold trials
+        id: set_trials
         continue-on-error: true
         timeout-minutes: 14
         run: |
@@ -212,6 +217,7 @@ jobs:
             python3 scripts/run-set-trials.py "$cli" "$work/source" .
           else
             echo "::warning::Required native or item-set data unavailable; no simulated set rankings."
+            exit 1
           fi
       - name: Stamp homepage asset versions
         run: python3 scripts/stamp-assets.py
@@ -245,6 +251,10 @@ jobs:
       - name: Write public build status
         env:
           BROWSER_SMOKE_OUTCOME: ${{ steps.browser_smoke.outcome }}
+          PRESETS_OUTCOME: ${{ steps.native_presets.outcome }}
+          GO_OUTCOME: ${{ steps.wasm_go.outcome }}
+          WASM_OUTCOME: ${{ steps.native_wasm.outcome }}
+          SET_TRIALS_OUTCOME: ${{ steps.set_trials.outcome }}
         run: python3 scripts/build-site-status.py
       - name: Report verified browser-engine availability
         run: |

@@ -51,7 +51,7 @@ class BuildStatus(unittest.TestCase):
                 engine["assets"][name] = {"bytes":len(raw),"sha256":hashlib.sha256(raw).hexdigest()}
             put("native-engine/manifest.json", engine)
             put("talent-client.json", {"format":"zephras-talents/1","build":"fixture"})
-            put("combat-presets.json", {"commit":PIN})
+            put("combat-presets.json", {"commit":PIN,"cases":[{"spec":"spec-1","iterations":100,"duration":60,"dps":123}]})
             put("set-effects.json", {"commit":"wrong"})
             d = status.build(root, SHA, "123", True)
             self.assertTrue(d["engineVerified"])
@@ -71,6 +71,29 @@ class BuildStatus(unittest.TestCase):
             engine["commit"] = "wrong"
             put("native-engine/manifest.json", engine)
             self.assertFalse(status.build(root, SHA, "123", True)["engineVerified"])
+    def test_result_coverage_rejects_empty_or_invalid_measurements(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            def put(name, value):
+                (root / name).write_text(json.dumps(value))
+            put("combat-presets.json", {"commit":PIN,"cases":[],"finished":False})
+            put("set-effects.json", {"commit":PIN,"sets":[]})
+            d = status.build(root, SHA, "123", False, {"presets":"failure","go":"success","unknown":"success"})
+            self.assertFalse(d["nativePresetsPresent"])
+            self.assertFalse(d["setEffectsPresent"])
+            self.assertEqual(d["stages"], {"presets":"failure","go":"success"})
+            case = {"spec":"spec-1","iterations":100,"duration":60,"dps":123}
+            put("combat-presets.json", {"commit":PIN,"cases":[case,{**case,"spec":"spec-2"},{**case,"dps":True},{**case,"duration":0},{**case,"spec":"spec-99"}],"finished":False})
+            put("set-effects.json", {"commit":PIN,"sets":[{"name":"A","bonuses":[{"pieces":2}]},{"name":"B","bonuses":[]},{"name":"C","bonuses":[{"pieces":2},{"pieces":2}]}]})
+            trial = {"spec":"spec-1","cases":[{"pieces":0,"duration":60,"iterations":100,"metrics":{"dps":100}},{"pieces":2,"duration":60,"iterations":100,"metrics":{"dps":110}}]}
+            put("set-trials.json", {"commit":PIN,"trials":[trial,{"spec":"spec-2","cases":[trial["cases"][0]]},{"spec":"spec-3","cases":trial["cases"]}],"finished":False})
+            d = status.build(root, SHA, "123", True, {"wasm":"skipped","browser":"success"})
+            self.assertTrue(d["nativePresetsPresent"])
+            self.assertTrue(d["setEffectsPresent"])
+            self.assertEqual(d["coverage"], {"nativePresetCases":2,"nativePresetSpecs":2,"nativePresetsFinished":False,"setEffectEntries":1,"setTrialComparisons":1,"setTrialSpecs":1,"setTrialsFinished":False})
+            self.assertEqual(d["stages"], {"wasm":"skipped","browser":"success"})
+            put("combat-presets.json", {"commit":"wrong","cases":[case],"finished":True})
+            self.assertEqual(status.build(root, SHA, "123", True)["coverage"]["nativePresetCases"], 0)
     def test_invalid_provenance(self):
         for sha, run in (("wrong","123"), (SHA,"a"), (SHA,"../123")):
             with self.assertRaises(ValueError):

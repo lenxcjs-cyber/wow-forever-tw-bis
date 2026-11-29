@@ -1,6 +1,7 @@
 """Create a small, public build status snapshot after verification gates."""
 import hashlib
 import json
+import math
 import os
 import re
 from datetime import datetime, timezone
@@ -39,7 +40,49 @@ def verified_engine(root, engine, pinned):
     except OSError:
         return False
 
-def build(root, commit, run_id, browser_smoke):
+def finite_nonnegative(value):
+    return type(value) in (int, float) and 0 <= value <= 1e100 and math.isfinite(value)
+
+def valid_spec(value):
+    return isinstance(value, str) and re.fullmatch(r"spec-(?:[1-9]|1[0-9]|2[0-8])", value) is not None
+
+def valid_measurement(row, metric):
+    return (isinstance(row, dict) and not row.get("error")
+            and type(row.get("iterations")) is int and row["iterations"] > 0
+            and finite_nonnegative(row.get("duration")) and row["duration"] > 0
+            and finite_nonnegative(metric))
+
+def result_coverage(presets, sets, trials, pinned):
+    cases = presets.get("cases")
+    valid = [c for c in cases if isinstance(c, dict) and valid_spec(c.get("spec"))
+             and valid_measurement(c, c.get("dps"))] if presets.get("commit") == pinned and isinstance(cases, list) else []
+    entries = sets.get("sets")
+    registered = [r for r in entries if isinstance(r, dict) and isinstance(r.get("name"), str)
+                  and r["name"].strip() and isinstance(r.get("bonuses"), list)
+                  and r["bonuses"] and all(isinstance(b, dict) and type(b.get("pieces")) is int
+                  and 1 <= b["pieces"] <= 14 for b in r["bonuses"])
+                  and len({b["pieces"] for b in r["bonuses"]}) == len(r["bonuses"])] if sets.get("commit") == pinned and isinstance(entries, list) else []
+    trial_rows = trials.get("trials")
+    comparisons = []
+    if trials.get("commit") == pinned and isinstance(trial_rows, list):
+        for row in trial_rows:
+            if not isinstance(row, dict) or not valid_spec(row.get("spec")) or not isinstance(row.get("cases"), list):
+                continue
+            metric = "tps" if row["spec"] in ("spec-3", "spec-5", "spec-27") else "hps" if row["spec"] in ("spec-4", "spec-13", "spec-14", "spec-18", "spec-28") else "dps"
+            measured = [c for c in row["cases"] if isinstance(c, dict) and type(c.get("pieces")) is int
+                        and 0 <= c["pieces"] <= 14 and isinstance(c.get("metrics"), dict)
+                        and valid_measurement(c, c["metrics"].get(metric))]
+            bases = [c for c in measured if c["pieces"] == 0 and c["metrics"][metric] > 0]
+            if len(bases) == 1 and any(c["pieces"] > 0 and c["iterations"] == bases[0]["iterations"]
+                                      and abs(c["duration"] - bases[0]["duration"]) < 1e-6 for c in measured):
+                comparisons.append(row)
+    return {"nativePresetCases": len(valid), "nativePresetSpecs": len({c["spec"] for c in valid}),
+            "nativePresetsFinished": presets.get("commit") == pinned and presets.get("finished") is True,
+            "setEffectEntries": len(registered), "setTrialComparisons": len(comparisons),
+            "setTrialSpecs": len({r["spec"] for r in comparisons}),
+            "setTrialsFinished": trials.get("commit") == pinned and trials.get("finished") is True}
+
+def build(root, commit, run_id, browser_smoke, stages=None):
     if not re.fullmatch(r"[0-9a-f]{40}", commit) or not re.fullmatch(r"[0-9]+", run_id):
         raise ValueError("Invalid build provenance")
     engine = read(root, "native-engine/manifest.json")
@@ -49,11 +92,14 @@ def build(root, commit, run_id, browser_smoke):
     community = read(root, "talent-community.json")
     presets = read(root, "combat-presets.json")
     sets = read(root, "set-effects.json")
+    trials = read(root, "set-trials.json")
     pinned = "3b9c125a9b1387cd53ce2bb12969e0c6b54b813e"
     catalog_items = catalog.get("items")
     catalog_meta = catalog.get("meta")
     catalog_build = catalog_meta.get("client_build") if isinstance(catalog_meta, dict) else None
     engine_ok = verified_engine(root, engine, pinned)
+    coverage = result_coverage(presets, sets, trials, pinned)
+    stages = {k: v for k, v in (stages or {}).items() if k in ("presets", "go", "wasm", "setTrials", "browser") and v in ("success", "failure", "skipped", "cancelled")}
     return {
         "format": "tomb-site-status/1",
         "commit": commit,
@@ -66,14 +112,26 @@ def build(root, commit, run_id, browser_smoke):
         "catalogBuild": catalog_build if isinstance(catalog_build, str) else None,
         "talentClientBuild": talent.get("build") if talent.get("format") == "zephras-talents/1" else None,
         "communityTalentPresent": bool(community),
-        "nativePresetsPresent": presets.get("commit") == pinned,
-        "setEffectsPresent": sets.get("commit") == pinned,
+        "nativePresetsPresent": coverage["nativePresetCases"] > 0,
+        "setEffectsPresent": coverage["setEffectEntries"] > 0,
+        "coverage": coverage,
+        "stages": stages,
     }
 
 if __name__ == "__main__":
     root = Path(".")
-    data = build(root, os.environ["GITHUB_SHA"], os.environ["GITHUB_RUN_ID"], os.environ.get("BROWSER_SMOKE_OUTCOME") == "success")
+    stage_env = {"presets": "PRESETS_OUTCOME", "go": "GO_OUTCOME", "wasm": "WASM_OUTCOME",
+                 "setTrials": "SET_TRIALS_OUTCOME", "browser": "BROWSER_SMOKE_OUTCOME"}
+    data = build(root, os.environ["GITHUB_SHA"], os.environ["GITHUB_RUN_ID"],
+                 os.environ.get("BROWSER_SMOKE_OUTCOME") == "success",
+                 {k: os.environ.get(v) for k, v in stage_env.items()})
     if not data["engineVerified"]:
         (root / "native-engine/manifest.json").unlink(missing_ok=True)
     (root / "site-status.json").write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print("Site build provenance:", data["commit"][:8], "native engine verified:", data["engineVerified"])
+    if os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+            summary.write("\n### Native data generation and coverage\n\n")
+            for key, value in {**data["stages"], **data["coverage"]}.items():
+                summary.write(f"- {key}: {value}\n")
+            summary.write("\nCounts describe available measurements, not verified final BiS.\n")

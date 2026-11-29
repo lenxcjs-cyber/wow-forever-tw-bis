@@ -348,6 +348,11 @@ async function loadReleaseStatus(){
   const marker=$("#gt-release-marker");if(marker)marker.textContent="R4｜已發布 "+d.commit.slice(0,12)+"｜裝備目錄 "+(Number.isSafeInteger(d.catalogRecords)?d.catalogRecords:0)+" 筆";
   releaseBody.replaceChildren(node("p","網站版本："+d.commit.slice(0,12)+"｜建置時間："+new Date(d.builtAt).toLocaleString("zh-TW",{timeZone:"Asia/Taipei"})+"（台灣時間）"),node("p","此紀錄由部署工作產生；不代表所有 BiS 已實測或所有資料仍為最新。","gt-muted"));
   for(const [label,value] of [["瀏覽器介面測試",d.browserSmokePassed===true?"已通過":"未確認"],["原生模擬引擎",d.engineVerified===true?"建置時已通過雙重驗證":"未發布或驗證不足"],["裝備索引",d.engineVerified===true&&d.equipmentMetadataVersion===2?"新版物品資格索引":"未確認新版索引"],["全來源裝備目錄",Number.isSafeInteger(d.catalogRecords)&&d.catalogRecords>0?d.catalogRecords+" 筆｜"+String(d.catalogBuild||"版本不明"):"本次未內建，可嘗試公開目錄"],["客戶端天賦",typeof d.talentClientBuild==="string"?d.talentClientBuild:"未內建"],["社群天賦",d.communityTalentPresent===true?"已內建":"未內建"],["原生案例／套裝效果",(d.nativePresetsPresent===true?"有案例檔":"無案例檔")+"／"+(d.setEffectsPresent===true?"有效果檔":"無效果檔")]])releaseBody.append(node("p",label+"："+value));
+  const coverage=d.coverage,stages=d.stages;
+  if(coverage&&["nativePresetCases","nativePresetSpecs","setEffectEntries","setTrialComparisons","setTrialSpecs"].every(k=>Number.isSafeInteger(coverage[k])&&coverage[k]>=0)){
+   add(releaseBody,node("p","原生案例："+coverage.nativePresetCases+" 筆／"+coverage.nativePresetSpecs+" 專精｜"+(coverage.nativePresetsFinished===true?"生成已結束":"生成未完成或未確認")),node("p","套裝效果："+coverage.setEffectEntries+" 組｜有基準及替代結果的套裝比較："+coverage.setTrialComparisons+" 組／"+coverage.setTrialSpecs+" 專精；不代表已證實BiS。","gt-muted"));
+  }
+  if(stages&&typeof stages==="object"){const labels={presets:"原生案例",go:"Go工具鏈",wasm:"WASM建置",setTrials:"套裝試驗",browser:"瀏覽器測試"},status={success:"成功",failure:"失敗",skipped:"跳過",cancelled:"取消"};for(const [k,label] of Object.entries(labels))if(Object.hasOwn(status,stages[k]))releaseBody.append(node("p",label+"："+status[stages[k]],"gt-muted"));}
   add(releaseBody,link("查看此版提交","https://github.com/lenxcjs-cyber/wow-forever-tw-bis/commit/"+d.commit),node("p",""),link("查看此版建置與部署結果","https://github.com/lenxcjs-cyber/wow-forever-tw-bis/actions/runs/"+d.runId));
  }catch(e){releaseLoaded=false;releaseBody.replaceChildren(node("p","未取得可驗證的發布紀錄；收合後可重試。","gt-muted"),link("查看 GitHub 部署紀錄","https://github.com/lenxcjs-cyber/wow-forever-tw-bis/actions"));}
 }
