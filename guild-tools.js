@@ -2613,8 +2613,15 @@ function combatPlanEquipment(armor,weapons){
 }
 function combatEquipmentRows(equipment,mode){
  if(!["one","two"].includes(mode)||!Array.isArray(equipment?.items)||equipment.items.length!==17)throw Error("需為17格裝備資料與合法武器模式");
- if(mode==="two"&&equipment.items[15]?.id)throw Error("雙手武器不能同時裝備副手");
- const rows=equipment.items.map((x,i)=>({name:i===14&&mode==="two"?"雙手武器":combatEquipmentNames[i],id:x?.id??"",enchant:x?.enchant??"",randomSuffix:x?.randomSuffix??""})).filter((_,i)=>mode!=="two"||i!==15);
+ // Protobuf JSON may represent an empty item as {}, null or {id:0}.
+ // Normalize before hiding the offhand; never discard modifiers on an empty slot.
+ const rows=Array.from(equipment.items,(x,i)=>{
+  if(x!=null&&(typeof x!=="object"||Array.isArray(x)||Object.keys(x).some(k=>!["id","enchant","randomSuffix"].includes(k))))throw Error("無效或未支援的裝備欄位");
+  const empty=x?.id==null||x.id===""||x.id===0||x.id==="0";
+  if(empty&&["enchant","randomSuffix"].some(k=>x?.[k]!=null&&x[k]!==""&&x[k]!==0&&x[k]!=="0"))throw Error("空裝備欄不可包含附魔或詞綴："+combatEquipmentNames[i]);
+  if(mode==="two"&&i===15&&!empty)throw Error("雙手武器不能同時裝備副手");
+  return {name:i===14&&mode==="two"?"雙手武器":combatEquipmentNames[i],id:empty?"":x.id,enchant:empty?"":x.enchant??"",randomSuffix:empty?"":x.randomSuffix??""};
+ }).filter((_,i)=>mode!=="two"||i!==15);
  combatEquipmentSpec(rows,mode);
  return rows.map(x=>({...x,id:String(x.id),enchant:String(x.enchant),randomSuffix:String(x.randomSuffix)}));
 }
@@ -2678,7 +2685,7 @@ function combatApplyEquipment(request,equipment,id,keepMatching=true,preserveEmp
   return x;
  };
  const seen=new Set();
- p.equipment={items:equipment.items.map((x,i)=>{
+ p.equipment={items:Array.from(equipment.items,(x,i)=>{
   const old=validateSlot(p.equipment?.items?.[i]);x=validateSlot(x);
   const item=preserveEmpty&&!x.id?old:x;
   if(!item?.id)return {};

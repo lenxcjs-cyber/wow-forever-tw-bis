@@ -744,6 +744,26 @@ const wholePlan=combat.combatPlanEquipment([{slot:"戒指",item:{id:101}},{slot:
 assert.equal(wholePlan.mode,"two");
 assert.deepEqual(wholePlan.equipment,gearExport);
 assert.equal(combat.combatEquipmentRows(wholePlan.equipment,"two").length,16);
+const zeroSlotGear={items:wholePlan.equipment.items.map(x=>x.id?{...x}:{id:0,enchant:0,randomSuffix:0})};
+assert.deepEqual(combat.combatEquipmentRows(zeroSlotGear,"two"),combat.combatEquipmentRows(wholePlan.equipment,"two"));
+assert.equal(zeroSlotGear.items[15].id,0);
+for(const bad of [{id:0,enchant:99},{id:0,randomSuffix:-15},{id:0,unsupported:1},{id:777},[],42]){
+ const invalid={items:zeroSlotGear.items.map((x,i)=>i===15?bad:x)};
+ assert.throws(()=>combat.combatEquipmentRows(invalid,"two"));
+}
+assert.throws(()=>combat.combatEquipmentRows({items:zeroSlotGear.items.map((x,i)=>i===0?{id:0,enchant:99}:x)},"one"),/空裝備欄/);
+assert.throws(()=>combat.combatEquipmentRows({items:zeroSlotGear.items.map((x,i)=>i===14?{...x,unknown:1}:x)},"two"),/未支援/);
+const sparseGear={items:Array(17)};sparseGear.items[14]={id:105};
+const sparseRows=combat.combatEquipmentRows(sparseGear,"two");
+assert.equal(sparseRows.length,16);assert.equal(sparseRows[0].id,"");
+const sparseApplied=combat.combatApplyEquipment(gearRequest,sparseGear,"spec-1",false,false).raid.parties[0].players[0].equipment;
+assert.equal(sparseApplied.items.length,17);
+assert.deepEqual(sparseApplied.items[0],{});assert.deepEqual(sparseApplied.items[14],{id:105});
+assert.equal(Object.keys(sparseApplied.items).length,17);
+assert.ok(sparseApplied.items.every(x=>x&&typeof x==="object"));
+assert.deepEqual(combat.combatGearTrial(gearRequest,zeroSlotGear,"spec-1","two",false,false).candidate,combat.combatGearTrial(gearRequest,wholePlan.equipment,"spec-1","two",false,false).candidate);
+console.log("PASS: explicit zero empty equipment slots, hidden offhand modifiers and dense protocol arrays");
+
 assert.throws(()=>combat.combatPlanEquipment([],[{position:"遠程",item:{id:1}},{position:"聖物",item:{id:2}}]));
 const explicitEnchant=combat.combatEquipmentSpec([{name:"戒指 1",id:"101",enchant:"0",randomSuffix:"11"}],"one");
 assert.deepEqual(explicitEnchant.items[10],{id:101,enchant:0,randomSuffix:11});
