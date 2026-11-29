@@ -3163,7 +3163,7 @@ function combatGuildBatchResultView(parent,id){
    const m=data.metric.toUpperCase();section.append(node("p","原始配裝 "+m+" "+g.base.metrics[data.metric].toFixed(2)),node("p",combatEffectCoverageText(g.base.missingEffectItemIds),"gt-muted"),node("p",combatMissingEnchantText(g.base.missingEffectEnchantIds),"gt-muted"),node("p",combatMissingSetCoverageText(g.base.missingSetThresholds),"gt-muted"));
    for(const x of g.comparisons){section.append(node("p",x.name+" ｜ "+m+" "+x.metrics[data.metric].toFixed(2)+" ｜ 相較原裝 "+(x.delta>=0?"+":"")+x.delta.toFixed(2)+(x.percent===null?"":"（"+(x.percent>=0?"+":"")+x.percent.toFixed(2)+"%）")+(x.uncertainty===null?" ｜ 波動未知":" ｜ 近似波動 ±"+x.uncertainty.toFixed(2))+(x.confirmed?" ｜ 超出波動門檻":!x.tankOK?" ｜ 生存不符":" ｜ 未證實勝出")));section.append(node("p",combatEffectCoverageText(x.missingEffectItemIds),"gt-muted"),node("p",combatMissingEnchantText(x.missingEffectEnchantIds),"gt-muted"),node("p",combatMissingSetCoverageText(x.missingSetThresholds),"gt-muted"),node("p",combatComparisonCoverageText(x.coverage),x.coverage.status==="no-known-missing"?"gt-muted":"gt-stat-warning"));if(data.role==="tank")section.append(node("p","DTPS "+(Number.isFinite(x.metrics.dtps)?x.metrics.dtps.toFixed(2):"未知")+" ｜ 死亡 "+(Number.isFinite(x.metrics.death)?(x.metrics.death*100).toFixed(2)+"%":"未知"),"gt-muted"));}
    const ignored=g.rows.filter(x=>x.error||x.variant>0&&!g.comparisons.some(y=>y.variant===x.variant));if(ignored.length)section.append(node("p","無法比較："+ignored.map(x=>x.name).join("、"),"gt-muted"));
-   section.append(node("p",g.best?"本次固定版引擎已建模指標勝出（非實戰BiS）："+g.best.name+"。"+(g.coverageQualifiedBest?"所有可比較方案未列已知缺失；仍需實測。":"至少一組效果缺失或未核對，不能確認完整勝出。"):"沒有候選具足夠勝出證據。","gt-muted"),node("p",combatBatchLeaderText(g),"gt-muted"));
+   section.append(node("p",g.best?"本次固定版引擎已建模指標勝出（非實戰BiS）："+g.best.name+"。"+(g.coverageQualifiedBest?(g.allComparable?"所有規劃方案未列已知缺失；仍需實測。":"已取得可比較方案未列已知缺失；未完成方案仍待核對。"):"至少一組已比較方案效果缺失或未核對，不能確認完整勝出。"):"沒有候選具足夠勝出證據。","gt-muted"),node("p",combatBatchLeaderText(g),"gt-muted"));
   }msg.textContent=data.finished?"批次已結束；只排名成功且可比較的候選。":data.expectedCases===null?"缺預定案例數，無法證明已完成；只比較已記錄的方案。":"部分快照，仍有未記錄方案。";
  }catch(e){msg.textContent="匯入失敗："+e.message;}};
  add(c,area,combatFileInput(area,msg,"上傳三遭遇批次結果"),button("比較三遭遇批次結果",render),msg,out);
@@ -3637,6 +3637,29 @@ function nativeProcBatchPlan(raw,id,position,ids,key,meta){
  });
  return {...plan,variants,skipped,testedWeapons,batch:{...combatGuildBatch(normalized,id,variants,[key]),weaponComparison:true,procComparison}};
 }
+// Preserve actual normalized engine inputs; export only on explicit action.
+function nativeBatchEvidence(jobs,payload,id,build){
+ if(!Array.isArray(jobs)||jobs.length<2||jobs.length>18||typeof build!=="string"||!build.trim())throw Error("缺少有效的實戰比較構築或請求");
+ const summary=combatGuildBatchResults(payload,id);
+ if(payload.expectedCases!==jobs.length)throw Error("實戰請求數與預定案例不符");
+ const seen=new Set(),requests=jobs.map(job=>{
+  const key=job.scenario+":"+job.variant;
+  if(seen.has(key)||!summary.scenarios.includes(job.scenario)||!Number.isInteger(job.variant)||job.variant<0||job.variant>=jobs.length/summary.scenarios.length)throw Error("實戰請求編號不符");
+  seen.add(key);
+  const player=combatRequestPlayer(job.request,id);
+  if(!Array.isArray(player.equipment?.items)||player.equipment.items.length!==17)throw Error("實戰請求缺少完整配裝");
+  const result=payload.cases.find(x=>x.scenario===job.scenario&&x.variant===job.variant);
+  if(result&&(result.name!==job.name||!result.error&&result.iterations!==job.request.simOptions.iterations))throw Error("實戰結果與請求不符");
+  return {scenario:job.scenario,variant:job.variant,name:job.name,status:result?(result.error?"failed":"recorded"):"pending",request:JSON.parse(JSON.stringify(job.request))};
+ });
+ for(const row of payload.cases)if(!seen.has(row.scenario+":"+row.variant))throw Error("實戰結果缺少對應請求");
+ const comparisons=summary.groups.flatMap(g=>g.comparisons.map(x=>{
+  const a=requests.find(r=>r.scenario===g.key&&r.variant===0),b=requests.find(r=>r.scenario===g.key&&r.variant===x.variant);
+  if(!a||!b)throw Error("缺少原裝或候選請求");
+  return {scenario:g.key,variant:x.variant,name:x.name,metric:summary.metric,delta:x.delta,uncertainty:x.uncertainty,coverage:x.coverage,changes:combatEquipmentDiff(combatRequestPlayer(a.request,id).equipment,combatRequestPlayer(b.request,id).equipment)};
+ }));
+ return {format:"tomb-native-evidence/1",commit:combatPresetCommit,spec:id,build,finished:summary.finished,requests,results:JSON.parse(JSON.stringify(payload)),comparisons};
+}
 function nativeBrowserBatchJobs(batch,id,meta,n){
  if(batch?.format!=="tomb-guild-batch/1"||batch.commit!==combatPresetCommit||batch.spec!==id||!Array.isArray(batch.cases))throw Error("無效配裝批次");
  const procComparison=combatProcComparisonPolicy(batch.procComparison),keys=combatBatchScenarios(batch.scenarios),expected=batch.cases.length/keys.length,seen=new Set(),jobs=[];
@@ -3755,12 +3778,12 @@ function nativeBrowserView(parent,id){
   const token=++active,n=Number(iterations.value),keys=scenario.value==="all"?Object.keys(guildScenarios):[scenario.value];
   let jobs;try{jobs=batch?nativeBrowserBatchJobs(batch,id,metadata,n):keys.map(k=>({scenario:k,name:"匯入角色",request:nativeBrowserRequest(character.request,id,k,n,1,metadata)}));}catch(e){status.textContent=e.message;return;}
   upload.invalidatePendingRead();results.replaceChildren();
-  const batchRows=[],batchActions=new Map();let successful=0;
+  const batchRows=[],batchActions=new Map(),evidenceBuild=buildFor(id);let successful=0;
   function reportBatch(){
    if(!batch)return;
    const payload={format:"tomb-guild-results/1",commit:combatPresetCommit,spec:id,effectCoverageCommit:combatPresetCommit,...(batch.scenarios?{scenarios:combatBatchScenarios(batch.scenarios)}:{}),cases:batchRows,expectedCases:jobs.length,finished:batchRows.length===jobs.length,...(batch.procComparison?{procComparison:batch.procComparison}:{})};
    const part=box(results,batch.scenarios?.length===1?"單一遭遇原生 A／B 配裝比較":"三遭遇原生配裝比較","各遭遇獨立排名；同一迭代數、天賦、消耗品及 APL。"+(payload.finished?"":"｜部分快照 "+batchRows.length+"／"+jobs.length+"，未完成候選不得視為落敗。"));
-   const summary=combatGuildBatchResults(payload,id);
+   const summary=combatGuildBatchResults(payload,id),evidence=nativeBatchEvidence(jobs,payload,id,evidenceBuild);
    if(summary.procComparison)part.append(node("p",combatProcComparisonText(summary.procComparison)+" 未修改原角色資料。","gt-stat-warning"));
    part.append(node("p","排名僅代表固定版引擎已建模的整體配裝收益；缺失觸發、套裝及附魔不能視為0。","gt-stat-warning"),link("固定版本缺失效果清單","https://github.com/wowsims/forever/blob/"+combatPresetCommit+"/ui/sim/constants/missing_effects_auto_gen.ts"));
    for(const group of summary.groups){
@@ -3768,6 +3791,12 @@ function nativeBrowserView(parent,id){
     if(!group.base){part.append(node("p","缺少成功基準，不排名。","gt-muted"));continue;}
     const m=summary.metric.toUpperCase();part.append(node("p","原始配裝 "+m+" "+group.base.metrics[summary.metric].toFixed(2)),node("p",combatEffectCoverageText(group.base.missingEffectItemIds),"gt-muted"),node("p",combatMissingEnchantText(group.base.missingEffectEnchantIds),"gt-muted"),node("p",combatMissingSetCoverageText(group.base.missingSetThresholds),"gt-muted"));
     for(const x of group.comparisons){part.append(node("p",x.name+" ｜ "+m+" "+x.metrics[summary.metric].toFixed(2)+" ｜ "+(x.delta>=0?"+":"")+x.delta.toFixed(2)+(x.percent===null?"":"（"+(x.percent>=0?"+":"")+x.percent.toFixed(2)+"%）")+(x.uncertainty===null?" ｜ 波動未知":" ｜ 近似波動 ±"+x.uncertainty.toFixed(2))+(x.confirmed?" ｜ 超出波動門檻":!x.tankOK?" ｜ 生存不符":" ｜ 未證實勝出")));part.append(node("p",combatEffectCoverageText(x.missingEffectItemIds),"gt-muted"),node("p",combatMissingEnchantText(x.missingEffectEnchantIds),"gt-muted"),node("p",combatMissingSetCoverageText(x.missingSetThresholds),"gt-muted"),node("p",combatComparisonCoverageText(x.coverage),x.coverage.status==="no-known-missing"?"gt-muted":"gt-stat-warning"));if(summary.role==="tank")part.append(node("p","DTPS "+(Number.isFinite(x.metrics.dtps)?x.metrics.dtps.toFixed(2):"未知")+" ｜ 死亡 "+(Number.isFinite(x.metrics.death)?(100*x.metrics.death).toFixed(2)+"%":"未知"),"gt-muted"));}
+    for(const entry of evidence.comparisons.filter(x=>x.scenario===group.key)){
+     const d=node("details");d.append(node("summary",entry.name+"｜實際換裝 "+entry.changes.length+" 格"));
+     const fmt=x=>x.id?("ID "+x.id+(x.enchant?"／附魔 "+x.enchant:"")+(x.randomSuffix?"／詞綴 "+x.randomSuffix:"")):"空欄";
+     for(const change of entry.changes)d.append(node("p",change.name+"｜"+fmt(change.before)+" → "+fmt(change.after),"gt-muted"));
+     part.append(d);
+    }
     if(batch.weaponComparison===true){
      const baseActions=batchActions.get(group.key+":0"),metric=summary.role==="tank"?"threat":summary.role==="heal"?"healing":"damage";
      for(const x of group.comparisons){
@@ -3779,9 +3808,9 @@ function nativeBrowserView(parent,id){
      }
     }
     const ignored=group.rows.filter(x=>x.error||x.variant>0&&!group.comparisons.some(y=>y.variant===x.variant));if(ignored.length)part.append(node("p","無法比較："+ignored.map(x=>x.name).join("、"),"gt-muted"));
-    part.append(node("p",group.best?"本次引擎已建模指標勝出："+group.best.name+"（非實戰BiS確認）。"+(group.coverageQualifiedBest?"所有可比較方案未列已知缺失；仍需實測。":"至少一組效果缺失或未核對，不能確認完整勝出。"):"未確認候選勝出。","gt-muted"),node("p",combatBatchLeaderText(group),"gt-muted"));
+    part.append(node("p",group.best?"本次引擎已建模指標勝出："+group.best.name+"（非實戰BiS確認）。"+(group.coverageQualifiedBest?(group.allComparable?"所有規劃方案未列已知缺失；仍需實測。":"已取得可比較方案未列已知缺失；未完成方案仍待核對。"):"至少一組已比較方案效果缺失或未核對，不能確認完整勝出。"):"未確認候選勝出。","gt-muted"),node("p",combatBatchLeaderText(group),"gt-muted"));
    }
-   part.append(button("下載批次比較結果",()=>combatDownloadJSON(payload,"tomb-"+id+"-guild-results.json")));
+   part.append(button("下載批次比較結果",()=>combatDownloadJSON(payload,"tomb-"+id+"-guild-results.json")),node("p","重現研究資料含完整實際引擎請求（可能含角色名稱）、頁面構築、種子、裝備、天賦、技能策略與已取得結果；只在按下下載時輸出，不自動上傳或改寫 BiS。分享前請自行檢查。","gt-muted"),button("下載完整實戰研究證據",()=>combatDownloadJSON(evidence,"tomb-"+id+"-native-evidence.json")));
    if(batch.weaponComparison===true){
     part.append(button("下載武器逐技能比較報告",()=>{
      const comparisons=summary.groups.flatMap(g=>g.comparisons.map(x=>{
