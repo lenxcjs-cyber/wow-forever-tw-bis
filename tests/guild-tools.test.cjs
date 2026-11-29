@@ -2896,3 +2896,12 @@ const fixture=Array.from({length:28},(_,i)=>({spec:"spec-"+(i+1),theoryCandidate
 const rows=releaseRows({specs:fixture.reverse()});assert.equal(rows.length,28);assert.equal(rows[0].spec,"spec-1");assert.equal(rows[0].budget,0);assert.equal(rows[0].anyTheory,15);assert.deepEqual(rows[0].scenarios,[0,null,null]);assert.equal(rows[3].healerPending,true);assert.deepEqual(releaseRows({specs:fixture.slice(1)}),[]);assert.deepEqual(releaseRows({specs:[...fixture.slice(1),fixture[1]]}),[]);
 console.log("PASS: published all-spec BiS progress distinguishes zero, missing, and healer blockers");
 }
+
+{
+const base={id:99001,name:"Vendor fixture",source_summary:"Unknown source",item_class:"Armor",slot:"Head",subclass:"Plate",strength:10};
+const v={...obsRow,rel:"sold_by",pinnedVendor:{commit:"3b9c125a9b1387cd53ce2bb12969e0c6b54b813e",itemName:base.name,name:"Merchant",zone:"Westfall",faction:"Alliance",phase:1,hasRepOrPvp:false}};
+const x=expansion.catalogApplyAvailability(base,true,[v]);assert.equal(expansion.catalogPlanSourceAllowed(x),true);assert.equal(expansion.catalogPlanSourceAllowed(x,{profile:"budget"}),false);assert.ok(x.source_summary.includes("Merchant"));
+for(const change of [{faction:"Horde"},{phase:2},{itemName:"Wrong"},{hasRepOrPvp:true},{zone:"Molten Core"}])assert.equal(expansion.catalogPlanSourceAllowed(expansion.catalogApplyAvailability(base,true,[{...v,pinnedVendor:{...v.pinnedVendor,...change}}])),false);
+assert.equal(expansion.catalogPlanSourceAllowed(expansion.catalogApplyAvailability({...base,estimated:1},true,[v])),false);assert.equal(expansion.catalogPlanSourceAllowed(expansion.catalogApplyAvailability({...base,phase:2},true,[v])),false);
+console.log("PASS: observed exact vendor cross-check does not bypass faction, price, or phase gates");
+}

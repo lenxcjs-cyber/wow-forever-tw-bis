@@ -51,6 +51,29 @@ function attachSourceHints(snapshot,sourceRows){
  const rows=snapshot.rows.map(r=>{const kind=sourceKind(r),k=key(r.id,kind,r.sourceId);if(!kind)return r;if(conflicts.has(k))return {...r,sourceHintConflict:true};if(!index.has(k))return r;matched++;return {...r,sourceHint:index.get(k)};});
  return {...snapshot,rows,sourceHintCredit:"gBlaku/wow-forever-kb item_sources (Questie/vmangos; historical metadata only)",sourceHintMatches:matched,sourceHintConflicts:conflicts.size};
 }
+// Cross-check actual observed vendor edges against the pinned simulator source registry.
+// Only explicitly phase-1 items and exact item/vendor pairs; this is not TW pricing.
+const PINNED_SOURCE_COMMIT="3b9c125a9b1387cd53ce2bb12969e0c6b54b813e";
+function attachPinnedVendorHints(snapshot,db){
+ if(!Array.isArray(snapshot?.rows)||!Array.isArray(db?.items)||!Array.isArray(db?.zones))throw Error("invalid pinned source registry");
+ const zoneMap=new Map(db.zones.filter(z=>positive(z?.id)&&typeof z.name==="string"&&z.name.trim()&&z.name.length<=120).map(z=>[z.id,z.name.trim()]));
+ const wanted=new Set(snapshot.rows.filter(r=>r.rel==="sold_by"&&r.kind==="npc").map(r=>r.id+":"+r.sourceId)),hints=new Map(),conflicts=new Set();
+ for(const item of db.items){
+  if(!positive(item?.id)||typeof item.name!=="string"||!item.name.trim()||item.name.length>160||![1,"ContentPhase1"].includes(item.phase)||!Array.isArray(item.sources))continue;
+  for(const source of item.sources){
+   const v=source?.soldBy;if(!positive(v?.npcId))continue;
+   const k=item.id+":"+v.npcId;if(!wanted.has(k))continue;
+   const faction=v.faction===1||v.faction==="Alliance"?"Alliance":v.faction==null||v.faction===0||v.faction==="Unknown"?"Both":v.faction===2||v.faction==="Horde"?"Horde":null;
+   const zone=zoneMap.get(v.zoneId);
+   if(!faction||!zone||typeof v.npcName!=="string"||!v.npcName.trim()||v.npcName.length>160)continue;
+   const hint={commit:PINNED_SOURCE_COMMIT,itemName:item.name.trim(),name:v.npcName.trim(),zone,faction,phase:1,hasRepOrPvp:item.sources.some(s=>s?.rep||s?.pvp)};
+   if(hints.has(k)&&JSON.stringify(hints.get(k))!==JSON.stringify(hint))conflicts.add(k);else hints.set(k,hint);
+  }
+ }
+ let matched=0;
+ const rows=snapshot.rows.map(r=>{if(r.rel!=="sold_by"||r.kind!=="npc")return r;const k=r.id+":"+r.sourceId;if(conflicts.has(k))return {...r,pinnedVendorConflict:true};if(!hints.has(k))return r;matched++;return {...r,pinnedVendor:hints.get(k)};});
+ return {...snapshot,rows,pinnedVendorMatches:matched,pinnedVendorConflicts:conflicts.size};
+}
 const RATES="https://everloot.app/api/rollups/drops",MAX_RATE_PAGES=12;
 function parseRate(r,asOf){
  if(!r||r.public!==true||!positive(r.itemId)||!positive(r.kills)||!positive(r.drops)||r.drops>r.kills||!positive(r.reporters)||r.reporters<3||r.reporters>r.kills||typeof r.rate!=="number"||!Number.isFinite(r.rate)||r.rate<=0||r.rate>1||Math.abs(r.rate-r.drops/r.kills)>0.005)return null;
@@ -90,10 +113,11 @@ async function run(){
   return JSON.parse(body);
  });
  let enriched=result;if(process.argv[3]){try{enriched=attachSourceHints(result,JSON.parse(fs.readFileSync(process.argv[3],"utf8")));console.log("Exact observed source metadata matches:",enriched.sourceHintMatches);}catch(e){console.warn("Source metadata unavailable; live evidence retained:",e.message);}}
+ if(process.argv[4]){try{enriched=attachPinnedVendorHints(enriched,JSON.parse(fs.readFileSync(process.argv[4],"utf8")));console.log("Pinned observed vendor matches:",enriched.pinnedVendorMatches,"conflicts:",enriched.pinnedVendorConflicts);}catch(e){console.warn("Pinned vendor metadata unavailable:",e.message);}}
  enriched=await collectRates(enriched,async offset=>{const url=new URL(RATES);url.search=new URLSearchParams({limit:String(LIMIT),offset:String(offset)});const res=await fetch(url,{signal:AbortSignal.timeout(12000),redirect:"error",headers:{accept:"application/json"}});if(!res.ok)throw Error("HTTP "+res.status);const body=await res.text();if(body.length>4000000)throw Error("oversized response");return JSON.parse(body);});
  console.log("Everloot measured rate join:",JSON.stringify(enriched.rateAudit));
  fs.writeFileSync(out,JSON.stringify(enriched,null,2)+"\n");
  console.log("Everloot observations:",result.rows.length,"pages:",result.pages,"complete:",result.complete,"reason:",result.reason||"none","as of:",result.dataAsOf);
 }
-module.exports={collect,parseEdge,attachSourceHints,parseRate,collectRates};
+module.exports={collect,parseEdge,attachSourceHints,attachPinnedVendorHints,parseRate,collectRates};
 if(require.main===module)run().catch(e=>{console.error(e.message);process.exitCode=1;});

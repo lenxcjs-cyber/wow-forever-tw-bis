@@ -810,6 +810,10 @@ function catalogDungeonRouteHint(r){
  const zone=h.zone.trim().toLowerCase();const measured=catalogMeasuredRoute(r);if(r.liveRate!=null&&!measured?.qualified)return false;
  return ["blackrock depths","blackrock spire","lower blackrock spire","upper blackrock spire","scholomance","stratholme","dire maul","dire maul east","dire maul west","dire maul north","sunken temple","temple of atal'hakkar","the temple of atal'hakkar","maraudon","zul'farrak","blackfathom deeps","uldaman","razorfen downs","scarlet monastery","gnomeregan","the stockade","the deadmines","shadowfang keep","wailing caverns","ragefire chasm","razorfen kraul"].includes(zone)&&zone!=="ragefire chasm"&&Number.isFinite(h.classicChance)&&h.classicChance>=5&&h.classicChance<=100;
 }
+function catalogPinnedVendorRoute(r,x){
+ const h=r?.pinnedVendor;
+ return r?.rel==="sold_by"&&r.kind==="npc"&&!r.pinnedVendorConflict&&h?.commit==="3b9c125a9b1387cd53ce2bb12969e0c6b54b813e"&&h.phase===1&&["Alliance","Both"].includes(h.faction)&&h.hasRepOrPvp===false&&typeof h.itemName==="string"&&catalogCurrentKey(h.itemName)===catalogCurrentKey(x?.name)&&typeof h.name==="string"&&h.name.trim()&&h.name.length<=160&&typeof h.zone==="string"&&h.zone.trim()&&h.zone.length<=120&&!catalogPreRaidReason({source_summary:h.name+" "+h.zone},true);
+}
 function catalogBudgetReason(x){
  const source=[x?.source_summary,x?.source,x?.required_reputation,x?.rep_rank].filter(v=>typeof v==="string").join(" ");
  const tags=gearCatalogTags({...x,source_summary:x.source_summary||x.source||"",bonding:x.bonding||x.bond||""});
@@ -817,6 +821,7 @@ function catalogBudgetReason(x){
  // An observed boss drop is not automatically an affordable farming route.
  // Do not let generic drop tags bypass a missing or contradicted rate.
  if(!targeted&&(catalogCuratedDungeon(x)||x.observedRoutes?.some(r=>r.rel==="dropped_by")))return "副本刷取機率不足或待核；不列平民首選";
+ if(!targeted&&x.observedRoutes?.some(r=>catalogPinnedVendorRoute(r,x)))return "商人價格、貨幣或限購條件待核；不列平民首選";
  if(tags.includes("世界掉落")&&!targeted)return "世界掉落／拍賣價格不確定";
  if(/(?:\bexalted\b|\brevered\b|崇拜|崇敬|\brank\s*(?:[7-9]|1[0-4])\b|高階軍階)/i.test(source))return "高階聲望或軍階";
  if(tags.includes("聲望")&&!/\b(?:friendly|honored)\b|友善|尊敬/i.test(source))return "聲望門檻未明";
@@ -933,11 +938,11 @@ function catalogObservedAcquisition(x,rows=[]){
  const tags=gearCatalogTags(x),source=[x.source_summary,x.required_reputation,x.faction,x.required_faction].filter(Boolean).join(" ");
  const allianceOrNeutral=/\b(?:Alliance|neutral|both factions|Stormpike Guard|Silverwing Sentinels|League of Arathor)\b|聯盟|中立|雙方|雷矛衛隊|銀翼哨兵|阿拉索聯軍/i.test(source);
  // A global vendor or quest observation does not establish Alliance access by itself.
- const valid=rows.filter(r=>String(r.id)===String(x.id)&&(r.rel==="dropped_by"&&(!r.sourceHint||!catalogPreRaidReason({source_summary:[r.sourceHint.name,r.sourceHint.zone].filter(Boolean).join(" ")},true))||r.rel==="reward_from"&&!r.sourceHintConflict&&(r.sourceHint?catalogQuestRouteHint(r):allianceOrNeutral&&tags.includes("任務"))||r.rel==="sold_by"&&allianceOrNeutral&&tags.includes("商人")));
+ const valid=rows.filter(r=>String(r.id)===String(x.id)&&(r.rel==="dropped_by"&&(!r.sourceHint||!catalogPreRaidReason({source_summary:[r.sourceHint.name,r.sourceHint.zone].filter(Boolean).join(" ")},true))||r.rel==="reward_from"&&!r.sourceHintConflict&&(r.sourceHint?catalogQuestRouteHint(r):allianceOrNeutral&&tags.includes("任務"))||r.rel==="sold_by"&&!r.pinnedVendorConflict&&(r.pinnedVendor?catalogPinnedVendorRoute(r,x):allianceOrNeutral&&tags.includes("商人"))));
  if(!valid.length)return null;
  // Retain rejected drop evidence for budget auditing, without promoting it in the display.
- const routes=valid.filter(r=>r.rel==="dropped_by"||catalogQuestRouteHint(r)),preferred=valid.filter(r=>catalogQuestRouteHint(r)||catalogDungeonRouteHint(r)||catalogMeasuredRoute(r)?.qualified),ordered=[...preferred,...valid.filter(r=>!preferred.includes(r))],lines=ordered.slice(0,4).map(r=>(r.rel==="dropped_by"?"掉落":r.rel==="sold_by"?"商人販售":"任務獎勵")+" "+(r.kind==="npc"?"NPC":r.kind==="object"?"物件":"任務")+" ID "+r.sourceId+(catalogQuestRouteHint(r)?"｜"+r.sourceHint.zone+"・"+r.sourceHint.name+"（任務陣營／等級交叉核對，仍須確認前置任務）":catalogDungeonRouteHint(r)?"｜"+r.sourceHint.zone+"・"+r.sourceHint.name+"（舊來源名稱交叉核對，非永恆掉率）":"")+"（"+r.installs+" 個回報；"+r.lastSeen.slice(0,10)+"）"+(catalogMeasuredRoute(r)?(()=>{const q=catalogMeasuredRoute(r);return "｜正式服樣本 "+q.drops+"/"+q.windows+" 個拾取視窗（"+(q.rate*100).toFixed(1)+"%；"+q.reporters+" 回報端；"+(q.qualified?"定點刷取候選，成本仍待核":"樣本或機率不足，不作平民取得證明")+"）";})():""));
- return {kind:"everloot-observed",text:"Everloot 正式服玩家觀測（全球，非台服獨立確認）｜"+lines.join("；")+"｜Data from Everloot, CC BY-SA 4.0",refs:["https://everloot.app/database/items/"+x.id,"https://creativecommons.org/licenses/by-sa/4.0/"],source:lines.join("；"),routes,types:[...new Set(valid.map(r=>r.rel==="dropped_by"?(r.kind==="object"?"object":"drop"):r.rel==="sold_by"?"vendor":"quest"))]};
+ const routes=valid.filter(r=>r.rel==="dropped_by"||catalogQuestRouteHint(r)||catalogPinnedVendorRoute(r,x)),preferred=valid.filter(r=>catalogQuestRouteHint(r)||catalogDungeonRouteHint(r)||catalogMeasuredRoute(r)?.qualified),ordered=[...preferred,...valid.filter(r=>!preferred.includes(r))],lines=ordered.slice(0,4).map(r=>(r.rel==="dropped_by"?"掉落":r.rel==="sold_by"?"商人販售":"任務獎勵")+" "+(r.kind==="npc"?"NPC":r.kind==="object"?"物件":"任務")+" ID "+r.sourceId+(catalogPinnedVendorRoute(r,x)?"｜"+r.pinnedVendor.zone+"・"+r.pinnedVendor.name+"（固定版商人與陣營交叉核對；價格待核）":catalogQuestRouteHint(r)?"｜"+r.sourceHint.zone+"・"+r.sourceHint.name+"（任務陣營／等級交叉核對，仍須確認前置任務）":catalogDungeonRouteHint(r)?"｜"+r.sourceHint.zone+"・"+r.sourceHint.name+"（舊來源名稱交叉核對，非永恆掉率）":"")+"（"+r.installs+" 個回報；"+r.lastSeen.slice(0,10)+"）"+(catalogMeasuredRoute(r)?(()=>{const q=catalogMeasuredRoute(r);return "｜正式服樣本 "+q.drops+"/"+q.windows+" 個拾取視窗（"+(q.rate*100).toFixed(1)+"%；"+q.reporters+" 回報端；"+(q.qualified?"定點刷取候選，成本仍待核":"樣本或機率不足，不作平民取得證明")+"）";})():""));
+ return {kind:"everloot-observed",text:"Everloot 正式服玩家觀測（全球，非台服獨立確認）｜"+lines.join("；")+"｜Data from Everloot, CC BY-SA 4.0",refs:["https://everloot.app/database/items/"+x.id,"https://creativecommons.org/licenses/by-sa/4.0/",...(valid.some(r=>catalogPinnedVendorRoute(r,x))?["https://github.com/wowsims/forever/blob/3b9c125a9b1387cd53ce2bb12969e0c6b54b813e/assets/database/db.json"]:[])],source:lines.join("；"),routes,types:[...new Set(valid.map(r=>r.rel==="dropped_by"?(r.kind==="object"?"object":"drop"):r.rel==="sold_by"?"vendor":"quest"))]};
 }
 function catalogCurrentEvidenceFor(x,uniqueName,observed=[]){
  const name=catalogCurrentKey(x.name);

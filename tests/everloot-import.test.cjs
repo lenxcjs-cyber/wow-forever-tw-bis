@@ -1,5 +1,5 @@
 const assert=require("node:assert/strict");
-const {collect,parseEdge,attachSourceHints,parseRate,collectRates}=require("../scripts/import-everloot.cjs");
+const {collect,parseEdge,attachSourceHints,attachPinnedVendorHints,parseRate,collectRates}=require("../scripts/import-everloot.cjs");
 const asOf="2026-11-29T00:00:00.000Z",now=Date.parse(asOf),row={fromKind:"item",fromId:11684,rel:"dropped_by",toKind:"npc",toId:9019,evidence:"observed",installs:3,lastSeen:"2026-11-28T00:00:00Z"};
 const page=(offset,edges,next=null,total=edges.length+offset)=>({dataAsOf:asOf,offset,edges,next,total,unreachable:false});
 (async()=>{
@@ -56,4 +56,14 @@ console.log("PASS: exact quest source and conservative faction/class metadata");
 const snap={rows:[{id:100,rel:"reward_from",kind:"quest",sourceId:42}]},row={item_id:100,kind:"quest",source_id:42,name:"Quest",zone:"Westfall",extra:"Alliance",min_level:20};
 const result=attachSourceHints(snap,[row,{...row,extra:"Horde"}]);assert.equal(result.sourceHintConflicts,1);assert.equal(result.rows[0].sourceHintConflict,true);assert.equal(result.rows[0].sourceHint,undefined);
 console.log("PASS: source conflict remains explicit, not missing metadata");
+}
+
+{
+const snap={rows:[{id:100,rel:"sold_by",kind:"npc",sourceId:42},{id:101,rel:"sold_by",kind:"npc",sourceId:42}]};
+const source={soldBy:{npcId:42,npcName:"Merchant",zoneId:5,faction:1}},item={id:100,name:"Fixture",phase:1,sources:[source]};
+const db={items:[item],zones:[{id:5,name:"Westfall"}]};
+const result=attachPinnedVendorHints(snap,db);assert.equal(result.pinnedVendorMatches,1);assert.equal(result.rows[0].pinnedVendor.faction,"Alliance");assert.equal(result.rows[1].pinnedVendor,undefined);
+assert.equal(attachPinnedVendorHints(snap,{...db,items:[{...item,phase:2}]}).pinnedVendorMatches,0);
+const conflicted=attachPinnedVendorHints(snap,{...db,items:[{...item,sources:[source,{soldBy:{...source.soldBy,faction:2}}]}]});assert.equal(conflicted.rows[0].pinnedVendorConflict,true);
+console.log("PASS: pinned exact phase-one vendor source cross-check");
 }
