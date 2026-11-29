@@ -3661,7 +3661,10 @@ function nativeProcBatchPlan(raw,id,position,ids,key,meta){
   }catch(e){skipped.push(v.name+"："+e.message);}
  }
  if(!variants.length)throw Error(skipped.join("；")||"沒有合法可比較候選");
- const normalized=combatApplyEquipment(raw,plan.baseline,id,false,false),procComparison={position:plan.position,removedEnchant:plan.removedEnchant,removedSuffix:plan.removedSuffix,policy:"tested-slot-unmodified"};
+ // Use the already validated canonical equipment before applying the bare-weapon baseline.
+ // Compact addon exports and random_suffix aliases are accepted by nativeImportGear.
+ const canonical=JSON.parse(JSON.stringify(raw));combatRequestPlayer(canonical,id).equipment=gear;
+ const normalized=combatApplyEquipment(canonical,plan.baseline,id,false,false),procComparison={position:plan.position,removedEnchant:plan.removedEnchant,removedSuffix:plan.removedSuffix,policy:"tested-slot-unmodified"};
  const index=({"主手":14,"副手":15,"雙手武器":14,"遠程":16})[position];
  const testedWeapons=[{name:"基準",equipment:plan.baseline},...variants].map(v=>{
   const itemId=v.equipment.items[index].id;

@@ -2638,3 +2638,30 @@ assert.equal(nativeImport.combatActionDelta([{...measured,damage:0}],[measured],
 assert.deepEqual(nativeImport.combatActionCoverage([unmeasured],[unmeasured],"damage"),{matched:0,baselineOnly:0,candidateOnly:0,ambiguous:0});
 console.log("PASS: action identity independent of metric, missing versus zero, duplicate rows and genuine one-sided evidence");
 }
+
+
+{
+const meta={items:{1:[1,0,0,4],6:[13,4,9,0],7:[14,0,0,0],13:[13,4,9,0]},enchants:{99:true},suffixes:{"-15":true}};
+const make=items=>({type:"SimTypeIndividual",raid:{parties:[{players:[{dpsWarrior:{},rotation:{type:"TypeAPL"},equipment:{items},talentsString:"fixture"}]}]},encounter:{targets:[{}],duration:180},simOptions:{iterations:50}});
+const p=r=>r.raid.parties[0].players[0];
+const compact=[{id:1,random_suffix:-15},{id:6,enchant:99,random_suffix:-15},{id:7}];
+const full=Array.from({length:17},(_,i)=>i===0?compact[0]:i===14?compact[1]:i===16?compact[2]:{});
+for(const items of [compact,full]){
+ const input=make(items),original=JSON.stringify(input);
+ const plan=nativeImport.nativeProcBatchPlan(input,"spec-1","雙手武器",[13],"guild-50k",meta);
+ assert.equal(plan.removedEnchant,99);assert.equal(plan.removedSuffix,-15);
+ assert.equal(plan.batch.cases.length,2);
+ assert.deepEqual(p(plan.batch.cases[0].request).equipment.items[14],{id:6});
+ assert.deepEqual(p(plan.batch.cases[1].request).equipment.items[14],{id:13});
+ for(const c of plan.batch.cases){
+  assert.deepEqual(p(c.request).equipment.items[0],{id:1,randomSuffix:-15});
+  assert.deepEqual(p(c.request).equipment.items[16],{id:7});
+ }
+ assert.equal(nativeImport.nativeBrowserBatchJobs(plan.batch,"spec-1",meta,200).length,2);
+ assert.equal(JSON.stringify(input),original);
+}
+assert.throws(()=>nativeImport.nativeProcBatchPlan(make([{id:6,randomSuffix:0,random_suffix:-15}]),"spec-1","雙手武器",[13],"guild-50k",meta),/互相矛盾/);
+const swap=make(compact);p(swap).enableItemSwap=true;
+assert.throws(()=>nativeImport.nativeProcBatchPlan(swap,"spec-1","雙手武器",[13],"guild-50k",meta),/換裝/);
+console.log("PASS: proc comparison accepts canonicalized compact and full addon equipment without losing other slot modifiers");
+}
