@@ -2467,6 +2467,24 @@ const stamp=new Date().toISOString(),contradiction={id:11631,sourceId:1,installs
 assert.equal(expansion.catalogPlanSourceAllowed(expansion.catalogApplyAvailability(curatedBase,true,[contradiction]),{profile:"budget"}),false);
 const curatedCoverage=expansion.catalogAcquisitionCoverage({meta:{client_build:"fixture"},prof:planProf,items:[curated,noRate]});
 assert.equal(curatedCoverage.curatedDungeonObserved,2);assert.equal(curatedCoverage.dungeonRoutes,1);
+const justice=expansion.catalogApplyAvailability({id:11815,name:"Hand of Justice",item_class:"Armor",slot:"Trinket",subclass:"Miscellaneous",source_summary:"World drop",effects:"Chance on hit: extra attack"},true);
+assert.equal(justice.releaseEvidence,"observed");
+assert.ok(justice.source_summary.includes("Emperor Dagran Thaurissan"));
+assert.ok(justice.availability.includes("20%"));
+assert.equal(expansion.catalogPlanSourceAllowed(justice,{profile:"budget"}),true);
+assert.equal(expansion.catalogPlanSourceAllowed({...justice,estimated:1}),false);
+const magma=expansion.catalogApplyAvailability({id:11803,name:"Force of Magma",item_class:"Weapon",slot:"Two-Hand",subclass:"Two-Handed Mace",source_summary:"Unknown source",estimated:1},true);
+assert.ok(magma.source_summary.includes("Bael'Gar"));
+assert.equal(expansion.catalogPlanSourceAllowed(magma),false);
+const wind=expansion.catalogApplyAvailability({id:11819,name:"Second Wind",item_class:"Armor",slot:"Trinket",source_summary:"World drop"},true);
+assert.ok(wind.source_summary.includes("Golem Lord Argelmach"));
+assert.equal(expansion.catalogPlanSourceAllowed(wind,{profile:"budget"}),true);
+const sword=expansion.catalogApplyAvailability({id:11817,name:"Lord General's Sword",item_class:"Weapon",slot:"One-Hand",source_summary:"World drop"},true);
+assert.ok(sword.source_summary.includes("General Angerforge"));
+assert.equal(expansion.catalogPlanSourceAllowed(sword,{profile:"budget"}),true);
+const unobserved=expansion.catalogApplyAvailability({id:11684,name:"Ironfoe",source_summary:"Drop in dungeon"},true);
+assert.equal(expansion.catalogPlanSourceAllowed(unobserved),false);
+
 }
 
 {
