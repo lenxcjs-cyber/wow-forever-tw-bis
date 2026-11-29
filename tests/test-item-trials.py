@@ -73,4 +73,28 @@ class Trials(unittest.TestCase):
         r=m.weapon_plans(req,"spec-10",[],meta,research=[{**item(4,["主手"]),"nativeResearchOnly":True}])
         self.assertEqual(len(r),1);self.assertTrue(r[0][0]["researchCandidate"])
 
+    def test_weapon_alternate_keeps_slot_and_separates_research(self):
+        gear=[{} for _ in range(17)];gear[14]={"id":1};gear[15]={"id":2}
+        req={"raid":{"parties":[{"players":[{"equipment":{"items":gear},"rotation":{"type":"TypeAPL"}}]}]}}
+        index={str(i):[13,2,2,0,0,60] for i in range(1,6)}
+        meta={"items":index,"setIds":{i:0 for i in index},"baselineItems":{i:["Weapon "+i,60,3,""] for i in index}}
+        def item(i,positions,**kw):
+            return {"id":i,"item_class":"Weapon","allowedSpecs":["spec-10"],"allowedWeaponPositions":{"spec-10":positions},"quality":3,**kw}
+        normal=item(3,["主手"]);off=item(4,["副手"]);proc=item(5,["主手"],nativeResearchOnly=True,pinnedProcRate=1)
+        plans=m.weapon_plans(req,"spec-10",[normal,off],meta,limit=5,per_slot=2,research=[proc])
+        self.assertEqual([(r["position"],r["itemId"],r["candidateIndex"]) for r,_,_ in plans],[(14,3,1),(15,4,1),(14,5,2)])
+        self.assertTrue(plans[-1][0]["researchCandidate"])
+        self.assertTrue(plans[-1][0]["specialCandidate"])
+        self.assertEqual(m.control_cache_key(plans[0][1],"spec-10"),m.control_cache_key(plans[-1][1],"spec-10"))
+        self.assertNotEqual(m.control_cache_key(plans[0][1],"spec-10"),m.control_cache_key(plans[-1][2],"spec-10"))
+
+    def test_round_robin_keeps_all_planned_jobs(self):
+        a=[({"spec":"spec-1","n":i},None,None) for i in range(8)]
+        b=[({"spec":"spec-2","n":i},None,None) for i in range(2)]
+        rows=m.round_robin_jobs(a+b)
+        self.assertEqual(len(rows),10)
+        self.assertEqual([(r[0]["spec"],r[0]["n"]) for r in rows[:4]],[("spec-1",0),("spec-2",0),("spec-1",1),("spec-2",1)])
+        self.assertEqual(rows[-1][0]["n"],7)
+        self.assertEqual(m.round_robin_jobs([]),[])
+
 if __name__=="__main__":unittest.main()

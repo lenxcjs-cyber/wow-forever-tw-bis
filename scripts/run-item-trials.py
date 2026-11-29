@@ -81,7 +81,7 @@ def candidate_plans(request,sid,formal,research,metadata,limit=2,allow_set_loss=
         plans.append(((set_loss,key[0],0 if slot=="Trinket" else 1,key[1],pos),record,control,variant))
     return [(r,a,b) for _,r,a,b in sorted(plans,key=lambda x:x[0])[:limit]]
 
-def weapon_plans(request,sid,formal,metadata,limit=3,research=()):
+def weapon_plans(request,sid,formal,metadata,limit=3,research=(),per_slot=1):
     """Keep weapon family, hand configuration, rotation and all other slots fixed."""
     if not isinstance(metadata,dict):return []
     p=sets.player(request);gear=p.get("equipment",{}).get("items",[])
@@ -127,13 +127,38 @@ def weapon_plans(request,sid,formal,metadata,limit=3,research=()):
             key=(tier,not special,abs(e[1]-d[1]),-sets.num(x.get("quality")),i)
             pool.append((key,x,e))
         if not pool:continue
-        key,x,e=min(pool,key=lambda v:v[0]);i=sets.num(x["id"])
-        control=copy.deepcopy(request);variant=copy.deepcopy(request)
-        sets.player(control)["equipment"]["items"][pos]={"id":old}
-        sets.player(variant)["equipment"]["items"][pos]={"id":i}
-        row={"spec":sid,"slot":label,"position":pos,"baseId":old,"baseName":d[0],"itemId":i,"itemName":e[0],"researchCandidate":key[0],"baseIlvl":d[1],"itemIlvl":e[1],"weaponTrial":True,"specialCandidate":not key[1]}
-        plans.append((row,control,variant))
-    return plans[:limit]
+        # First choice keeps the original admitted/special/nearest-level priority.
+        # Alternate seeks a different effect category or a higher item level;
+        # research candidates remain explicitly marked, never promoted to BiS.
+        first=min(pool,key=lambda v:v[0])
+        unique={sets.num(first[1]["id"])}
+        chosen=[first]
+        while len(chosen)<per_slot:
+            remaining=[v for v in pool if sets.num(v[1]["id"]) not in unique]
+            if not remaining:break
+            # Prefer an effect-category contrast, then formal acquisition and
+            # highest level. This is sampling, not a performance prediction.
+            other=min(remaining,key=lambda v:(v[0][1]==first[0][1],v[0][0],-v[2][1],v[0][3],v[0][4]))
+            chosen.append(other);unique.add(sets.num(other[1]["id"]))
+        for rank,(key,x,e) in enumerate(chosen):
+            i=sets.num(x["id"])
+            control=copy.deepcopy(request);variant=copy.deepcopy(request)
+            sets.player(control)["equipment"]["items"][pos]={"id":old}
+            sets.player(variant)["equipment"]["items"][pos]={"id":i}
+            row={"spec":sid,"slot":label,"position":pos,"baseId":old,"baseName":d[0],"itemId":i,"itemName":e[0],"researchCandidate":key[0],"baseIlvl":d[1],"itemIlvl":e[1],"weaponTrial":True,"specialCandidate":not key[1],"candidateIndex":rank+1}
+            plans.append((rank,pos,row,control,variant))
+    # Give each occupied weapon position its first trial before any second.
+    return [(row,a,b) for _,_,row,a,b in sorted(plans,key=lambda v:v[:2])[:limit]]
+
+def round_robin_jobs(jobs):
+    """Preserve each spec's interleaved ordering without silently truncating."""
+    groups={}
+    for job in jobs:groups.setdefault(job[0]["spec"],[]).append(job)
+    return [group[i] for i in range(max(map(len,groups.values()),default=0)) for group in groups.values() if i<len(group)]
+
+def control_cache_key(req,sid):
+    # Exact request identity, including rotation, swap, encounter and seed.
+    return sid,json.dumps(req,sort_keys=True,separators=(",",":"),allow_nan=False)
 
 def run(cli,root,site):
     site=Path(site).resolve();root=Path(root).resolve();cli=Path(cli).resolve()
@@ -160,9 +185,9 @@ def run(cli,root,site):
             if c.get("spec")!=sid or c.get("scenario")!="guild-boss" or not isinstance(file,str) or not file.startswith("combat-requests/"+sid+"-") or ".." in file:continue
             try:
                 request=read(file);requests+=1
-                plans=candidate_plans(request,sid,formal,research,metadata,diagnostics=diagnostic)
-                reserve=candidate_plans(request,sid,formal,research,metadata,allow_set_loss=True) if not plans else []
-                weapons=weapon_plans(request,sid,formal,metadata,research=[x for x in research if x.get("nativeResearchOnly") is True])
+                plans=candidate_plans(request,sid,formal,research,metadata,limit=3,diagnostics=diagnostic)
+                reserve=candidate_plans(request,sid,formal,research,metadata,limit=3,allow_set_loss=True) if not plans else []
+                weapons=weapon_plans(request,sid,formal,metadata,limit=5,per_slot=2,research=[x for x in research if x.get("nativeResearchOnly") is True])
                 for row,a,b in plans+weapons+reserve:row.update(scenario="guild-boss",baseLabel=c.get("label"),researchOnly=True)
                 if len(reserve)>len(fallback):fallback=reserve
                 if len(plans)>len(best) or len(plans)==len(best) and sum(not x[0]["researchCandidate"] for x in plans)>sum(not x[0]["researchCandidate"] for x in best):best=plans
@@ -175,11 +200,9 @@ def run(cli,root,site):
             if j<len(best):jobs.append(best[j])
             if j<len(best_weapons):jobs.append(best_weapons[j])
     # Round-robin specs within the shared time budget.
-    groups={}
-    for job in jobs:groups.setdefault(job[0]["spec"],[]).append(job)
-    jobs=[group[i] for i in range(5) for group in groups.values() if i<len(group)]
+    jobs=round_robin_jobs(jobs)
     print("Item trial planning:",json.dumps(planning,ensure_ascii=False),flush=True)
-    rows=[];start=time.monotonic()
+    rows=[];start=time.monotonic();control_cache={};cache_hits=0
     def save(finished):
         out=site/"item-trials.json";temp=out.with_suffix(".tmp")
         temp.write_text(json.dumps({"format":"tomb-item-trials/1","commit":mod.COMMIT,"build":build,"finished":finished,"planned":len(jobs),"planning":planning,"trials":rows},ensure_ascii=False,allow_nan=False),encoding="utf-8");temp.replace(out)
@@ -206,7 +229,12 @@ def run(cli,root,site):
     for row,a,b in jobs:
         if time.monotonic()-start>=300:break
         try:
-            row["control"]=measure(a,row["spec"],False)
+            key=control_cache_key(a,row["spec"])
+            if key in control_cache:
+                row["control"]=copy.deepcopy(control_cache[key]);cache_hits+=1
+            else:
+                row["control"]=measure(a,row["spec"],False)
+                control_cache[key]=copy.deepcopy(row["control"])
             row["variant"]=measure(b,row["spec"],True)
             if row["control"]["iterations"]!=row["variant"]["iterations"] or abs(row["control"]["duration"]-row["variant"]["duration"])>1e-6:raise ValueError("Incomparable encounter")
             print("Item trial:",json.dumps(row,ensure_ascii=False,allow_nan=False),flush=True)
@@ -214,6 +242,6 @@ def run(cli,root,site):
             row["error"]=mod.failure_kind(e)
         rows.append(row);save(False)
     save(len(rows)==len(jobs))
-    print("Item trial results:",json.dumps({"planned":len(jobs),"success":sum("variant" in r and not r.get("error") for r in rows),"failed":sum(bool(r.get("error")) for r in rows),"attempted":len(rows),"weaponPlanned":sum(j[0].get("weaponTrial") is True for j in jobs),"weaponSuccess":sum(r.get("weaponTrial") is True and "variant" in r and not r.get("error") for r in rows),"weaponSpecs":sorted({r["spec"] for r in rows if r.get("weaponTrial") is True and "variant" in r and not r.get("error")})}),flush=True)
+    print("Item trial results:",json.dumps({"planned":len(jobs),"success":sum("variant" in r and not r.get("error") for r in rows),"failed":sum(bool(r.get("error")) for r in rows),"attempted":len(rows),"reusedControls":cache_hits,"weaponPlanned":sum(j[0].get("weaponTrial") is True for j in jobs),"weaponSuccess":sum(r.get("weaponTrial") is True and "variant" in r and not r.get("error") for r in rows),"weaponSpecs":sorted({r["spec"] for r in rows if r.get("weaponTrial") is True and "variant" in r and not r.get("error")})}),flush=True)
 
 if __name__=="__main__":run(*sys.argv[1:])
