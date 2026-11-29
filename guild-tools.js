@@ -649,7 +649,7 @@ function liveClassHotfixView(spec){
  });return d;
 }
 function bisReasonView(spec){
- const d=node("section",undefined,"gt-card");add(d,node("h4","本專精配裝判斷依據"),node("p",bisReasons[Number(spec.id.split("-")[1])-1]),node("p","本段是裝備評估原則，不是已驗證的屬性權重。未模擬套裝、觸發與完整角色配置前，不將舊單件排名當作最終BiS。","gt-muted"));const updates=specHotfixes(spec.id);if(updates.length){const hot=node("details",undefined,"gt-spec-hotfix");hot.append(node("summary","影響此專精的近期熱修（"+updates.length+" 項）"));for(const x of updates){add(hot,node("p",x.date+"｜"+x.title+"："+x.impact),link("公告來源",x.url));}d.append(hot);}d.append(liveClassHotfixView(spec));return d;
+ const d=node("section",undefined,"gt-card");add(d,node("h4","本專精配裝判斷依據"),node("p",bisReasons[Number(spec.id.split("-")[1])-1]),node("p","本段是裝備評估原則，不是已驗證的屬性權重。未模擬套裝、觸發與完整角色配置前，不將舊單件排名當作最終BiS。","gt-muted"));const updates=specHotfixes(spec.id);if(updates.length){const hot=node("details",undefined,"gt-spec-hotfix");hot.append(node("summary","影響此專精的近期熱修（"+updates.length+" 項）"));for(const x of updates){add(hot,node("p",x.date+"｜"+x.title+"："+x.impact),link("公告來源",x.url));}d.append(hot);}d.append(liveClassHotfixView(spec));add(d,node("p","武器特效未知時保留候選，不假定觸發率。貓／熊物理命中可觸發武器特效；個別效果及頻率仍待核對。" ,"gt-muted"),link("武器特效文獻庫（跨版本參考）","weapon-proc-library.html"),node("p",""),link("武器特效實測工具","proc-research.html"));return d;
 }
 function catWeaponResearch(spec){
  if(spec.id!=="spec-26"||feralWeaponMode(spec.id)!=="twohand")return null;
@@ -695,8 +695,19 @@ function questChoiceGroup(id){const k=String(id);if(["13965","13966","13968"].in
 function questChoiceConflicts(id,ids){const group=questChoiceGroup(id);return !!group&&[...ids].some(other=>String(other)!==String(id)&&questChoiceGroup(other)===group);}
 function questChoiceError(id){const group=questChoiceGroup(id);return group==="watchers-ring"?"守望者戒指（Watcher’s Ring）同群組只能裝備一件":group==="undermine-trinkets"?"Undermine Trinkets 同群組四種飾品只能裝備一件":"黑石塔任務三選一飾品不能同時裝備";}
 function catalogCompatiblePicks(rows,count,selected=[]){
- const picks=[],ids=new Set(selected.map(p=>String(p.item.id)));
- for(const p of rows){if(picks.length>=count)break;const id=String(p.item.id);if(ids.has(id)||questChoiceConflicts(id,ids))continue;ids.add(id);picks.push(p);}
+ const ids=new Set(selected.map(p=>String(p.item.id)));
+ const valid=rows.filter(p=>p?.item?.id!=null&&Number.isFinite(p?.score?.total)&&!ids.has(String(p.item.id))&&!questChoiceConflicts(p.item.id,ids)).sort((a,b)=>b.score.total-a.score.total||Number(a.item.id)-Number(b.item.id));
+ if(count<=0)return [];
+ if(count===2){
+  let best=null;
+  for(let i=0;i<valid.length;i++){
+   const a=valid[i],b=valid.slice(i+1).find(p=>String(p.item.id)!==String(a.item.id)&&!questChoiceConflicts(a.item.id,[p.item.id]));
+   if(b&&(!best||a.score.total+b.score.total>best.total))best={picks:[a,b],total:a.score.total+b.score.total};
+  }
+  return best?best.picks:valid.slice(0,1);
+ }
+ const picks=[];
+ for(const p of valid){if(picks.length>=count)break;const id=String(p.item.id);if(ids.has(id)||questChoiceConflicts(id,ids))continue;ids.add(id);picks.push(p);}
  return picks;
 }
 function questSourceText(value){return /任務|任务|\bquests?\b|\bquestline\b|\bquesting\b/i.test(String(value||""));}
@@ -1694,15 +1705,16 @@ function auditEquipmentSlots(partition,mode,compare=()=>0){
 }
 function auditEquipmentChoices(slots,match=()=>true){
  const used=new Set(),rows=slots.map(slot=>({...slot,matches:slot.items.filter(x=>match(x,slot.name)),featured:null}));
- const eligible=(row)=>row.matches.filter(x=>!x.review&&!x.model?.incomplete&&(!x.model||x.model.total>0||!Number.isFinite(x.model.total))&&!used.has(String(x.id))&&!questChoiceConflicts(x.id,used));
+ const eligible=(row)=>row.matches.filter(x=>!x.review&&!x.model?.incomplete&&(!x.model||Number.isFinite(x.model.total)&&x.model.total>0)&&!used.has(String(x.id))&&!questChoiceConflicts(x.id,used));
  const mark=(row,x)=>{row.featured=x||null;if(x)used.add(String(x.id));};
  const paired=new Set();
  for(const row of rows){
   if(paired.has(row))continue;
   const peer=row.name==="主手武器"?rows.find(r=>r.name==="副手物品"):row.name==="戒指 1"||row.name==="飾品 1"?rows.find(r=>r.name===row.name.replace(/1$/,"2")):null;
-  const aa=eligible(row);
+  const sortScore=(a,b)=>Number.isFinite(a.model?.total)&&Number.isFinite(b.model?.total)?b.model.total-a.model.total:0;
+  const aa=eligible(row).sort(sortScore);
   if(!peer){mark(row,aa[0]);continue;}
-  const bb=eligible(peer);let best=null;
+  const bb=eligible(peer).sort(sortScore);let best=null;
   const score=x=>Number.isFinite(x?.model?.total)?x.model.total:null;
   // Joint choice: do not let a high-scoring flexible weapon occupy its better off-hand position.
   for(let i=0;i<aa.length;i++){
@@ -1711,7 +1723,7 @@ function auditEquipmentChoices(slots,match=()=>true){
    const b=bb[j],total=score(a)!==null&&score(b)!==null?score(a)+score(b):-(i+j);
    if(!best||total>best.total)best={a,b,total};
   }
-  if(best){mark(row,best.a);mark(peer,best.b);}else if(aa.length){mark(row,aa[0]);}else{mark(peer,bb[0]);}
+  if(best){mark(row,best.a);mark(peer,best.b);}else if(bb.length&&(!aa.length||(row.group===peer.group&&Number.isFinite(bb[0].model?.total)&&Number.isFinite(aa[0].model?.total)&&bb[0].model.total>aa[0].model.total))){mark(peer,bb[0]);}else{mark(row,aa[0]);}
   paired.add(peer);
  }
  return rows;
