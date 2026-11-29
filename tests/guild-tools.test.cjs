@@ -2840,3 +2840,29 @@ assert.deepEqual(direct.armor,base);assert.equal(direct.required,2);
 assert.equal(JSON.stringify({base,fixed,armor:[...armor],wp:[...wp]}),prior);
 console.log("PASS: cross-set paired melee search simultaneously meets both thresholds with compatible armor and weapons");
 }
+
+const convertedSet=new Function(section("function questChoiceGroup(","function questSourceText(")+section("const catalogArmorGroups=","function catalogPlanText(")+";return {catalogConvertedWeaponSetShortlist};")();
+
+{
+const p=(id,name,total,position)=>({item:{id,item_set:name},score:{total},slot:position,position});
+const armor=new Map([["頭部",[p(87001,"",10,"頭部"),p(87002,"A",8,"頭部")]],["胸部",[p(87003,"Old",10,"胸部")]]]);
+const base=[armor.get("頭部")[0],armor.get("胸部")[0]],two=p(87004,"Old",40,"雙手武器"),main=p(87005,"A alias",20,"主手"),off=p(87006,"A",16,"副手"),extra=p(87007,"",4,"遠程");
+const wp=new Map([["主手",[main]],["副手",[p(87005,"A",99,"副手"),off,p(87008,"",18,"副手"),p(87007,"A",100,"副手")]],["雙手武器",[p(87009,"B",35,"雙手武器"),two]]]);
+const effects=[{name:"A",alternativeName:"A alias",bonuses:[{pieces:2},{pieces:3}]},{name:"Old",bonuses:[{pieces:2}]},{name:"B",bonuses:[{pieces:1}]}],modes={allowOne:true,allowTwo:true,requirePair:false,requireTwo:false};
+const prior=JSON.stringify({base,wp:[...wp],armor:[...armor]});
+const rows=convertedSet.catalogConvertedWeaponSetShortlist(armor,wp,effects,base,[two,extra],modes);
+const direct=rows.find(x=>x.threshold===2&&x.weapons[1].item.id===87006),three=rows.find(x=>x.threshold===3);
+assert.equal(rows.length,3);
+assert.deepEqual(direct.weapons.map(p=>p.item.id),[87005,87006,87007]);
+assert.equal(direct.required,4);assert.deepEqual(direct.armor,base);
+assert.deepEqual(direct.activation,{gained:[{name:"A",pieces:2}],lost:[{name:"Old",pieces:2}]});
+assert.equal(three.required,6);assert.deepEqual(three.armor.map(p=>p.item.id),[87002,87003]);
+const reverse=convertedSet.catalogConvertedWeaponSetShortlist(armor,wp,effects,base,[main,off,extra],modes);
+const b=reverse.find(x=>x.name==="B");
+assert.deepEqual(b.weapons.map(p=>p.item.id),[87009,87007]);
+assert.equal(b.required,1);assert.deepEqual(b.activation,{gained:[{name:"B",pieces:1}],lost:[{name:"A",pieces:2}]});
+for(const patch of [{allowOne:false},{allowTwo:false},{requirePair:true},{requireTwo:true}])assert.equal(convertedSet.catalogConvertedWeaponSetShortlist(armor,wp,effects,base,[two,extra],{...modes,...patch}).length,0);
+assert.equal(convertedSet.catalogConvertedWeaponSetShortlist(armor,wp,effects,base,[two,main,extra],modes).length,0);
+assert.equal(JSON.stringify({base,wp:[...wp],armor:[...armor]}),prior);
+console.log("PASS: legal melee layout conversions activate set thresholds while preserving ranged and rejecting forbidden modes");
+}

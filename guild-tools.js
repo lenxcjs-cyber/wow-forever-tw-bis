@@ -1371,6 +1371,50 @@ function catalogMixedWeaponSetShortlist(pools,weaponPools,effects,baseline,fixed
  }
  return {rows:rows.sort((a,b)=>a.required-b.required||b.total-a.total),mainGroups:ms.length,offGroups:os.length,tested,availableMain:allM.length,availableOff:allO.length};
 }
+// Change melee layout only if the active build permits both layouts.
+// For each set and piece contribution retain the highest additive weapon option.
+function catalogConvertedWeaponSetShortlist(pools,weaponPools,effects,baseline,fixed,modes){
+ if(!modes?.allowOne||!modes?.allowTwo||modes.requirePair||modes.requireTwo||!Array.isArray(effects)||!Array.isArray(baseline)||!Array.isArray(fixed))return [];
+ const old=fixed.filter(p=>["主手","副手","雙手武器"].includes(p.position)),extra=fixed.filter(p=>!old.includes(p)),two=old.some(p=>p.position==="雙手武器");
+ if(two?old.length!==1:!old.some(p=>p.position==="主手")||old.length>2)return [];
+ const aliases=catalogSetAliasIndex(effects),canonical=p=>({...p,item:catalogSetCanonicalItem(p.item,aliases)}),counts=ps=>new Map(catalogSetCounts(ps.map(canonical))),oldCounts=counts([...baseline,...fixed]),baseTotal=[...baseline,...fixed].reduce((n,p)=>n+p.score.total,0),extraIds=new Set(extra.map(p=>String(p.item.id)));
+ if(!Number.isFinite(baseTotal))return [];
+ pools=catalogSetCanonicalPools(pools,aliases);
+ const candidates=position=>(weaponPools.get(position)||[]).filter(p=>p?.item&&Number.isFinite(p.score?.total)&&!p.score.incomplete&&!extraIds.has(String(p.item.id))&&!questChoiceConflicts(p.item.id,extraIds)).map(canonical).sort(catalogPickOrder);
+ const mains=two?candidates("主手"):[],offs=two?candidates("副手"):[],twos=two?[]:candidates("雙手武器"),rows=[],seen=new Set();
+ for(const effect of effects){
+  const name=typeof effect?.name==="string"?effect.name.trim():"";
+  if(!name||aliases.blocked.has(name)||!Array.isArray(effect.bonuses)||!effect.bonuses.length||!effect.bonuses.every(b=>b&&Number.isInteger(b.pieces)&&b.pieces>=1&&b.pieces<=14)||new Set(effect.bonuses.map(b=>b.pieces)).size!==effect.bonuses.length)continue;
+  const belongs=p=>catalogSetName(p.item)===name,best=new Map();
+  const push=picks=>{const n=picks.filter(belongs).length,total=picks.reduce((sum,p)=>sum+p.score.total,0);if(n&&Number.isFinite(total)&&catalogPlanBetter(picks,total,best.get(n)))best.set(n,{picks,total});};
+  if(!two){const p=twos.find(belongs);if(p)push([p]);}
+  else {
+   const offGroups=[offs.filter(p=>!belongs(p)),offs.filter(belongs)];
+   for(const m of mains){
+    if(belongs(m))push([m]);
+    for(const group of offGroups){if(!belongs(m)&&group===offGroups[0])continue;const o=group.find(p=>String(p.item.id)!==String(m.item.id)&&!questChoiceConflicts(p.item.id,[m.item.id]));if(o)push([m,o]);}
+   }
+  }
+  for(const choice of best.values()){
+   const weapons=[...choice.picks,...extra],wc=counts(weapons),ac=counts(baseline),ids=new Set(weapons.map(p=>String(p.item.id))),compatible=p=>!ids.has(String(p.item.id))&&!questChoiceConflicts(p.item.id,ids),filtered=new Map([...pools].map(([slot,ps])=>[slot,ps.filter(compatible)]));
+   for(const {pieces:threshold} of effect.bonuses){
+    if((oldCounts.get(name)||0)>=threshold)continue;
+    const minimum=Math.max(0,threshold-(wc.get(name)||0));let armor=null;
+    if(baseline.every(compatible)&&(ac.get(name)||0)>=minimum)armor={picks:baseline,total:baseline.reduce((n,p)=>n+p.score.total,0)};
+    else if(minimum>0)armor=catalogMultiSetAlternative(filtered,[{name,minimum}],baseline);
+    else for(const plan of catalogExactSetPlans(filtered,name,14,baseline).values())if(catalogPlanBetter(plan.picks,plan.total,armor))armor=plan;
+    if(!armor||!catalogSameCoverage(baseline,armor.picks))continue;
+    const all=[...armor.picks,...weapons],used=new Set();let valid=true;
+    for(const p of all){const id=String(p.item.id);if(used.has(id)||questChoiceConflicts(id,used)){valid=false;break;}used.add(id);}
+    const total=all.reduce((n,p)=>n+p.score.total,0),activation=catalogSetActivationDelta([...baseline,...fixed],all,effects);
+    if(!valid||!Number.isFinite(total)||!activation.gained.some(x=>x.name===name&&x.pieces===threshold))continue;
+    const key=all.map(p=>(p.position||p.slot)+":"+p.item.id).sort().join("|");if(seen.has(key))continue;seen.add(key);
+    rows.push({name,threshold,position:two?"雙手轉單手／副手":"單手／副手轉雙手",old,candidate:choice.picks,armor:armor.picks,weapons,armorTotal:armor.total,total,required:Math.max(0,baseTotal-total),activation,profession:effect.requiredProfession||null});
+   }
+  }
+ }
+ return rows.sort((a,b)=>a.required-b.required||b.total-a.total||a.threshold-b.threshold);
+}
 let setEffectsPromise=null;
 function loadSetEffects(){
  if(!setEffectsPromise)setEffectsPromise=fetch("set-effects.json",{cache:"no-cache"}).then(r=>{if(!r.ok)throw Error("套裝資料未生成");return r.json();}).then(d=>d?.commit===combatPresetCommit&&Array.isArray(d.sets)?d.sets.filter(x=>x&&typeof x.name==="string"&&Array.isArray(x.bonuses)&&x.bonuses.length>0&&x.bonuses.every(b=>b&&Number.isInteger(b.pieces)&&b.pieces>=1&&b.pieces<=14)&&new Set(x.bonuses.map(b=>b.pieces)).size===x.bonuses.length):[]).catch(()=>[]);
@@ -2219,8 +2263,8 @@ function catalogArmorPlanView(spec,displayMode=()=> "auto",profile="theory"){
     const joint=node("div",undefined,"gt-set-weapon-shortlist");
     add(setPanel,button("掃描武器＋防具套裝候選",()=>{try{
      if(weapon.missingFeralDps)throw Error("缺少本形態武器DPS權重");
-     const weaponPools=catalogWeaponPools(spec,data.items,data.prof,weights,options),single=catalogWeaponSetShortlist(pools,weaponPools,effectRows,baseline,weaponPicks),paired=catalogPairedWeaponSetShortlist(pools,weaponPools,effectRows,baseline,weaponPicks),mixed=catalogMixedWeaponSetShortlist(pools,weaponPools,effectRows,baseline,weaponPicks),candidates=[...single,...paired,...mixed.rows].sort((a,b)=>a.required-b.required||b.total-a.total);
-     joint.replaceChildren(node("p","找到 "+candidates.length+" 組候選（單手位 "+single.length+" 組；同套裝主副手成對 "+paired.length+" 組；不同套裝主副手 "+mixed.rows.length+" 組）。混搭檢查主手 "+mixed.mainGroups+"/"+mixed.availableMain+" 套、副手 "+mixed.offGroups+"/"+mixed.availableOff+" 套，實測候選武器對 "+mixed.tested+" 組（面板搜尋，非實戰）。保留現有武器模式，每套組合保留最高面板相容武器／武器對，重新選防具。最多顯示前30組；未計實際效果，非全域BiS。","gt-muted"));
+     const weaponPools=catalogWeaponPools(spec,data.items,data.prof,weights,options),single=catalogWeaponSetShortlist(pools,weaponPools,effectRows,baseline,weaponPicks),paired=catalogPairedWeaponSetShortlist(pools,weaponPools,effectRows,baseline,weaponPicks),mixed=catalogMixedWeaponSetShortlist(pools,weaponPools,effectRows,baseline,weaponPicks),converted=catalogConvertedWeaponSetShortlist(pools,weaponPools,effectRows,baseline,weaponPicks,catalogWeaponModes(spec,options)),candidates=[...single,...paired,...mixed.rows,...converted].sort((a,b)=>a.required-b.required||b.total-a.total);
+     joint.replaceChildren(node("p","找到 "+candidates.length+" 組候選（單手位 "+single.length+" 組；同套裝主副手成對 "+paired.length+" 組；不同套裝主副手 "+mixed.rows.length+" 組；合法武器模式轉換 "+converted.length+" 組）。混搭檢查主手 "+mixed.mainGroups+"/"+mixed.availableMain+" 套、副手 "+mixed.offGroups+"/"+mixed.availableOff+" 套，實測候選武器對 "+mixed.tested+" 組（面板搜尋，非實戰）。僅當現構築與篩選允許兩種武器模式才搜尋轉換；每套組合及件數保留最高面板相容武器／武器對，重新選防具。最多顯示前30組；未計實際效果，非全域BiS。","gt-muted"));
      for(const row of candidates.slice(0,30)){const names=ps=>(Array.isArray(ps)?ps:[ps]).map(p=>zhItem(p.item)).join("＋"),label=(row.targets?row.targets.map(x=>zhDisplay(x.name)+" "+x.pieces+" 件").join("＋"):zhDisplay(row.name)+" "+row.threshold+" 件")+"｜"+row.position+" "+names(row.candidate),describe=xs=>xs.map(x=>zhDisplay(x.name)+" "+x.pieces+"件").join("、")||"無已登錄變動",card=node("div",undefined,"gt-card");add(card,node("p",label+"｜面板合計 "+row.total.toFixed(2)),node("p", "替換 "+names(row.old)+"；需額外淨效果超過 "+row.required.toFixed(2)+" 分"+(row.profession?"｜專業要求："+zhDisplay(row.profession):""),"gt-muted"),node("p","新增門檻："+describe(row.activation.gained)+"｜失去門檻："+describe(row.activation.lost),"gt-muted"),button("匯出此武器＋防具方案",()=>exportPlan(row.armor,label,row.armorTotal,row.weapons)));joint.append(card);}
     }catch(e){joint.replaceChildren(node("p","聯合掃描失敗："+e.message,"gt-stat-warning"));}}),joint);
     if(sets.length){
