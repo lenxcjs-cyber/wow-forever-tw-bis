@@ -2452,12 +2452,17 @@ function combatCandidateReplacement(equipment,mode,position,id,twin=1){
 function combatProcVariants(equipment,mode,position,ids){
  if(!Array.isArray(ids)||ids.length<1||ids.length>5||new Set(ids.map(String)).size!==ids.length)throw Error("請選1至5件不同特殊武器");
  if(!["主手","副手","雙手武器","遠程"].includes(position))throw Error("武器手位不合法");
+ const index=({主手:14,副手:15,雙手武器:14,遠程:16})[position];
+ if(!["one","two"].includes(mode)||mode==="two"&&["主手","副手"].includes(position)||mode==="one"&&position==="雙手武器")throw Error("目前武器模式與比較手位不符");
+ // Strip only the tested slot enchant on both sides. Keep original random suffix and every other slot.
+ const baseline=combatEquipmentSpec(combatEquipmentRows(equipment,mode),mode),removedEnchant=baseline.items[index]?.enchant??0;
+ delete baseline.items[index].enchant;
  const variants=[],skipped=[];
  for(const id of ids){
-  try{const next=combatCandidateReplacement(equipment,mode,position,id);if(!combatEquipmentDiff(equipment,next).length){skipped.push(String(id)+" 已裝備");continue;}variants.push({name:position+" ID "+id,equipment:next,mode,keepMatching:false,preserveEmpty:false});}
+  try{const next=combatCandidateReplacement(baseline,mode,position,id);if(!combatEquipmentDiff(baseline,next).length){skipped.push(String(id)+" 已裝備");continue;}variants.push({name:position+" ID "+id,equipment:next,mode,keepMatching:false,preserveEmpty:false});}
   catch(e){skipped.push(String(id)+"："+e.message);}
  }
- return {variants,skipped};
+ return {baseline,removedEnchant,position,variants,skipped};
 }
 function combatEquipmentDiff(before,after){
  if(!Array.isArray(before?.items)||before.items.length!==17||!Array.isArray(after?.items)||after.items.length!==17)throw Error("比較需要兩套17格裝備");
@@ -2819,11 +2824,11 @@ function combatGearView(parent,id,build,nativeView){
   msg.textContent="武器專項候選："+plan.variants.map(v=>v.name).join("、")+(plan.skipped.length?"；無法獨立替換："+plan.skipped.join("；"):"")+"；其他14格、天賦與戰鬥設定固定。";
  }catch(e){msg.textContent="武器比較失敗："+e.message;}}),node("p","武器專項：先匯入原始角色，只改武器、盾牌、副手或遠程／聖物欄，再選標準遭遇。自動建立個別替換與整組比較；雙手轉換不可拆成不合法的單欄。結果附逐技能每秒差異。","gt-muted"),button("將替換配裝送至本站原生模擬",async()=>{const rev=requestRevision;try{if(!nativeView)throw Error("站內引擎介面未載入");const ok=await nativeView.load(trial().candidate);if(c.isConnected&&rev===requestRevision)msg.textContent=ok?"已送往站內原生模擬區，請核對後開始。":"未完成角色匯入，請查看原生模擬區的提示。";}catch(e){if(c.isConnected&&rev===requestRevision)msg.textContent=e.message;}}),batchBox,button("下載替換配裝後的 RaidSimRequest",()=>{try{const data=trial().candidate;combatDownloadJSON(data,"tomb-"+id+"-request.json");msg.textContent="已產生請求；請核對構築、附魔、空欄及 APL 再用原生 CLI 執行。";}catch(e){msg.textContent="無法產生請求："+e.message;}}),msg);
  mode.addEventListener("change",()=>{const old=stored.slots||{},rows=all();stored={...stored,mode:mode.value,slots:{...old,...Object.fromEntries(rows.map(x=>[x.name,x.id]))},mods:{...stored.mods,...Object.fromEntries(rows.map(x=>[x.name,{enchant:x.enchant,randomSuffix:x.randomSuffix}]))}};draw();});c.append(details);draw();if(pending)details.open=true;if(stored.source){details.open=true;msg.textContent="已帶入："+stored.source+"；請核對裝備與附魔。";}
- const procPanel=node("details",undefined,"gt-card gt-proc-batch"),procOut=node("div");add(procPanel,node("summary","特殊武器批次比較（同一手位最多5件）"),node("p","先載入原生基準角色、選擇相同武器模式及公會遭遇。每件只替換一個武器欄，其他裝備／附魔／天賦維持不變；新武器未指定附魔，避免沿用不適用附魔。引擎未實作的效果不代表零收益。","gt-muted"),procOut);c.append(procPanel);
+ const procPanel=node("details",undefined,"gt-card gt-proc-batch"),procOut=node("div");add(procPanel,node("summary","特殊武器批次比較（同一手位最多5件）"),node("p","先載入原生基準角色、選擇相同武器模式及公會遭遇。每件只替換一個武器欄；基準及候選的測試手位均不含附魔，其他裝備／附魔／天賦維持不變。原有隨機詞綴保留，不自動猜測新武器詞綴。此為武器本體比較，非完整附魔配裝比較。引擎未實作的效果不代表零收益。","gt-muted"),procOut);c.append(procPanel);
  let procStarted=false;
  procPanel.addEventListener("toggle",async()=>{if(!procPanel.open||procStarted)return;procStarted=true;try{const data=await loadGearCatalog();if(!procPanel.isConnected)return;const rows=catalogWeaponEffectRows(spec,data,activeBisProfile(),combatMissingItemEffects),pos=select(["主手","副手","雙手武器","遠程"].map(p=>[p,p])),pick=node("select"),out=node("p","","gt-muted");pick.multiple=true;pick.size=8;pick.setAttribute("aria-label","選擇特殊武器候選");
  function drawProc(){pick.replaceChildren(...rows.filter(r=>r.position===pos.value).map(r=>new Option(zhItem(r.item)+"｜"+r.kind+"｜"+r.engineNote+"｜ID "+r.item.id,String(r.item.id))));}
- pos.addEventListener("change",drawProc);add(procOut,field("比較手位",pos),pick,button("在本站執行特殊武器批次",()=>{try{if(!nativeView||!guildPick.value||durationPick.value)throw Error("請選公會標準遭遇及沿用原遭遇時間");const raw=combatReadJSON(request.value),base=combatRequestPlayer(raw,id).equipment,ids=[...pick.selectedOptions].map(o=>o.value),plan=combatProcVariants(base,mode.value,pos.value,ids);if(!plan.variants.length)throw Error(plan.skipped.join("；")||"沒有可比較候選");nativeView.runBatch({...combatGuildBatch(raw,id,plan.variants,[guildPick.value]),weaponComparison:true});out.textContent="送入 "+plan.variants.length+" 件武器；"+plan.skipped.join("；");}catch(e){out.textContent=e.message;}}),out);drawProc();}catch(e){procStarted=false;procOut.textContent=e.message;}});
+ pos.addEventListener("change",drawProc);add(procOut,field("比較手位",pos),pick,button("在本站執行特殊武器批次",()=>{try{if(!nativeView||!guildPick.value||durationPick.value)throw Error("請選公會標準遭遇及沿用原遭遇時間");const raw=combatReadJSON(request.value),base=combatRequestPlayer(raw,id).equipment,ids=[...pick.selectedOptions].map(o=>o.value),plan=combatProcVariants(base,mode.value,pos.value,ids);if(!plan.variants.length)throw Error(plan.skipped.join("；")||"沒有可比較候選");const normalized= combatApplyEquipment(raw,plan.baseline,id,false,false),procComparison={position:plan.position,removedEnchant:plan.removedEnchant,policy:"tested-slot-unenchanted"};if(!nativeView.runBatch({...combatGuildBatch(normalized,id,plan.variants,[guildPick.value]),weaponComparison:true,procComparison}))throw Error("批次未啟動，請查看站內原生模擬狀態");out.textContent="送入 "+plan.variants.length+" 件武器；測試手位雙方均不含附魔"+(plan.removedEnchant?"（基準暫時移除 ID "+plan.removedEnchant+"）":"")+"；"+plan.skipped.join("；");}catch(e){out.textContent=e.message;}}),out);drawProc();}catch(e){procStarted=false;procOut.textContent=e.message;}});
  const receiveNative=e=>{if(!c.isConnected){parent.removeEventListener("gt-native-request",receiveNative);return;}requestRevision++;try{const p=combatRequestPlayer(e.detail.request,id);request.value=JSON.stringify(e.detail.request,null,2);details.open=true;importMode.value=e.detail.mode;imported.value=JSON.stringify(p.equipment,null,2);imported.dispatchEvent(new Event("input",{bubbles:true}));if(!loadEquipment())throw Error("角色配裝未能載入編輯器，請核對匯入資料");preserve.checked=false;batchVariants.splice(0);drawBatch();request.dispatchEvent(new Event("input",{bubbles:true}));msg.textContent="已帶入角色原生請求與現有裝備；修改想測試的部位後加入批次。舊批次已清空。";c.scrollIntoView({block:"start"});}catch(err){msg.textContent=err.message;}};parent.addEventListener("gt-native-request",receiveNative);
  return async path=>{
   const valid=combatRequestPath(path,id);if(!valid)throw Error("請求檔案路徑不合法");const token=++requestRevision;
@@ -3114,9 +3119,10 @@ function nativeBrowserView(parent,id){
   const batchRows=[],batchActions=new Map();let successful=0;
   function reportBatch(){
    if(!batch)return;
-   const payload={format:"tomb-guild-results/1",commit:combatPresetCommit,spec:id,effectCoverageCommit:combatPresetCommit,...(batch.scenarios?{scenarios:combatBatchScenarios(batch.scenarios)}:{}),cases:batchRows,expectedCases:jobs.length,finished:batchRows.length===jobs.length};
+   const payload={format:"tomb-guild-results/1",commit:combatPresetCommit,spec:id,effectCoverageCommit:combatPresetCommit,...(batch.scenarios?{scenarios:combatBatchScenarios(batch.scenarios)}:{}),cases:batchRows,expectedCases:jobs.length,finished:batchRows.length===jobs.length,...(batch.procComparison?{procComparison:batch.procComparison}:{})};
    const part=box(results,batch.scenarios?.length===1?"單一遭遇原生 A／B 配裝比較":"三遭遇原生配裝比較","各遭遇獨立排名；同一迭代數、天賦、消耗品及 APL。"+(payload.finished?"":"｜部分快照 "+batchRows.length+"／"+jobs.length+"，未完成候選不得視為落敗。"));
    const summary=combatGuildBatchResults(payload,id);
+   if(batch.procComparison?.policy==="tested-slot-unenchanted")part.append(node("p","特殊武器本體比較： "+batch.procComparison.position+" 基準與候選均不含附魔"+(batch.procComparison.removedEnchant?"（基準暫移除附魔 ID "+batch.procComparison.removedEnchant+"）":"")+"；未修改原角色資料。","gt-stat-warning"));
    part.append(node("p","排名僅代表固定版引擎已建模的整體配裝收益；缺失觸發、套裝及附魔不能視為0。","gt-stat-warning"),link("固定版本缺失效果清單","https://github.com/wowsims/forever/blob/"+combatPresetCommit+"/ui/sim/constants/missing_effects_auto_gen.ts"));
    for(const group of summary.groups){
     part.append(node("h5",group.cfg.label));
@@ -3143,7 +3149,7 @@ function nativeBrowserView(parent,id){
       const a=batchActions.get(g.key+":0"),b=batchActions.get(g.key+":"+x.variant);
       return {scenario:g.key,variant:x.variant,name:x.name,duration:x.duration,iterations:x.iterations,baselineMissingEffectItemIds:g.base?.missingEffectItemIds??null,candidateMissingEffectItemIds:x.missingEffectItemIds??null,baselineMissingEffectEnchantIds:g.base?.missingEffectEnchantIds??null,candidateMissingEffectEnchantIds:x.missingEffectEnchantIds??null,metrics:Object.fromEntries(["damage","threat","healing","shielding"].map(k=>[k,{coverage:combatActionCoverage(a,b,k),rows:combatActionDelta(a,b,k,x.duration),oneSided:combatActionOnly(a,b,k,x.duration)}]))};
      }));
-     combatDownloadJSON({format:"tomb-weapon-actions/1",commit:combatPresetCommit,spec:id,effectCoverageCommit:combatPresetCommit,finished:payload.finished,comparisons},"tomb-"+id+"-weapon-actions.json");
+     combatDownloadJSON({format:"tomb-weapon-actions/1",commit:combatPresetCommit,spec:id,effectCoverageCommit:combatPresetCommit,finished:payload.finished,comparisons,...(batch.procComparison?{procComparison:batch.procComparison}:{})},"tomb-"+id+"-weapon-actions.json");
     }));
    }
   }
@@ -3179,7 +3185,7 @@ function nativeBrowserView(parent,id){
    index++;next();
   };
   w.onerror=e=>{clearTimeout(timer);if(active===token)stop("Worker 啟動或運算失敗："+(e.message||"未知錯誤"));};
-  resetTimer();
+  resetTimer();return true;
  }
  const help=node("details");help.open=true;add(help,node("summary","如何匯入遊戲角色？"),node("p","1. 安裝支援永恆版的 WoWSims Exporter 插件並在遊戲啟用。"),link("下載 WoWSims Exporter 插件","https://www.curseforge.com/wow/addons/wowsimsexporter"),node("p","2. 登入60級角色，穿好要測的裝備，在聊天欄輸入 /wse export，複製產生的完整 JSON。"),node("p","3. 本站切換相符職業專精，選擇對應技能構築範本，貼上 JSON 或上傳檔案，按「匯入並核對角色」。"),node("p","4. 核對種族、天賦、裝備、附魔、消耗品與 APL；選擇公會遭遇及迭代數，按「在本站開始模擬」。"),node("p","插件資料通常不含團隊增益、消耗品及戰鬥循環，這些沿用範本。也可直接匯入完整原生 RaidSimRequest，不需要外部網站。","gt-muted"));
  add(c,help,readyText,field("原生構築範本",templatePick),defaultBtn,field("角色 JSON",area),upload,importBtn,preview,downloadBtn,sendBtn,field("實戰目標",scenario),field("原生迭代數",iterations),runBtn,stopBtn,status,results,link("原生引擎來源 WoWSims Forever（MIT）","https://github.com/wowsims/forever"));
@@ -3195,7 +3201,7 @@ function nativeBrowserView(parent,id){
  }).catch(e=>{if(!c.isConnected)return;readyText.textContent="站內原生引擎尚未發布或載入失敗："+e.message+"。不以自訂模型冒充原生模擬。";status.textContent="目前無法在本站執行原生引擎。";sync();});
  // Stop CPU work if the user navigates away from the combat view.
  const watch=new MutationObserver(()=>{if(!c.isConnected){watch.disconnect();if(worker)stop("頁面切換，已停止。");}});watch.observe(document.body,{childList:true,subtree:true});
- return {load:raw=>{if(worker)throw Error("請先停止目前運算。");if(!ready)throw Error("站內原生引擎尚未可用。");area.value=JSON.stringify(raw,null,2);clear();c.scrollIntoView({block:"start"});return importCharacter(false);},runBatch:batch=>{if(worker){status.textContent="請先停止目前運算。";return;}c.scrollIntoView({block:"start"});return run(batch);},runWeaponBatch:(baseline,candidate,key)=>{
+ return {load:raw=>{if(worker)throw Error("請先停止目前運算。");if(!ready)throw Error("站內原生引擎尚未可用。");area.value=JSON.stringify(raw,null,2);clear();c.scrollIntoView({block:"start"});return importCharacter(false);},runBatch:batch=>{if(worker){status.textContent="請先停止目前運算。";return false;}c.scrollIntoView({block:"start"});return run(batch)===true;},runWeaponBatch:(baseline,candidate,key)=>{
   if(worker||!ready)throw Error("請先確認引擎已載入且沒有執行中運算");
   const plan=nativeWeaponVariants(combatRequestPlayer(baseline,id).equipment,combatRequestPlayer(candidate,id).equipment,metadata,id);
   const batch={...combatGuildBatch(baseline,id,plan.variants,[key]),weaponComparison:true};

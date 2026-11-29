@@ -1064,12 +1064,32 @@ console.log("PASS: equal-slot coverage for set wins, duplicate bonus rejection, 
 
 // Forever addon exports can be compact and carry signed random_suffix IDs.
 // Use the pinned native item types rather than guessing positional slots.
-const nativeImport=new Function("const gearClassIndex=id=>Math.min(8,Math.floor((Number(id.split('-')[1])-1)/3));"+section("function questChoiceGroup(","function questSourceText(")+section("const combatPaths=","function nativeBrowserView(")+";return {nativeImportGear,nativeCharacterRequest,nativeBrowserRequest,nativeBrowserResult,nativeBrowserBatchJobs,nativeCanonicalJSON,combatEquipmentSpec,combatModifierValid,combatCandidateReplacement,combatBrowserActionRows,nativeWeaponVariants,combatActionDelta,combatActionCoverage,combatActionOnly,combatEffectCoverage,combatEffectCoverageText,combatMissingEnchants,combatMissingSetThresholds,nativeValidateEquipmentHands};")();
+const nativeImport=new Function("const gearClassIndex=id=>Math.min(8,Math.floor((Number(id.split('-')[1])-1)/3));"+section("function questChoiceGroup(","function questSourceText(")+section("const combatPaths=","function nativeBrowserView(")+";return {nativeImportGear,nativeCharacterRequest,nativeBrowserRequest,nativeBrowserResult,nativeBrowserBatchJobs,nativeCanonicalJSON,combatEquipmentSpec,combatModifierValid,combatCandidateReplacement,combatProcVariants,combatBrowserActionRows,nativeWeaponVariants,combatActionDelta,combatActionCoverage,combatActionOnly,combatEffectCoverage,combatEffectCoverageText,combatMissingEnchants,combatMissingSetThresholds,nativeValidateEquipmentHands};")();
 const metadata={items:{1:[1,0,0,4],2:[11,0,0,0],3:[11,0,0,0],4:[12,0,0,0],5:[12,0,0,0],6:[13,4,9,0],7:[14,0,0,0],8:[13,3,7,0],9:[13,2,9,0]},enchants:{99:true},suffixes:{"-15":true}};
 const compactGear={items:[{id:1,random_suffix:-15},{id:2},{id:3},{id:4},{id:5},{id:6,enchant:99},{id:7}]};
 const nativeGear=nativeImport.nativeImportGear(compactGear,metadata);
 assert.equal(nativeGear.items.length,17);assert.equal(nativeGear.items[0].randomSuffix,-15);
 assert.equal(nativeGear.items[10].id,2);assert.equal(nativeGear.items[11].id,3);
+const procBase={items:nativeGear.items.map((x,i)=>i===14?{...x,enchant:99,randomSuffix:-15}:i===16?{...x,enchant:88}:{...x})};
+const procPlan=nativeImport.combatProcVariants(procBase,"two","雙手武器",[6,99]);
+assert.equal(procPlan.removedEnchant,99);
+assert.equal(procPlan.position,"雙手武器");
+assert.equal(procPlan.baseline.items[14].enchant,undefined);
+assert.equal(procPlan.baseline.items[14].randomSuffix,-15);
+assert.equal(procBase.items[14].enchant,99);
+assert.equal(procPlan.variants.length,1);
+assert.equal(procPlan.skipped.length,1);
+assert.deepEqual(procPlan.variants[0].equipment.items[14],{id:99});
+assert.deepEqual(procPlan.baseline.items[16],procBase.items[16]);
+assert.deepEqual(procPlan.variants[0].equipment.items.filter((_,i)=>i!==14),procPlan.baseline.items.filter((_,i)=>i!==14));
+assert.throws(()=>nativeImport.combatProcVariants(procBase,"two","主手",[99]),/模式/);
+assert.throws(()=>nativeImport.combatProcVariants(procBase,"one","雙手武器",[99]),/模式/);
+const offProc=nativeImport.combatProcVariants({items:gearA.items.map((x,i)=>i===15?{...x,enchant:99}:{...x})},"one","副手",[13]);
+assert.equal(offProc.removedEnchant,99);
+assert.equal(offProc.baseline.items[15].enchant,undefined);
+assert.deepEqual(offProc.baseline.items[14],gearA.items[14]);
+assert.equal(offProc.variants[0].equipment.items[15].id,13);
+
 assert.equal(nativeGear.items[12].id,4);assert.equal(nativeGear.items[13].id,5);
 assert.equal(nativeGear.items[14].id,6);assert.equal(nativeGear.items[15].id,undefined);assert.equal(nativeGear.items[16].id,7);
 assert.deepEqual(nativeImport.nativeImportGear(nativeGear,metadata),nativeGear);
