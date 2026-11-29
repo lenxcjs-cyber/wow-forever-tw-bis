@@ -484,7 +484,8 @@ const server=http.createServer((req,res)=>{
     }
    };
   });
-  const customWeapon=lab.locator(".gt-custom-item").filter({has:lab.getByLabel("雙手武器 自訂物品 ID",{exact:true})});
+  const customWeapon=lab.locator(".gt-custom-item").filter({has:page.getByLabel("雙手武器 自訂物品 ID",{exact:true})});
+  assert.equal(await customWeapon.count(),1,"imported two-hand configuration must expose exactly one custom weapon control");
   await customWeapon.evaluate(el=>{el.parentElement.open=true;el.open=true;});
   await customWeapon.getByLabel("雙手武器 自訂物品 ID",{exact:true}).fill("19106");
   await customWeapon.getByRole("button",{name:"雙手武器 加入自訂物品",exact:true}).click();
