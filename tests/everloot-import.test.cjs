@@ -1,5 +1,5 @@
 const assert=require("node:assert/strict");
-const {collect,parseEdge,attachSourceHints}=require("../scripts/import-everloot.cjs");
+const {collect,parseEdge,attachSourceHints,parseRate,collectRates}=require("../scripts/import-everloot.cjs");
 const asOf="2026-11-29T00:00:00.000Z",now=Date.parse(asOf),row={fromKind:"item",fromId:11684,rel:"dropped_by",toKind:"npc",toId:9019,evidence:"observed",installs:3,lastSeen:"2026-11-28T00:00:00Z"};
 const page=(offset,edges,next=null,total=edges.length+offset)=>({dataAsOf:asOf,offset,edges,next,total,unreachable:false});
 (async()=>{
@@ -28,3 +28,17 @@ assert.equal(hints.rows[1].sourceHint,undefined);assert.equal(hints.rows[2].sour
 assert.equal(attachSourceHints(snapshot,[exact,{...exact,zone:"Molten Core"}]).sourceHintMatches,0);
 console.log("PASS: exact observed item/source join; no unrelated or conflicting source metadata");
 }
+
+(async()=>{
+ const snapshot={dataAsOf:asOf,rows:[{id:11684,rel:"dropped_by",kind:"npc",sourceId:9019},{id:11685,rel:"dropped_by",kind:"npc",sourceId:9019}]};
+ const rate={sourceNpcId:9019,itemId:11684,kills:100,drops:20,rate:.2,reporters:3,public:true};
+ assert.deepEqual(parseRate(rate,now).liveRate,{windows:100,drops:20,reporters:3,dataAsOf:asOf});
+ for(const bad of [{reporters:2},{public:false},{kills:0},{drops:101},{rate:.01},{sourceObjectId:1},{sourceNpcId:"9019"}])assert.equal(parseRate({...rate,...bad},now),null);
+ const ratePage=(offset,rates,next=null,total=offset+rates.length)=>({offset,rates,next,total,unreachable:false,dataAsOf:asOf});
+ const enriched=await collectRates(snapshot,async()=>ratePage(0,[rate,{...rate,itemId:99999}]),now);
+ assert.equal(enriched.rateAudit.matches,1);assert.equal(enriched.rateAudit.complete,true);assert.equal(enriched.rows[0].liveRate.drops,20);assert.equal(enriched.rows[1].liveRate,undefined);
+ const conflict=await collectRates(snapshot,async()=>ratePage(0,[rate,{...rate,drops:10,rate:.1}]),now);assert.equal(conflict.rateAudit.matches,0);
+ const partial=await collectRates(snapshot,async offset=>{if(offset)throw Error("429");return ratePage(0,[rate],"https://everloot.app/api/rollups/drops?offset=1&limit=500",2);},now);assert.equal(partial.rateAudit.matches,1);assert.equal(partial.rateAudit.complete,false);
+ const malicious=await collectRates(snapshot,async()=>ratePage(0,[rate],"https://example.com/api/rollups/drops?offset=1",2),now);assert.equal(malicious.rateAudit.reason,"invalid_pagination");
+ console.log("PASS: measured live rate validation, exact source join, conflict, pagination and fallback");
+})().catch(e=>{console.error(e);process.exitCode=1;});

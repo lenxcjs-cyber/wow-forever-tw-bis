@@ -758,22 +758,30 @@ function catalogFactionReason(x){
  return "";
 }
 // Budget is a separate acquisition screen, never a deduction from theory score.
+// Only corroborated player loot-window samples; Wilson lower bound prevents tiny lucky samples.
+function catalogMeasuredRoute(r){
+ const q=r?.liveRate;if(r?.rel!=="dropped_by"||!["npc","object"].includes(r.kind)||!q||![q.windows,q.drops,q.reporters].every(Number.isSafeInteger)||q.windows<1||q.drops<1||q.drops>q.windows||q.reporters<3||q.reporters>q.windows)return null;
+ const stamp=Date.parse(q.dataAsOf||""),seen=Date.parse(r.lastSeen||"");
+ if(!Number.isFinite(stamp)||!Number.isFinite(seen)||stamp<Date.parse("2026-11-04")||seen>stamp+86400000||stamp>Date.now()+300000||Date.now()-stamp>7*86400000)return null;
+ const n=q.windows,p=q.drops/n,z=1.96,z2=z*z,lower=(p+z2/(2*n)-z*Math.sqrt((p*(1-p)+z2/(4*n))/n))/(1+z2/n);
+ return {windows:n,drops:q.drops,reporters:q.reporters,rate:p,lower,qualified:n>=50&&q.drops>=5&&lower>=0.05};
+}
 function catalogDungeonRouteHint(r){
  const h=r?.sourceHint;if(r?.rel!=="dropped_by"||!["npc","object"].includes(r.kind)||!h||typeof h.name!=="string"||!h.name.trim()||h.name.length>160||typeof h.zone!=="string"||h.zone.length>120)return false;
  // Exact zone allowlist; classic chance is only a conservative corroboration of a targeted route, not a Forever rate.
- const zone=h.zone.trim().toLowerCase();
+ const zone=h.zone.trim().toLowerCase();const measured=catalogMeasuredRoute(r);if(measured&&!measured.qualified)return false;
  return ["blackrock depths","blackrock spire","lower blackrock spire","upper blackrock spire","scholomance","stratholme","dire maul","dire maul east","dire maul west","dire maul north","sunken temple","temple of atal'hakkar","the temple of atal'hakkar","maraudon","zul'farrak","blackfathom deeps","uldaman","razorfen downs","scarlet monastery","gnomeregan","the stockade","the deadmines","shadowfang keep","wailing caverns","ragefire chasm","razorfen kraul"].includes(zone)&&zone!=="ragefire chasm"&&Number.isFinite(h.classicChance)&&h.classicChance>=5&&h.classicChance<=100;
 }
 function catalogBudgetReason(x){
  const source=[x?.source_summary,x?.source,x?.required_reputation,x?.rep_rank].filter(v=>typeof v==="string").join(" ");
  const tags=gearCatalogTags({...x,source_summary:x.source_summary||x.source||"",bonding:x.bonding||x.bond||""});
- const dungeon=x.releaseEvidence==="everloot-observed"&&Array.isArray(x.observedRoutes)&&x.observedRoutes.some(catalogDungeonRouteHint);
- if(tags.includes("世界掉落")&&!dungeon)return "世界掉落／拍賣價格不確定";
+ const targeted=x.releaseEvidence==="everloot-observed"&&Array.isArray(x.observedRoutes)&&x.observedRoutes.some(r=>catalogDungeonRouteHint(r)||catalogMeasuredRoute(r)?.qualified);
+ if(tags.includes("世界掉落")&&!targeted)return "世界掉落／拍賣價格不確定";
  if(/(?:\bexalted\b|\brevered\b|崇拜|崇敬|\brank\s*(?:[7-9]|1[0-4])\b|高階軍階)/i.test(source))return "高階聲望或軍階";
  if(tags.includes("聲望")&&!/\b(?:friendly|honored)\b|友善|尊敬/i.test(source))return "聲望門檻未明";
  if(/\b(?:PvP|battleground|Alterac Valley|Warsong Gulch|Arathi Basin)\b|戰場|奧特蘭克山谷|戰歌峽谷|阿拉希盆地/i.test(source))return "戰場／PvP 取得時間";
- if(!dungeon&&(tags.includes("製作")||tags.includes("裝綁")&&!tags.includes("掉落")&&!tags.includes("任務")))return "製作／裝綁成本待核；未取得台服價格";
- if(!dungeon&&!tags.some(k=>["任務","商人","掉落","寶箱／容器"].includes(k)))return "未確認可重複刷取或一般任務／商人來源";
+ if(!targeted&&(tags.includes("製作")||tags.includes("裝綁")&&!tags.includes("掉落")&&!tags.includes("任務")))return "製作／裝綁成本待核；未取得台服價格";
+ if(!targeted&&!tags.some(k=>["任務","商人","掉落","寶箱／容器"].includes(k)))return "未確認可重複刷取或一般任務／商人來源";
  return "";
 }
 function catalogProfileAllows(x,profile="theory"){return !catalogFactionReason(x)&&(profile!=="budget"||!catalogBudgetReason(x));}
@@ -867,7 +875,7 @@ function catalogObservedAcquisition(x,rows=[]){
  // A global vendor or quest observation does not establish Alliance access by itself.
  const valid=rows.filter(r=>String(r.id)===String(x.id)&&(r.rel==="dropped_by"||allianceOrNeutral&&(r.rel==="sold_by"&&tags.includes("商人")||r.rel==="reward_from"&&tags.includes("任務"))));
  if(!valid.length)return null;
- const routes=valid.filter(catalogDungeonRouteHint),lines=valid.slice(0,4).map(r=>(r.rel==="dropped_by"?"掉落":r.rel==="sold_by"?"商人販售":"任務獎勵")+" "+(r.kind==="npc"?"NPC":r.kind==="object"?"物件":"任務")+" ID "+r.sourceId+(catalogDungeonRouteHint(r)?"｜"+r.sourceHint.zone+"・"+r.sourceHint.name+"（舊來源名稱交叉核對，非永恆掉率）":"")+"（"+r.installs+" 個回報；"+r.lastSeen.slice(0,10)+"）");
+ const routes=valid.filter(r=>catalogDungeonRouteHint(r)||catalogMeasuredRoute(r)),ordered=[...routes,...valid.filter(r=>!routes.includes(r))],lines=ordered.slice(0,4).map(r=>(r.rel==="dropped_by"?"掉落":r.rel==="sold_by"?"商人販售":"任務獎勵")+" "+(r.kind==="npc"?"NPC":r.kind==="object"?"物件":"任務")+" ID "+r.sourceId+(catalogDungeonRouteHint(r)?"｜"+r.sourceHint.zone+"・"+r.sourceHint.name+"（舊來源名稱交叉核對，非永恆掉率）":"")+"（"+r.installs+" 個回報；"+r.lastSeen.slice(0,10)+"）"+(catalogMeasuredRoute(r)?(()=>{const q=catalogMeasuredRoute(r);return "｜正式服樣本 "+q.drops+"/"+q.windows+" 個拾取視窗（"+(q.rate*100).toFixed(1)+"%；"+q.reporters+" 回報端；"+(q.qualified?"定點刷取候選，成本仍待核":"樣本或機率不足，不作平民取得證明")+"）";})():""));
  return {kind:"everloot-observed",text:"Everloot 正式服玩家觀測（全球，非台服獨立確認）｜"+lines.join("；")+"｜Data from Everloot, CC BY-SA 4.0",refs:["https://everloot.app/database/items/"+x.id,"https://creativecommons.org/licenses/by-sa/4.0/"],source:lines.join("；"),routes,types:[...new Set(valid.map(r=>r.rel==="dropped_by"?(r.kind==="object"?"object":"drop"):r.rel==="sold_by"?"vendor":"quest"))]};
 }
 function catalogCurrentEvidenceFor(x,uniqueName,observed=[]){
@@ -910,7 +918,7 @@ function catalogAcquisitionCoverage(data,snapshot=null){
  const specs=Array.from({length:28},(_,i)=>{const spec={id:"spec-"+(i+1)},positions=new Set();let theory=0,affordable=0;
  for(const item of eligible){if(catalogRoleReason(spec.id,item))continue;const slots=item.slot==="One-Hand"?[gearSlotNames[item.slot],"副手"]:[gearSlotNames[item.slot]];const usable=slots.filter(p=>p&&gearCatalogEligible(spec,item,data.prof,p));if(!usable.length)continue;theory++;if(catalogPlanSourceAllowed(item,{profile:"budget"}))affordable++;for(const p of usable)positions.add(p);}
  return {spec:spec.id,theory,budget:affordable,positions:[...positions].sort()};});
- return {format:"tomb-acquisition-coverage/1",build:data.meta.client_build,total:items.length,observedItemIds:observed.size,observedCatalogMatches:matched,theory:eligible.length,budget:budget.length,budgetExcluded,dungeonRoutes:eligible.filter(x=>x.observedRoutes?.some(catalogDungeonRouteHint)).length,kinds,specs};
+ return {format:"tomb-acquisition-coverage/1",build:data.meta.client_build,total:items.length,observedItemIds:observed.size,observedCatalogMatches:matched,theory:eligible.length,budget:budget.length,budgetExcluded,dungeonRoutes:eligible.filter(x=>x.observedRoutes?.some(catalogDungeonRouteHint)).length,measuredRoutes:eligible.filter(x=>x.observedRoutes?.some(r=>catalogMeasuredRoute(r))).length,qualifiedMeasuredRoutes:eligible.filter(x=>x.observedRoutes?.some(r=>catalogMeasuredRoute(r)?.qualified)).length,rateAudit:snapshot?.rateAudit||null,kinds,specs};
 }
 function catalogSlotCheck(candidate,record){
  const slot=String(candidate.slot||""),type=String(candidate.type||"");
@@ -1371,6 +1379,7 @@ function catalogEffectReview(spec,item){
  if(catalogWeaponEffectKind(item))return "武器特殊效果候選；須以原生模擬及觸發資料核對，不以面板分數排除。";
  if(item.slot==="Relic"&&relics[n]?.includes(key))return "外部攻略或上游配裝列入技能型聖物，效果須獨立模擬，不以零面板分數剔除。";
  if(item.slot==="Trinket"&&(casterDpsSpec(spec.id)&&id==="272438"||[4,13,14,18,28].includes(n)&&id==="272439"||[3,5,27].includes(n)&&["272437","272440"].includes(id)))return "外部資料列入職責相關飾品，主動效果與觸發收益待實戰核對。";
+ if(catalogHasSpecial(item))return "額外屬性、技能效果或套裝收益尚未完整計算；面板分不等於實戰總收益。";
  return "";
 }
 function catalogEffectCandidates(spec,slots,data,profile="theory"){
@@ -1380,8 +1389,9 @@ function catalogEffectCandidates(spec,slots,data,profile="theory"){
   if(!why||!first||!catalogPlanSourceAllowed(item,{profile})||catalogRoleReason(spec.id,item))continue;
   for(const position of item.slot==="One-Hand"?[first,"副手"]:[first]){
    if(!gearCatalogEligible(spec,item,data.prof,position))continue;
-   const rows=out.get(position)||[];if(rows.some(x=>String(x.id)===String(item.id)))continue;
-   out.set(position,[...rows,{...catalogRecordCard(item,position,data,why),review:why,effectReview:true}]);
+   const rows=out.get(position)||[],index=rows.findIndex(x=>String(x.id)===String(item.id));
+   if(index>=0){out.set(position,rows.map((x,i)=>i===index?{...x,effectReview:true,effectNote:why}:x));continue;}
+   out.set(position,[...rows,{...catalogRecordCard(item,position,data,why),review:why,effectReview:true,effectNote:why}]);
   }
  }
  return out;
@@ -2068,7 +2078,7 @@ function audit(){
  function itemView(x){
   const c=node("div",undefined,"gt-bis-alt"),name=link((x.rank?"舊候選 "+x.rank+" · ":"")+(globalThis.GTLocale?.item(x.id,x.name)||x.name),x.url);name.className="gt-bis-name";
   const source=node("div",undefined,"gt-bis-source");add(source,node("small","取得來源"),node("strong",x.source));
-  const heading=node("div",undefined,"gt-item-heading");add(heading,itemIcon(x.id),name);c.append(heading);const warning=status(x);if(warning)c.append(warning);c.append(source);if(x.model)add(c,node("p","試算分："+x.model.total.toFixed(2)+(x.model.incomplete?"（武器DPS資料或權重不足）":""),"gt-muted"));if(x.review)add(c,node("p",x.review,"gt-stat-warning"));
+  const heading=node("div",undefined,"gt-item-heading");add(heading,itemIcon(x.id),name);c.append(heading);const warning=status(x);if(warning)c.append(warning);c.append(source);if(x.model)add(c,node("p","試算分："+x.model.total.toFixed(2)+(x.model.incomplete?"（武器DPS資料或權重不足）":""),"gt-muted"));if(x.review)add(c,node("p",x.review,"gt-stat-warning"));if(x.effectNote&&x.effectNote!==x.review)add(c,node("p","特殊效果尚未計入面板排序："+x.effectNote,"gt-stat-warning"));
   const stats=node("div",undefined,"gt-stat-wrap");
   const weapon=Object.entries(x.wm||{}).filter(([k,v])=>k&&v!==""),normal=Object.entries(x.stats||{}).filter(([k])=>k);
   const order=k=>/每秒傷害|DPS/i.test(k)?0:/速度|speed/i.test(k)?1:/傷害範圍|damage/i.test(k)?2:3;
@@ -2089,7 +2099,7 @@ function audit(){
  const c=node("article",undefined,"gt-bis-slot");c.dataset.slot=slot.name;c.append(node("h4",slot.name));
  if(featured){c.dataset.featuredId=String(featured.id);add(c,itemView(featured),evidenceView(featured));}else c.append(node("span",filtered&&!matches.length?"此欄位無符合篩選的裝備":filtered&&slot.featured?"原首選不符合目前篩選；不重新指定首選":slot.items.length?"沒有通過適用性／資料檢查的候選；請展開其他候選或全來源裝備目錄":"尚無候選／職業不適用","gt-bis-status gt-bis-missing"));
  const alternatives=matches.filter(x=>String(x.id)!==String(featured?.id??""));if(alternatives.length){const d=node("details");d.open=filtered||!featured;d.append(node("summary",(featured?"展開其他候選":"未列首選的研究候選")+"（"+alternatives.length+"）"));for(const x of alternatives)add(d,itemView(x),evidenceView(x));c.append(d);}grid.append(c);}
- add(out,node("p","顯示 "+count+" / "+visibleSlots.length+" 個戰鬥裝備位置｜候選首列 "+visibleSlots.filter(x=>x.featured&&match(x.featured,x.name)).length+" 件不同物品；篩選只隱藏結果，不變更首選；襯衣與外袍不列入BiS。","gt-muted"));if(term||acq.value||mode.value==="missing"){const other=auditOtherWeaponMatches(partition,weaponMode.value,match);if(other.count){const hint=node("div",undefined,"gt-other-weapon-matches");add(hint,node("span","另一種武器配置另有 "+other.count+" 件符合條件。"),button(other.mode==="two"?"查看雙手武器":"查看單手＋副手",()=>chooseWeaponMode(other.mode)));out.append(hint);}}out.append(grid);if(filtered&&!matchedCount)out.prepend(node("p","沒有符合條件的候選；戒指與飾品欄位保留以供辨識。","gt-muted"));jump.replaceChildren(new Option("跳至裝備部位",""),...Array.from(grid.children).map(c=>new Option(c.dataset.slot,c.dataset.slot)));gearScroll.scrollTop=0;}
+ add(out,node("p","顯示 "+count+" / "+visibleSlots.length+" 個戰鬥裝備位置｜候選首列 "+visibleSlots.filter(x=>x.featured&&match(x.featured,x.name)).length+" 件不同物品（面板首列，非實戰BiS）；篩選只隱藏結果，不變更首選；襯衣與外袍不列入BiS。","gt-muted"));if(term||acq.value||mode.value==="missing"){const other=auditOtherWeaponMatches(partition,weaponMode.value,match);if(other.count){const hint=node("div",undefined,"gt-other-weapon-matches");add(hint,node("span","另一種武器配置另有 "+other.count+" 件符合條件。"),button(other.mode==="two"?"查看雙手武器":"查看單手＋副手",()=>chooseWeaponMode(other.mode)));out.append(hint);}}out.append(grid);if(filtered&&!matchedCount)out.prepend(node("p","沒有符合條件的候選；戒指與飾品欄位保留以供辨識。","gt-muted"));jump.replaceChildren(new Option("跳至裝備部位",""),...Array.from(grid.children).map(c=>new Option(c.dataset.slot,c.dataset.slot)));gearScroll.scrollTop=0;}
  const excludedDetails=node("details");excludedDetails.append(node("summary","檢視構築排除清單（"+excluded.length+"）"));for(const x of excluded)add(excludedDetails,node("p",x.slot+" · "+x.name+" — "+skillGate(spec.id,x),"gt-muted"),link("原物品資料",x.url));q.addEventListener("input",draw);mode.addEventListener("change",draw);acq.addEventListener("change",draw);weaponMode.addEventListener("change",()=>chooseWeaponMode(weaponMode.value));
  const frame=node("iframe",undefined,"gt-build-talent-frame");frame.title="並排天賦流派";frame.src=talentPageURL(true)+"&layout=workspace&v=22.2";frame.loading="lazy";
  const leftHead=node("div",undefined,"gt-build-column-head"),rightHead=node("div",undefined,"gt-build-column-head");
@@ -2098,7 +2108,7 @@ function audit(){
  jump.id="gt-gear-slot-jump";compact.id="gt-gear-density";compact.addEventListener("change",()=>{gearScroll.classList.toggle("gt-gear-compact",compact.value==="compact");});
  gearScroll.tabIndex=0;gearScroll.setAttribute("role","region");gearScroll.setAttribute("aria-label","依部位捲動裝備候選");
  jump.addEventListener("change",()=>{const target=Array.from(out.querySelectorAll(".gt-bis-slot")).find(c=>c.dataset.slot===jump.value);if(target)gearScroll.scrollTop+=target.getBoundingClientRect().top-gearScroll.getBoundingClientRect().top-8;});
- const moreFilters=node("details",undefined,"gt-gear-more-filters"),moreFields=node("div",undefined,"gt-gear-more-fields");add(moreFields,field("取得方式",acq),field("篩選",mode),field("顯示密度",compact),button("清除篩選",()=>{q.value="";acq.value="";mode.value="all";draw();}));add(moreFilters,node("summary","更多篩選與顯示設定"),moreFields);add(gearFilters,node("p","聯盟｜"+(profile==="theory"?"所有合資格來源，不因成本降分；仍需實戰驗證。":"一般副本／任務／商人優先；排除高階聲望、PvP、世界掉落與成本待核的製作／裝綁；有明確一般掉落或任務途徑的裝綁可自刷。無即時台服金價，非最低成本保證。"),"gt-muted"),field("BiS 推薦標準",bisProfile),field("搜尋",q),field("跳至部位",jump),...(partition.modes.length>1?[field("武器配置（擇一）",weaponMode)]:[]),moreFilters);add(gearScroll,out);add(left,leftHead,frame);add(right,rightHead,gearFilters,gearScroll);add(workspace,left,right);
+ const moreFilters=node("details",undefined,"gt-gear-more-filters"),moreFields=node("div",undefined,"gt-gear-more-fields");add(moreFields,field("取得方式",acq),field("篩選",mode),field("顯示密度",compact),button("清除篩選",()=>{q.value="";acq.value="";mode.value="all";draw();}));add(moreFilters,node("summary","更多篩選與顯示設定"),moreFields);add(gearFilters,node("p","聯盟｜"+(profile==="theory"?"所有合資格來源，不因成本降分；仍需實戰驗證。":"一般副本／任務／商人優先；高階聲望、PvP、低可信世界掉落與成本待核製作／裝綁排除。正式服高可信定點掉落樣本可列自刷候選；非台服掉率、金價或最低成本保證。"),"gt-muted"),field("BiS 推薦標準",bisProfile),field("搜尋",q),field("跳至部位",jump),...(partition.modes.length>1?[field("武器配置（擇一）",weaponMode)]:[]),moreFilters);add(gearScroll,out);add(left,leftHead,frame);add(right,rightHead,gearFilters,gearScroll);add(workspace,left,right);
  const research=node("details",undefined,"gt-card gt-audit-research"),tools=node("details",undefined,"gt-card gt-audit-tools");
  add(research,node("summary","配裝研究與資料核對"),bisSourceReviewView(spec),bisReferenceView(spec),catalogWeaponEffectView(spec,profile),bisReasonView(spec),...(spec.id==="spec-26"?[feralSetView(spec)]:[]),...(spec.id==="spec-26"&&feralWeaponMode(spec.id)==="twohand"?[catWeaponResearch(spec)]:[]),communityEvidenceView(spec,slots),candidateAuditView(spec,slots),candidateDataCoverageView(all),excludedDetails,node("p","構築排除 "+excluded.length+" 筆不適用候選。","gt-muted"),metrics,progress,node("p","完整度僅統計已列部位及文字資料，不代表已驗證。","gt-muted"));
  const armorPlan=catalogArmorPlanView(spec,()=>weaponMode.value||"auto",profile),questReview=catalogQuestView(spec),fullCatalog=gearCatalogView(spec);add(tools,node("summary","進階配裝與全裝備查詢"),armorPlan,questReview,fullCatalog,...(model&&feralWeaponMode(spec.id)!=="twohand"?[weaponSetView(spec,model)]:[]));

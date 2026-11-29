@@ -44,9 +44,37 @@ function attachSourceHints(snapshot,sourceRows){
  const rows=snapshot.rows.map(r=>{const k=key(r.id,r.kind==="npc"?"drop":"object",r.sourceId);if(r.rel!=="dropped_by"||conflicts.has(k)||!index.has(k))return r;matched++;return {...r,sourceHint:index.get(k)};});
  return {...snapshot,rows,sourceHintCredit:"gBlaku/wow-forever-kb item_sources (Questie/vmangos; historical metadata only)",sourceHintMatches:matched};
 }
+const RATES="https://everloot.app/api/rollups/drops",MAX_RATE_PAGES=12;
+function parseRate(r,asOf){
+ if(!r||r.public!==true||!positive(r.itemId)||!positive(r.kills)||!positive(r.drops)||r.drops>r.kills||!positive(r.reporters)||r.reporters<3||r.reporters>r.kills||typeof r.rate!=="number"||!Number.isFinite(r.rate)||r.rate<=0||r.rate>1||Math.abs(r.rate-r.drops/r.kills)>0.005)return null;
+ const npc=positive(r.sourceNpcId),obj=positive(r.sourceObjectId);
+ if(npc===obj)return null;
+ return {id:r.itemId,kind:npc?"npc":"object",sourceId:npc?r.sourceNpcId:r.sourceObjectId,liveRate:{windows:r.kills,drops:r.drops,reporters:r.reporters,dataAsOf:new Date(asOf).toISOString()}};
+}
+async function collectRates(snapshot,fetchPage,now=Date.now()){
+ const edgeStamp=timestamp(snapshot.dataAsOf);
+ const key=(r)=>[r.id,r.kind,r.sourceId].join(":");
+ const wanted=new Set(snapshot.rows.filter(r=>r.rel==="dropped_by").map(key)),matches=new Map(),conflicts=new Set();
+ let offset=0,pages=0,asOf=null,complete=false,reason="";
+ if(!wanted.size||!Number.isFinite(edgeStamp))return {...snapshot,rateAudit:{matches:0,pages,complete,reason:"no_observed_edges"}};
+ for(let i=0;i<MAX_RATE_PAGES;i++){
+  let p;try{p=await fetchPage(offset);}catch(e){reason="fetch_failed";break;}
+  const stamp=timestamp(p?.dataAsOf);
+  if(!p||p.unreachable!==false||!Array.isArray(p.rates)||p.rates.length>LIMIT||p.offset!==offset||!Number.isSafeInteger(p.total)||p.total<0||!Number.isFinite(stamp)||stamp<LAUNCH||stamp>now+300000||now-stamp>7*86400000||Math.abs(stamp-edgeStamp)>86400000||!(p.next===null||typeof p.next==="string")){reason="invalid_or_stale_page";break;}
+  if(asOf!==null&&stamp!==asOf){reason="snapshot_changed";break;}asOf=stamp;pages++;
+  for(const raw of p.rates){const r=parseRate(raw,stamp);if(!r)continue;const k=key(r);if(!wanted.has(k))continue;if(matches.has(k)&&JSON.stringify(matches.get(k))!==JSON.stringify(r.liveRate))conflicts.add(k);else matches.set(k,r.liveRate);}
+  if(p.next===null){complete=true;break;}
+  let next;try{const url=new URL(p.next,RATES);next=Number(url.searchParams.get("offset"));if(url.origin!==new URL(RATES).origin||url.pathname!==new URL(RATES).pathname||!Number.isSafeInteger(next)||next<=offset||next>offset+LIMIT||next>=p.total)throw Error("bad next");}catch(e){reason="invalid_pagination";break;}
+  offset=next;
+ }
+ if(!complete&&!reason)reason="page_budget";
+ let matched=0;
+ const rows=snapshot.rows.map(r=>{const k=key(r);if(r.rel!=="dropped_by"||conflicts.has(k)||!matches.has(k))return r;matched++;return {...r,liveRate:matches.get(k)};});
+ return {...snapshot,rows,rateAudit:{matches:matched,pages,complete,reason,dataAsOf:asOf===null?null:new Date(asOf).toISOString(),conflicts:conflicts.size}};
+}
 async function run(){
  const out=process.argv[2]||"everloot-acquisition.json";
- // No arbitrary next URL or API token, and at most 16 of the 30 anonymous requests/hour.
+ // At most 16 edge pages plus 12 measured-rate pages, below the shared anonymous limit of 30/hour.
  const result=await collect(async offset=>{
   const url=new URL(BASE);url.search=new URLSearchParams({from_kind:"item",evidence:"observed",limit:String(LIMIT),offset:String(offset)});
   const res=await fetch(url,{signal:AbortSignal.timeout(12000),redirect:"error",headers:{accept:"application/json"}});
@@ -55,8 +83,10 @@ async function run(){
   return JSON.parse(body);
  });
  let enriched=result;if(process.argv[3]){try{enriched=attachSourceHints(result,JSON.parse(fs.readFileSync(process.argv[3],"utf8")));console.log("Exact observed source metadata matches:",enriched.sourceHintMatches);}catch(e){console.warn("Source metadata unavailable; live evidence retained:",e.message);}}
+ enriched=await collectRates(enriched,async offset=>{const url=new URL(RATES);url.search=new URLSearchParams({limit:String(LIMIT),offset:String(offset)});const res=await fetch(url,{signal:AbortSignal.timeout(12000),redirect:"error",headers:{accept:"application/json"}});if(!res.ok)throw Error("HTTP "+res.status);const body=await res.text();if(body.length>4000000)throw Error("oversized response");return JSON.parse(body);});
+ console.log("Everloot measured rate join:",JSON.stringify(enriched.rateAudit));
  fs.writeFileSync(out,JSON.stringify(enriched,null,2)+"\n");
  console.log("Everloot observations:",result.rows.length,"pages:",result.pages,"complete:",result.complete,"reason:",result.reason||"none","as of:",result.dataAsOf);
 }
-module.exports={collect,parseEdge,attachSourceHints};
+module.exports={collect,parseEdge,attachSourceHints,parseRate,collectRates};
 if(require.main===module)run().catch(e=>{console.error(e.message);process.exitCode=1;});
