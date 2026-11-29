@@ -686,8 +686,8 @@ function expandedSlot(kind,slots){
 let casterCatalogData=null,epReferenceData=null;
 function expandCandidateSlots(spec,profile="theory"){
  if(profile==="budget"&&!casterCatalogData)return new Map();
- const saved=savedModel(spec.id);
- if(casterDpsSpec(spec.id))return casterCatalogSlots(spec,casterCatalogData,catalogSelectedWeights(spec,saved?.weights,epReferenceData)?.weights,12,profile,saved?.hitRatingBySlot);
+ const saved=casterCatalogData?savedModel(spec.id):null;
+ if(casterDpsSpec(spec.id))return casterCatalogData?casterCatalogSlots(spec,casterCatalogData,catalogSelectedWeights(spec,saved?.weights,epReferenceData)?.weights,12,profile,saved?.hitRatingBySlot):new Map();
  const legacy=catalogLegacyReview(spec,legacyCandidateSlots(spec),casterCatalogData,profile);
  if(!casterCatalogData)return legacy;
  return catalogEffectCandidates(spec,catalogSupplementSlots(spec,legacy,casterCatalogData,saved?.weights,epReferenceData,12,profile,saved?.hitRatingBySlot),casterCatalogData,profile);
