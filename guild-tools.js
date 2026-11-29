@@ -1436,6 +1436,7 @@ function catalogHitScenarioView(spec,data,weights,options){
  const d=node("details",undefined,"gt-card"),cap=inp("必填：命中等級","number"),other=inp("其他來源命中等級","number"),after=inp("0 至 100","number"),out=node("div");
  for(const input of [cap,other,after]){input.min="0";input.step="any";}other.value="0";after.value="0";after.max="100";
  const setChoice=select([["","不指定套裝"],...catalogSetOptions(catalogSetPools(spec,data.items,data.prof,weights,options)).filter(x=>x[1]>=2).map(([name,max])=>[name,zhDisplay(name)+"（最多 "+max+" 件）"])]),setPieces=inp("最低件數","number");setPieces.min="2";setPieces.max="14";setPieces.step="1";setPieces.value="2";setPieces.disabled=true;setChoice.addEventListener("change",()=>{setPieces.disabled=!setChoice.value;out.replaceChildren();});
+ for(const input of [cap,other,after,setPieces])input.addEventListener("input",()=>out.replaceChildren());
  add(d,node("summary","整套命中門檻比較（試驗功能）"),node("p","使用同一種命中等級單位。請自行輸入此目標、技能及構築的門檻；天賦、種族、附魔等額外命中須先換算成等級。雙持普攻可設定門檻後仍保有部分收益。非百分比；不預設永恆換算率。"),field("總命中等級門檻",cap),field("裝備以外的命中等級",other),field("達標後命中權重保留百分比",after),field("指定防具套裝（選填）",setChoice),field("最低套裝件數",setPieces),button("比較命中情境",()=>{
   out.replaceChildren();
   const c=cap.valueAsNumber,o=other.valueAsNumber,a=after.valueAsNumber,w=Number(weights["命中等級"]||0);
@@ -1450,17 +1451,17 @@ function catalogHitScenarioView(spec,data,weights,options){
    if(setName){const pools=catalogSetPools(spec,data.items,data.prof,trial,options),max=catalogSetOptions(pools).find(x=>x[0]===setName)?.[1]||0;if(max>=required){const exact=catalogExactSetPlans(pools,setName,max,armorPicks);for(const [n,plan] of exact)if(n>=required)plans.push({armor:plan.picks.map(p=>({...p,position:p.slot})),label:setName+" "+n+" 件"});}}
    for(const plan of plans){
    const picks=[...plan.armor,...(weapon.melee?.picks||[]),...weapon.extra];
-   const key=picks.map(p=>p.position+":"+p.item.id).join("|");if(seen.has(key))continue;seen.add(key);
+   const key=picks.map(p=>p.position+":"+p.item.id).sort().join("|");if(seen.has(key))continue;
    const base=picks.map(p=>({...p,score:catalogWeaponScore(p.item,p.position,weights)}));if(base.some(p=>p.score.incomplete))continue;
-   const score=catalogHitScenarioScore(base,c,o,w,w*a/100);if(score)results.push({factor,picks,score,coverage:catalogHitCoverage(picks),label:plan.label,setCount:setName?picks.filter(p=>catalogSetName(p.item)===setName).length:0});
+   const score=catalogHitScenarioScore(base,c,o,w,w*a/100);if(score){seen.add(key);results.push({factor,picks,score,coverage:catalogHitCoverage(picks),label:plan.label,setCount:setName?plan.armor.filter(p=>catalogSetName(p.item)===setName).length:0});}
    }
   }
   const original=results.find(x=>x.factor===1&&x.label==="無套裝限制"),comparable=results.filter(x=>original&&x.coverage===original.coverage&&(!setName||x.setCount>=required)).sort((a,b)=>b.score.total-a.score.total);
-  if(!comparable.length){out.append(node("p","缺少可比較的面板方案。"));return;}
+  if(!comparable.length){out.append(node("p",setName?"在相同裝備欄覆蓋與目前來源限制下，找不到符合指定套裝件數的方案。":"缺少可比較的面板方案。"));return;}
   add(out,node("p","已比較 "+comparable.length+" 套相同裝備欄覆蓋的候選（雙手佔兩手）；"+(setName?"指定套裝 "+zhDisplay(setName)+" 至少 "+required+" 件；尚未加入套裝效果分數。":"")+"僅為有限權重情境搜尋，非全域最優。未計套裝、觸發、命中百分比或實戰循環；不替換原配裝。","gt-muted"));
   for(const [i,x] of comparable.entries()){
    const row=node("details");row.open=i===0;
-   add(row,node("summary",(i===0?"情境最高分｜":"候選｜")+(x.factor===1?"原始權重｜":"")+"裝備命中 "+x.score.hit+"｜缺 "+x.score.shortfall+"｜超 "+x.score.excess+"｜修正分 "+x.score.total.toFixed(2)),node("p","候選搜尋命中權重倍率："+x.factor+"；"+(setName?"指定套裝 "+x.setCount+" 件；":"")+"實際裝備件數："+x.picks.length+"；相較原權重修正分 "+(x.score.total-original.score.total).toFixed(2)));
+   add(row,node("summary",(i===0?"情境最高分｜":"候選｜")+(x===original?"原始方案｜":"")+"裝備命中 "+x.score.hit+"｜缺 "+x.score.shortfall+"｜超 "+x.score.excess+"｜修正分 "+x.score.total.toFixed(2)),node("p","候選搜尋命中權重倍率："+x.factor+"；"+(setName?"指定套裝 "+x.setCount+" 件；":"")+"實際裝備件數："+x.picks.length+"；相較原權重修正分 "+(x.score.total-original.score.total).toFixed(2)));
    for(const p of x.picks)add(row,node("p",p.position+"｜"+zhItem(p.item)+"｜命中等級 "+Number(p.item.hit??0)));
    const feedback=node("p","","gt-muted");
    add(row,button("下載此命中方案裝備 JSON",()=>{try{const plan=catalogHitEquipment(x.picks);combatDownloadJSON(plan.equipment,"tomb-"+spec.id+"-hit-plan.json");}catch(e){feedback.textContent="匯出失敗："+e.message;}}),button("將此命中方案帶入實戰模擬",()=>{try{const plan=catalogHitEquipment(x.picks),slots=Object.fromEntries(combatEquipmentRows(plan.equipment,plan.mode).map(v=>[v.name,v.id]));localStorage.setItem("gt-combat-gear-v1:"+spec.id+":"+buildFor(spec.id),JSON.stringify({mode:plan.mode,slots,source:"命中門檻情境方案（未附魔）"}));show("combat");}catch(e){feedback.textContent="帶入失敗："+e.message;}}),node("p","匯出僅含裝備ID，不含手動輸入的額外命中、附魔、天賦或消耗品；模擬前需核對角色設定。","gt-muted"),feedback);
