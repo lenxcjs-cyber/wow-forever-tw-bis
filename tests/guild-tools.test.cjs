@@ -2813,3 +2813,30 @@ assert.equal(pairedSet.catalogPairedWeaponSetShortlist(armor,wp,[...effects,{nam
 assert.equal(JSON.stringify({baseline,fixed,armor:[...armor],wp:[...wp]}),prior);
 console.log("PASS: same-set paired hand swaps preserve ranged slot, reject duplicates, and reach otherwise missed thresholds");
 }
+
+const mixedSet=new Function(section("function questChoiceGroup(","function questSourceText(")+section("const catalogArmorGroups=","function catalogPlanText(")+";return {catalogMixedWeaponSetShortlist};")();
+
+{
+const p=(id,name,total,position)=>({item:{id,item_set:name},score:{total},slot:position,position});
+const armor=new Map([["頭部",[p(88001,"",10,"頭部"),p(88002,"A",8,"頭部"),p(88003,"B",9,"頭部")]],["胸部",[p(88004,"Old",10,"胸部"),p(88005,"A",6,"胸部"),p(88006,"B",7,"胸部")]]]);
+const base=[armor.get("頭部")[0],armor.get("胸部")[0]],fixed=[p(88007,"Old",20,"主手"),p(88008,"",15,"副手"),p(88009,"",3,"遠程")];
+const wp=new Map([["主手",[p(88010,"A alias",19,"主手"),p(88009,"A",100,"主手")]],["副手",[p(88010,"B",20,"副手"),p(88011,"B",14,"副手"),p(88008,"B",99,"副手")]]]);
+const effects=[{name:"A",alternativeName:"A alias",bonuses:[{pieces:2},{pieces:3}]},{name:"B",bonuses:[{pieces:2}]},{name:"Old",bonuses:[{pieces:2}]}];
+const prior=JSON.stringify({base,fixed,armor:[...armor],wp:[...wp]});
+const scan=mixedSet.catalogMixedWeaponSetShortlist(armor,wp,effects,base,fixed);
+assert.equal(scan.tested,1);assert.equal(scan.rows.length,1);
+const x=scan.rows[0];
+assert.deepEqual(x.targets,[{name:"A",pieces:2},{name:"B",pieces:2}]);
+assert.deepEqual(x.weapons.map(p=>p.item.id),[88010,88011,88009]);
+assert.deepEqual(x.armor.map(p=>p.item.id),[88002,88006]);
+assert.equal(x.total,51);assert.equal(x.required,7);
+assert.deepEqual(x.activation,{gained:[{name:"A",pieces:2},{name:"B",pieces:2}],lost:[{name:"Old",pieces:2}]});
+assert.equal(mixedSet.catalogMixedWeaponSetShortlist(armor,wp,effects,base,[fixed[0],fixed[2]]).rows.length,0);
+assert.equal(mixedSet.catalogMixedWeaponSetShortlist(armor,wp,[...effects,{name:"Conflict",alternativeName:"A alias",bonuses:[{pieces:1}]}],base,fixed).rows.length,0);
+assert.equal(mixedSet.catalogMixedWeaponSetShortlist(armor,wp,effects,base,fixed,13).rows.length,0);
+const one=effects.map(x=>x.name==="A"||x.name==="B"?{...x,bonuses:[{pieces:1}]}:x);
+const direct=mixedSet.catalogMixedWeaponSetShortlist(armor,wp,one,base,fixed).rows[0];
+assert.deepEqual(direct.armor,base);assert.equal(direct.required,2);
+assert.equal(JSON.stringify({base,fixed,armor:[...armor],wp:[...wp]}),prior);
+console.log("PASS: cross-set paired melee search simultaneously meets both thresholds with compatible armor and weapons");
+}
