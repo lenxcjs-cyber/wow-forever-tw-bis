@@ -1613,6 +1613,19 @@ const twoSeed=weaponPoolsForHit.catalogWeaponPlan({id:"spec-1"},twoFixtures,wp,t
 assert.deepEqual(weaponPoolsForHit.catalogHitRefineArmor(twoSeed,new Map(),10,0,1,0,"",0,twoPools).picks.map(p=>p.item.id),[9987]);
 const setWeapon=hitRow(9988,"主手",0,100,"A");
 assert.equal(refineArmor([setWeapon,setSeed[0]],setRefinePools,10,0,1,0,"A",2,new Map([["主手",[setWeapon]]])),null);
+const swapMain=hitRow(9990,"主手",0,8),swapOff=hitRow(9991,"副手",10,18);
+const swapPool=new Map([["主手",[swapMain,hitRow(9991,"主手",10,24)]],["副手",[swapOff,hitRow(9990,"副手",0,7)]]]);
+const swapResult=refineArmor([swapMain,swapOff],new Map(),10,0,1,0,"",0,swapPool);
+assert.deepEqual(swapResult.picks.map(p=>p.item.id),[9991,9990]);assert.equal(swapResult.score.total,31);
+const transitionTwo=hitRow(9992,"雙手武器",0,20),transitionMain=hitRow(9993,"主手",5,12),transitionOff=hitRow(9994,"副手",5,12);
+const transitionPools=new Map([["雙手武器",[transitionTwo]],["主手",[transitionMain]],["副手",[transitionOff]]]);
+const transitionResult=refineArmor([transitionTwo],new Map(),10,0,1,0,"",0,transitionPools,{allowOne:true,allowTwo:true});
+assert.deepEqual(transitionResult.picks.map(p=>p.item.id),[9993,9994]);assert.equal(transitionResult.score.total,24);
+assert.equal(refineArmor([transitionTwo],new Map(),10,0,1,0,"",0,transitionPools,{allowOne:false,allowTwo:true}).changes,0);
+const strongTwo=hitRow(9995,"雙手武器",10,30);
+const reversePools=new Map([...transitionPools,["雙手武器",[strongTwo]]]);
+assert.deepEqual(refineArmor([transitionMain,transitionOff],new Map(),10,0,1,0,"",0,reversePools,{allowOne:true,allowTwo:true}).picks.map(p=>p.item.id),[9995]);
+assert.equal(refineArmor([transitionMain,transitionOff],new Map(),10,0,1,0,"",0,reversePools,{allowOne:true,allowTwo:false}).changes,0);
 console.log("PASS: capped-score weapon refinement honors hand eligibility, original gear and armor-only set count");
 console.log("PASS: actual capped-score armor refinement, linear-envelope counterexample, set threshold and exclusive ring constraints");
 
