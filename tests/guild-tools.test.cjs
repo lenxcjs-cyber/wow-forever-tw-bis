@@ -1064,7 +1064,7 @@ console.log("PASS: equal-slot coverage for set wins, duplicate bonus rejection, 
 
 // Forever addon exports can be compact and carry signed random_suffix IDs.
 // Use the pinned native item types rather than guessing positional slots.
-const nativeImport=new Function("const gearClassIndex=id=>Math.min(8,Math.floor((Number(id.split('-')[1])-1)/3));"+section("function questChoiceGroup(","function questSourceText(")+section("const combatPaths=","function nativeBrowserView(")+";return {nativeImportGear,nativeCharacterRequest,nativeBrowserRequest,nativeBrowserResult,nativeBrowserBatchJobs,nativeCanonicalJSON,combatEquipmentSpec,combatModifierValid,combatCandidateReplacement,combatBrowserActionRows,nativeWeaponVariants,combatActionDelta,combatActionCoverage,nativeValidateEquipmentHands};")();
+const nativeImport=new Function("const gearClassIndex=id=>Math.min(8,Math.floor((Number(id.split('-')[1])-1)/3));"+section("function questChoiceGroup(","function questSourceText(")+section("const combatPaths=","function nativeBrowserView(")+";return {nativeImportGear,nativeCharacterRequest,nativeBrowserRequest,nativeBrowserResult,nativeBrowserBatchJobs,nativeCanonicalJSON,combatEquipmentSpec,combatModifierValid,combatCandidateReplacement,combatBrowserActionRows,nativeWeaponVariants,combatActionDelta,combatActionCoverage,combatActionOnly,combatEffectCoverage,combatEffectCoverageText,nativeValidateEquipmentHands};")();
 const metadata={items:{1:[1,0,0,4],2:[11,0,0,0],3:[11,0,0,0],4:[12,0,0,0],5:[12,0,0,0],6:[13,4,9,0],7:[14,0,0,0],8:[13,3,7,0],9:[13,2,9,0]},enchants:{99:true},suffixes:{"-15":true}};
 const compactGear={items:[{id:1,random_suffix:-15},{id:2},{id:3},{id:4},{id:5},{id:6,enchant:99},{id:7}]};
 const nativeGear=nativeImport.nativeImportGear(compactGear,metadata);
@@ -1671,4 +1671,21 @@ assert.equal(rows.get("主手").length,1);assert.ok(rows.get("主手")[0].effect
 const set=expansion.catalogEffectCandidates({id:"spec-2"},new Map(),{meta:{client_build:"fixture"},prof:planProf,items:[{...base,id:99970,item_set:"Set",source_summary:"Drop in dungeon"}]});
 assert.ok(set.get("頭部")?.[0].effectReview);
 console.log("PASS: measured farming sample gate, hard restrictions, existing-effect annotation and generic set research");
+}
+
+{
+const missing=nativeImport.combatEffectCoverage({items:[{id:19323},{id:19323},{id:9467},{id:11684},{}]});
+assert.deepEqual(missing,[9467,19323]);
+assert.ok(nativeImport.combatEffectCoverageText(missing).includes("不能判定實戰BiS"));
+assert.ok(nativeImport.combatEffectCoverageText([]).includes("不代表"));
+const a=[{owner:"player",kind:"spellId",id:1,damage:120},{owner:"player",kind:"itemId",id:2,damage:30}],b=[{owner:"player",kind:"spellId",id:1,damage:150},{owner:"player",kind:"itemId",id:3,damage:60}];
+const only=nativeImport.combatActionOnly(a,b,"damage",60);
+assert.equal(only.candidateOnly[0].id,3);assert.equal(only.candidateOnly[0].rate,1);assert.equal(only.baselineOnly[0].rate,.5);
+assert.equal(nativeImport.combatActionDelta(a,b,"damage",60).length,1);
+assert.equal(nativeImport.combatActionOnly(a,[...b,b[1]],"damage",60).candidateOnly.length,0);
+const marked={...scopedResult,effectCoverageCommit:combat.combatPresetCommit,cases:scopedResult.cases.map(x=>({...x,missingEffectItemIds:[19323]}))};
+assert.deepEqual(batchImport.combatGuildBatchResults(marked,"spec-1").groups[0].base.missingEffectItemIds,[19323]);
+assert.throws(()=>batchImport.combatGuildBatchResults({...marked,cases:marked.cases.map(x=>({...x,missingEffectItemIds:[11684]}))},"spec-1"),/缺失效果/);
+assert.equal(batchImport.combatGuildBatchResults(scopedResult,"spec-1").groups[0].base.missingEffectItemIds,null);
+console.log("PASS: pinned missing effects, one-sided action evidence and batch coverage provenance");
 }
