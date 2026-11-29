@@ -196,4 +196,15 @@ class Trials(unittest.TestCase):
         self.assertEqual(m.sets.player(b)["equipment"]["items"][0],{"id":3})
         self.assertEqual(m.sets.player(b)["equipment"]["items"][2],{"id":4})
 
+    def test_research_gap_alternatives_never_inflate_admitted_coverage(self):
+        gear=[{} for _ in range(17)];gear[0]={"id":1};gear[2]={"id":2}
+        req={"raid":{"parties":[{"players":[{"equipment":{"items":gear},"rotation":{"type":"TypeAPL"}}]}]}}
+        meta={"items":{"1":[1,0,0,1,0,60],"2":[3,0,0,1,0,60],"3":[1,0,0,1,0,60],"4":[1,0,0,4,0,60],"5":[1,0,0,1,0,60]},"setIds":{str(i):0 for i in range(1,6)},"baselineItems":{str(i):["Item "+str(i),60,3,""] for i in range(1,6)}}
+        def item(i,sid="spec-19",native=True):return {"id":i,"item_class":"Armor","slot":"Head","subclass":"Cloth","source_summary":"fixture","allowedSpecs":[sid],"nativeResearchOnly":native}
+        draft=m.admitted_seed(req,"spec-19",[],meta,research=[item(3),item(4),item(5,native=False)])
+        self.assertEqual(draft["admitted"],0)
+        self.assertEqual(draft["slots"][0]["id"],1)
+        self.assertEqual(draft["slots"][0]["researchAlternatives"],[{"id":3,"name":"Item 3","researchOnly":True}])
+        self.assertEqual(draft["slots"][1]["researchAlternatives"],[])
+
 if __name__=="__main__":unittest.main()

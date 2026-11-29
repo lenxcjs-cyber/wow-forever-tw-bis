@@ -230,7 +230,7 @@ def combination_plans(rows,requests,allowed,metadata):
         if sid not in plans or len(changes)>len(plans[sid][0]["changes"]):plans[sid]=(rec,a,b)
     return list(plans.values())
 
-def admitted_seed(request,sid,formal,metadata,trial_rows=()):
+def admitted_seed(request,sid,formal,metadata,trial_rows=(),research=()):
     """A positional draft, not a simulated optimum. Keep unresolved slots visible."""
     req=copy.deepcopy(request);p=sets.player(req);gear=p.get("equipment",{}).get("items",[])
     if len(gear)!=17 or any(not isinstance(x,dict) for x in gear):return None
@@ -297,12 +297,32 @@ def admitted_seed(request,sid,formal,metadata,trial_rows=()):
                 elif any(admitted(pos,i) for i in formal_by_id):reasons[pos]="candidate-conflict-or-restriction"
                 else:reasons[pos]="no-admitted-slot-candidate"
         if chosen!=old:gear[pos]={"id":chosen}
+    # Surface actual research candidates for unresolved slots, without
+    # changing the formal draft or increasing its acquisition coverage.
+    research_by_id={sets.num(x.get("id")):x for x in research if x.get("nativeResearchOnly") is True and sid in x.get("allowedSpecs",[]) and sets.num(x.get("id")) not in formal_by_id}
+    def gap_research(pos,old):
+        if statuses[pos]!="unresolved":return []
+        old_meta=index.get(str(old));old_detail=details.get(str(old))
+        if not isinstance(old_meta,list) or len(old_meta)<6 or not isinstance(old_detail,list) or len(old_detail)!=4 or type(old_detail[1]) is not int:return []
+        other={x["id"] for j,x in enumerate(gear) if j!=pos and x.get("id")}|{x["id"] for x in swaps}
+        candidates=[]
+        for i,x in research_by_id.items():
+            a=index.get(str(i));d=details.get(str(i))
+            if i<=0 or i in other or sets.quest_choice_conflict(i,other) or not isinstance(a,list) or len(a)<6 or any(type(v) is not int for v in a) or not 0<=a[5]<=60 or (a[6:] and clsid not in a[6:]) or not isinstance(d,list) or len(d)!=4 or type(d[1]) is not int or d[1]<=0:continue
+            if pos<14:
+                if a[0]!=SLOT_TYPES[pos] or not 0<=a[3]<=sets.ARMOR[cls]+1 or not sets.slot_matches(x,sets.SLOTS[pos]) or not sets.eligible(x,cls):continue
+            else:
+                if swaps or a[0]!=old_meta[0] or a[2]!=old_meta[2] or a[4]!=old_meta[4] or label(pos,old) not in x.get("allowedWeaponPositions",{}).get(sid,[]):continue
+                if pos==14 and (a[1]==4)!=(old_meta[1]==4):continue
+                if pos==14 and a[1] not in (1,2,4) or pos==15 and a[1] not in (2,3):continue
+            candidates.append((abs(d[1]-old_detail[1]),-sets.num(x.get("quality")),i,d[0]))
+        return [{"id":i,"name":name,"researchOnly":True} for _,_,i,name in sorted(candidates)[:3]]
     slots=[]
     for pos,entry in enumerate(gear):
         i=entry.get("id",0)
         if not i:continue
         d=details.get(str(i),[])
-        slots.append({"position":pos,"slot":label(pos,i),"id":i,"name":d[0] if d else str(i),"originalId":original[pos],"status":statuses[pos],"setName":d[3] if len(d)==4 else None,"reason":reasons.get(pos)})
+        slots.append({"position":pos,"slot":label(pos,i),"id":i,"name":d[0] if d else str(i),"originalId":original[pos],"status":statuses[pos],"setName":d[3] if len(d)==4 else None,"reason":reasons.get(pos),"researchAlternatives":gap_research(pos,i)})
     swap_ids=[x["id"] for x in swaps]
     # Swap equipment isn't replaced in this draft; unknown role/position
     # eligibility must not be upgraded just because an ID is globally admitted.
@@ -434,7 +454,7 @@ def run(cli,root,site):
     best_seeds={}
     for file,req in source_requests.items():
         sid=file.split("/")[1].rsplit("-",1)[0]
-        draft=admitted_seed(req,sid,formal,metadata,[r for r in rows if r.get("sourceRequestFile")==file])
+        draft=admitted_seed(req,sid,formal,metadata,[r for r in rows if r.get("sourceRequestFile")==file],research)
         if not draft:continue
         draft["sourceRequestFile"]=file
         key=(draft["admitted"],-len(draft["unresolvedSwapIds"]),sum(x["status"]=="local-winner" for x in draft["slots"]))
@@ -465,7 +485,7 @@ def run(cli,root,site):
         draft["comparison"]=result
         save(len(rows)==len(jobs))
     print("Admitted seed comparison results:",json.dumps({"planned":seed_planned,"attempted":seed_attempted,"successful":seed_success}),flush=True)
-    print("Admitted seed coverage:",json.dumps([{"spec":x["spec"],"admitted":x["admitted"],"occupied":x["occupied"],"unresolvedSwapIds":x["unresolvedSwapIds"]} for x in seeds]),flush=True)
+    print("Admitted seed coverage:",json.dumps([{"spec":x["spec"],"admitted":x["admitted"],"occupied":x["occupied"],"unresolvedSwapIds":x["unresolvedSwapIds"],"researchGapSlots":sum(bool(y["researchAlternatives"]) for y in x["slots"])} for x in seeds]),flush=True)
     print("Combination trial results:",json.dumps({"planned":combo_planned,"attempted":len(combos),"successful":sum("variant" in r and not r.get("error") for r in combos)}),flush=True)
     print("Item trial results:",json.dumps({"planned":len(jobs),"success":sum("variant" in r and not r.get("error") for r in rows),"failed":sum(bool(r.get("error")) for r in rows),"attempted":len(rows),"reusedControls":cache_hits,"admittedPairSuccess":sum(r.get("admittedPair") is True and "variant" in r and not r.get("error") for r in rows),"admittedWeaponPairSuccess":sum(r.get("admittedPair") is True and r.get("weaponTrial") is True and "variant" in r and not r.get("error") for r in rows),"weaponPlanned":sum(j[0].get("weaponTrial") is True for j in jobs),"weaponSuccess":sum(r.get("weaponTrial") is True and "variant" in r and not r.get("error") for r in rows),"weaponSpecs":sorted({r["spec"] for r in rows if r.get("weaponTrial") is True and "variant" in r and not r.get("error")})}),flush=True)
 
