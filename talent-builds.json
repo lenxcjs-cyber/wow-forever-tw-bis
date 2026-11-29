@@ -93,6 +93,19 @@
     },
     {
       "id": "spec-2",
+      "key": "fury_twohand",
+      "label": "狂怒：雙手武器（上游原生參考）",
+      "cls": "warrior",
+      "className": "戰士",
+      "spec": "狂怒",
+      "split": "20/31/0",
+      "talents": null,
+      "style": "固定版 prebis_fury_2h 構築；獨立雙手EP，逐項天賦待核",
+      "rotation": "以固定版 fury_2h APL 為參考；不沿用雙持技能循環。",
+      "research": "雙手每擊傷害、攻速、怒氣及觸發獨立比較；未核對逐項天賦，不自動套用。"
+    },
+    {
+      "id": "spec-2",
       "key": "fury_dungeon",
       "label": "狂怒：五人副本",
       "cls": "warrior",

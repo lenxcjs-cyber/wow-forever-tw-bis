@@ -46,6 +46,7 @@ for(const p of catalog.profiles)assert.equal(exactProfile(catalog.profiles,p.cls
 assert.equal(exactProfile(catalog.profiles,"rogue","spec-10","not-registered"),null);
 assert.equal(exactProfile(catalog.profiles,"warrior","spec-10","mutilate"),null);
 for(const id of ["spec-26","spec-27"]){const p=exactProfile(catalog.profiles,"druid",id,"feral_onehand");assert.ok(p);assert.equal(p.talents,null);}
+const furyTwo=exactProfile(catalog.profiles,"warrior","spec-2","fury_twohand");assert.ok(furyTwo);assert.equal(furyTwo.split,"20/31/0");assert.equal(furyTwo.talents,null);
 console.log("PASS: exact profile identity, missing profiles do not fall back");
 
 // Partial source metadata must never be presented as full client data.
