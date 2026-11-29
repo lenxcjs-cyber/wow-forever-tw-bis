@@ -2694,3 +2694,26 @@ assert.throws(()=>nativeImport.nativeImportGear({items:[{id:1,randomSuffix:0,ran
 assert.deepEqual(p(nativeImport.nativeBrowserRequest(make(normalized.items),"spec-1","guild-50k",50,1,meta)).equipment,normalized);
 console.log("PASS: reject silently discarded equipment fields across import, proc and browser simulation");
 }
+
+
+{
+const base={spec:"spec-1",scenario:"guild-50k",label:"test",iterations:200,duration:60,dps:100,targetCount:1,targetHealth:50000,targetLevel:60,inFrontOfTarget:false,nativeMetrics:{dps:100},settings:"ui/specs/warrior/settings.json",apl:"ui/specs/warrior/apl.json"};
+const snapshot=cases=>({format:1,release:"v1.0.12",commit:combat.combatPresetCommit,cases});
+assert.equal(combat.combatPresetCases(snapshot([base]),"spec-1").length,1);
+for(const patch of [{targetHealth:300000},{targetLevel:63},{targetCount:5},{duration:180},{inFrontOfTarget:true},{targetHealth:undefined},{targetCount:undefined},{targetLevel:undefined},{inFrontOfTarget:undefined}]){
+ const wrong={...base,...patch};
+ assert.equal(combat.combatPresetCases(snapshot([wrong]),"spec-1").length,0);
+ assert.equal(combat.combatGuildCoverage(snapshot([wrong]),"spec-1")[0].ok,0);
+}
+const tank={...base,spec:"spec-3",inFrontOfTarget:true};
+assert.equal(combat.combatPresetCases(snapshot([tank]),"spec-3").length,1);
+assert.equal(combat.combatPresetCases(snapshot([{...tank,inFrontOfTarget:false}]),"spec-3").length,0);
+assert.equal(combat.combatPresetCases(snapshot([{...base,scenario:undefined,targetHealth:undefined}]),"spec-1").length,1);
+const setCase=(pieces,duration)=>({pieces,duration,iterations:200,metrics:{dps:100+pieces*10,dpsStdev:1}});
+const setTrial={thresholds:[2,4],cases:[setCase(0,180),setCase(2,180),setCase(4,180)]};
+assert.equal(confidence.nativeSetComparison(setTrial,"dps",60),null);
+assert.equal(confidence.nativeSetComparison(setTrial,"dps",180).firstConfirmed,2);
+assert.equal(confidence.nativeSetComparison({...setTrial,cases:[setCase(0,60),setCase(2,180),setCase(4,60)]},"dps",60).firstConfirmed,4);
+assert.equal(confidence.nativeSetComparison(setTrial,"dps").firstConfirmed,2);
+console.log("PASS: standard encounter identity gates preset cards and native set trial durations");
+}

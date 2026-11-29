@@ -1255,11 +1255,11 @@ function nativeSetUncertainty(a,b,metric,critical=1.96){
 function nativeFamilyCritical(n){
  return Number.isInteger(n)&&n>=2&&n<=15?[1.96,2.40,2.64,2.81,2.94,3.04,3.13,3.20,3.27,3.32,3.37,3.42,3.46,3.50][n-2]:null;
 }
-function nativeSetComparison(trial,role){
+function nativeSetComparison(trial,role,expectedDuration=null){
  if(!trial||!Array.isArray(trial.cases)||!["tank","dps","heal"].includes(role))return null;
  const metric=role==="tank"?"tps":role==="heal"?"hps":"dps";
  const validCount=c=>c&&Number.isInteger(c.pieces)&&c.pieces>=0&&c.pieces<=14;
- const valid=c=>validCount(c)&&!c.error&&Number.isFinite(c.duration)&&c.duration>0&&Number.isFinite(c.metrics?.[metric])&&c.metrics[metric]>=0;
+ const valid=c=>validCount(c)&&!c.error&&Number.isFinite(c.duration)&&c.duration>0&&(expectedDuration===null||Number.isFinite(expectedDuration)&&expectedDuration>0&&Math.abs(c.duration-expectedDuration)<1e-6)&&Number.isFinite(c.metrics?.[metric])&&c.metrics[metric]>=0;
  const baselines=trial.cases.filter(c=>validCount(c)&&c.pieces===0);if(baselines.length!==1||!valid(baselines[0])||baselines[0].metrics[metric]<=0)return null;const baseline=baselines[0];
  const counts=new Map();for(const c of trial.cases.filter(validCount))counts.set(c.pieces,(counts.get(c.pieces)||0)+1);
  const rows=trial.cases.filter(c=>valid(c)&&c.pieces>0&&counts.get(c.pieces)===1&&Math.abs(c.duration-baseline.duration)<1e-6&&(c.iterations==null&&baseline.iterations==null||Number.isInteger(c.iterations)&&c.iterations>0&&c.iterations===baseline.iterations)).sort((a,b)=>a.pieces-b.pieces).map(c=>{
@@ -1315,7 +1315,8 @@ function nativeSetTrialView(parent,id){
   const role=combatRole(id);
   for(const t of trials){
    const d=node("details");d.append(node("summary",zhDisplay(t.setName||"未知套裝")+" ｜ "+(guildScenarios[t.scenario]?.label||t.scenario)));
-   const result=nativeSetComparison(t,role),missingThresholds=combatMissingSetThresholds(Number(t.setId),14);
+   const scenario=Object.hasOwn(guildScenarios,t.scenario)?guildScenarios[t.scenario]:null;
+   const result=scenario?nativeSetComparison(t,role,scenario.duration):null,missingThresholds=combatMissingSetThresholds(Number(t.setId),14);
    if(missingThresholds.length)d.append(node("p","固定版引擎列有缺失套裝效果："+missingThresholds.join("／")+" 件；對照僅含已建模收益。","gt-stat-warning"));
    if(data.acquisitionAdmission!=="tomb-acquisition-admitted/1")d.append(node("p","舊套裝對照未套用當前取得資格，只供研究。","gt-stat-warning"));else d.append(node("p","替換件已通過當前取得初審；不變更的基準裝備仍須核對。","gt-muted"));
    add(d,node("p","引擎登錄件數："+(Array.isArray(t.thresholds)?t.thresholds.join("／"):"未知")+" ｜ 基準："+(t.baseLabel||"")+"。"+(t.epProfile?"散件依上游部分EP權重挑選；":"散件以接近物品等級選取；")+(t.crossArmor?"同部位合法跨甲；":"同部位、同護甲類型；")+"換裝位置的附魔均清除，非全目錄最優。","gt-muted"));
@@ -1324,7 +1325,7 @@ function nativeSetTrialView(parent,id){
    if(typeof t.source==="string"&&/^sim\/[a-zA-Z0-9_/.]+\.go$/.test(t.source)&&!t.source.includes(".."))d.append(link("套裝原生效果實作","https://github.com/wowsims/forever/blob/"+combatPresetCommit+"/"+t.source));
    if(Array.isArray(t.registeredThresholds)){const unplanned=t.registeredThresholds.filter(n=>Number.isInteger(n)&&!t.thresholds?.includes(n));if(unplanned.length)d.append(node("p","尚無合資格候選可測的登錄門檻："+unplanned.join("／")+" 件","gt-muted"));}
    if(Array.isArray(t.items)&&t.items.length){const gear=node("details");gear.append(node("summary","實際套裝與散件替換部位"));for(const x of t.items.slice(0,14)){if(!x||!Number.isSafeInteger(x.setId)||x.setId<=0||!Number.isSafeInteger(x.scatterId)||x.scatterId<=0)continue;const line=node("p");add(line,node("span",(gearSlotNames[x.slot]||x.slot)+"："),link("套裝 "+x.setId,"https://www.wowhead.com/forever/tw/item="+x.setId),node("span"," ／ "),link("散裝 "+x.scatterId,"https://www.wowhead.com/forever/tw/item="+x.scatterId));if(x.setArmor&&x.scatterArmor&&x.setArmor!==x.scatterArmor)line.append(node("span"," ｜ "+gearType({subclass:x.setArmor})+"／"+gearType({subclass:x.scatterArmor})+"（跨甲對照）"));if(Number.isFinite(x.setScore)&&Number.isFinite(x.scatterScore))line.append(node("span"," ｜ 部分EP "+x.setScore.toFixed(2)+"／"+x.scatterScore.toFixed(2)));gear.append(line);}d.append(gear);}
-   if(!result)d.append(node("p","0件基準尚未成功，不能判定勝負。","gt-muted"));
+   if(!result)d.append(node("p",!scenario?"未確認公會標準遭遇，不能判定勝負。":"0件基準未成功或戰鬥時間與標準遭遇不符，不能判定勝負。","gt-stat-warning"));
    else{
     const m=result.metric.toUpperCase();
     const line=(x,label)=>{const part=node("p",label+" ｜ "+m+" "+x.metrics[result.metric].toFixed(2)+(role==="tank"&&Number.isFinite(x.metrics.dtps)?" ｜ DTPS "+x.metrics.dtps.toFixed(2):"")+(role==="tank"&&Number.isFinite(x.metrics.death)?" ｜ 死亡 "+(100*x.metrics.death).toFixed(1)+"%":""));d.append(part);if(Array.isArray(x.unverifiedItemIds)&&x.unverifiedItemIds.length)d.append(node("p","此案例未驗證取得物品："+x.unverifiedItemIds.join("、")+"；不列當前完整配裝推薦。","gt-stat-warning"));const omitted=combatMissingSetThresholds(Number(t.setId),x.pieces);if(omitted.length)d.append(node("p","已達缺失效果門檻："+omitted.join("／")+" 件","gt-stat-warning"));const coverage=nativeSetCaseCoverage(x,data.effectCoverageCommit);for(const [rows,format] of [[coverage.missingEffectItemIds,combatEffectCoverageText],[coverage.missingEffectEnchantIds,combatMissingEnchantText],[coverage.missingSetThresholds,combatMissingSetCoverageText]])d.append(node("p",format(rows),!Array.isArray(rows)||rows.length?"gt-stat-warning":"gt-muted"));if(x.pieces>0){const comparison=combatComparisonCoverage(nativeSetCaseCoverage(result.baseline,data.effectCoverageCommit),coverage);d.append(node("p",combatComparisonCoverageText(comparison),comparison.status==="no-known-missing"?"gt-muted":"gt-stat-warning"));}const path=combatRequestPath(x.requestFile,id);if(path)d.append(link("下載完整 "+label+" 請求",path));};
@@ -2766,14 +2767,18 @@ function combatMetric(id){return {tank:"threat",heal:"healing",dps:"damage"}[com
 function combatSnapshotValid(data){return !!data&&data.format===1&&data.release==="v1.0.12"&&data.commit===combatPresetCommit&&Array.isArray(data.cases);}
 function combatFailureLabel(reason){const labels={timeout:"引擎逾時","missing-source":"上游設定檔缺少","engine-exit":"引擎執行失敗","invalid-json":"輸出 JSON 無效",validation:"結果或設定未通過驗證",io:"檔案讀寫失敗"};return typeof reason==="string"&&Object.hasOwn(labels,reason)?labels[reason]:"原因未提供";}
 function combatCoverage(data){const valid=combatSnapshotValid(data);return Array.from({length:28},(_,i)=>{const id="spec-"+(i+1),count=combatPresetCases(data,id).length,failed=valid&&Array.isArray(data.failed)?data.failed.filter(x=>x?.spec===id).length:0,planned=valid&&Number.isSafeInteger(data.plannedBySpec?.[id])&&data.plannedBySpec[id]>=count+failed?data.plannedBySpec[id]:null;return {id,role:combatRole(id),count,failed,planned,pending:planned===null?null:planned-count-failed};});}
+function combatGuildCaseValid(c,id,key){
+ const cfg=Object.hasOwn(guildScenarios,key)?guildScenarios[key]:null;
+ return !!cfg&&c?.spec===id&&c.scenario===key&&Number.isInteger(c.iterations)&&c.iterations>0&&Number.isFinite(c.duration)&&Math.abs(c.duration-cfg.duration)<1e-6&&Number.isFinite(c.dps)&&c.dps>=0&&c.targetCount===cfg.count&&c.targetHealth===cfg.health&&c.targetLevel===cfg.level&&c.inFrontOfTarget===(combatRole(id)==="tank");
+}
 function combatPresetCases(data,id){
  if(!combatSnapshotValid(data))return [];
- return data.cases.filter(x=>x&&x.spec===id&&typeof x.label==="string"&&Number.isFinite(x.dps)&&x.dps>=0&&Number.isFinite(x.duration)&&x.duration>0&&Number.isInteger(x.iterations)&&x.iterations>0&&((Array.isArray(x.timeline)&&x.timeline.length>0)||(x.nativeMetrics&&Number.isFinite(x.nativeMetrics.dps)&&x.nativeMetrics.dps===x.dps))&&[x.settings,x.apl].every(p=>typeof p==="string"&&/^ui\/specs\/[a-zA-Z_0-9/.-]+\.(?:siml|json|ts)$/.test(p)&&!p.includes("..")));
+ return data.cases.filter(x=>x&&x.spec===id&&(!Object.hasOwn(guildScenarios,x.scenario)||combatGuildCaseValid(x,id,x.scenario))&&typeof x.label==="string"&&Number.isFinite(x.dps)&&x.dps>=0&&Number.isFinite(x.duration)&&x.duration>0&&Number.isInteger(x.iterations)&&x.iterations>0&&((Array.isArray(x.timeline)&&x.timeline.length>0)||(x.nativeMetrics&&Number.isFinite(x.nativeMetrics.dps)&&x.nativeMetrics.dps===x.dps))&&[x.settings,x.apl].every(p=>typeof p==="string"&&/^ui\/specs\/[a-zA-Z_0-9/.-]+\.(?:siml|json|ts)$/.test(p)&&!p.includes("..")));
 }
 function combatGuildCoverage(data,id){
  const planned=data?.plannedScenarios?.[id],cases=Array.isArray(data?.cases)?data.cases:[],failed=Array.isArray(data?.failed)?data.failed:[];
  return Object.entries(guildScenarios).map(([key,cfg])=>{
-  const ok=cases.filter(c=>c?.spec===id&&c.scenario===key&&Number.isInteger(c.iterations)&&c.iterations>0&&Number.isFinite(c.duration)&&Math.abs(c.duration-cfg.duration)<1e-6&&Number.isFinite(c.dps)&&c.dps>=0&&c.targetCount===cfg.count&&c.targetHealth===cfg.health&&c.targetLevel===cfg.level&&c.inFrontOfTarget===(combatRole(id)==="tank")).length;
+  const ok=cases.filter(c=>combatGuildCaseValid(c,id,key)).length;
   const failures=failed.filter(c=>c?.spec===id&&c.scenario===key).length,n=planned?.[key];
   return {key,cfg,ok,failures,planned:Number.isInteger(n)&&n>=ok+failures?n:null};
  });
