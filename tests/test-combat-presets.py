@@ -400,6 +400,35 @@ class PresetTests(unittest.TestCase):
         self.assertEqual(single["thresholds"],[1])
         self.assertEqual([n for n,_ in single["cases"]],[0,1])
 
+    def test_native_baseline_recovery_is_never_admission(self):
+        loader=importlib.util.spec_from_file_location("set_trials",SCRIPT.with_name("run-set-trials.py"))
+        sets=importlib.util.module_from_spec(loader);loader.loader.exec_module(sets)
+        def item(i,slot,name=""):
+            return {"id":i,"slot":slot,"item_class":"Armor","subclass":"Plate","item_set":name,
+                    "source_summary":"fixture","item_level":60,"quality":3,"required_level":60}
+        items=[item(3,"Head","Fixture"),item(4,"Shoulder","Fixture"),item(5,"Head"),item(6,"Shoulder")]
+        metadata={"items":{"1":[1,0,0,4,0,60],"2":[3,0,0,4,0,60],"99":[13,4,4,0,0,60]},
+                  "setIds":{"1":7,"2":0,"99":0},"baselineItems":{"1":["Old Head",60,3,"Fixture"],"2":["Old Shoulder",60,3,""],"99":["Weapon",60,3,""]}}
+        gear=[{} for _ in range(17)];gear[0]={"id":1};gear[2]={"id":2};gear[14]={"id":99}
+        request={"raid":{"parties":[{"players":[{"equipment":{"items":gear},"rotation":{"type":"TypeAPL"}}]}]}}
+        registry=[{"name":"Fixture","bonuses":[{"pieces":2}]}]
+        prepared=sets.prepare_catalog(items,items,metadata)
+        self.assertEqual(prepared[2],{3,4,5,6})
+        self.assertTrue(prepared[0][1]["nativeBaselineOnly"])
+        self.assertFalse(sets.eligible(prepared[0][1],"Warrior"))
+        reasons={}
+        plan=sets.set_plan(request,"spec-1",items,registry,prepared=prepared,diagnostics=reasons)
+        self.assertIsNotNone(plan)
+        self.assertEqual(reasons["native_baseline_recovered"],1)
+        for n,case in plan["cases"]:
+            ids={x.get("id") for x in sets.player(case)["equipment"]["items"] if x.get("id")}
+            self.assertNotIn(1,ids);self.assertNotIn(2,ids);self.assertIn(99,ids)
+            self.assertEqual(len(ids & {3,4}),n)
+        reasons={}
+        self.assertIsNone(sets.set_plan(request,"spec-1",items,registry,prepared=sets.prepare_catalog(items,items),diagnostics=reasons))
+        self.assertEqual(reasons["missing_item_id:99"],1)
+        self.assertIsNone(sets.set_plan(request,"spec-1",items,registry,prepared=sets.prepare_catalog(items,items[:2],metadata)))
+
     def test_set_trial_full_effect_coverage_and_metadata(self):
         import hashlib
         loader=importlib.util.spec_from_file_location("set_trials",SCRIPT.with_name("run-set-trials.py"))

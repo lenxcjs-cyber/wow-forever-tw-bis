@@ -42,9 +42,33 @@ def item_set(item):
 def player(request):
     return request["raid"]["parties"][0]["players"][0]
 
-def prepare_catalog(items,admitted=None):
+def native_baseline_records(metadata):
+    """Recover identity only, never acquisition, from the verified native DB."""
+    if not isinstance(metadata,dict):return {}
+    slots={1:"Head",2:"Neck",3:"Shoulder",4:"Back",5:"Chest",6:"Wrist",7:"Hands",8:"Waist",9:"Legs",10:"Feet",11:"Finger",12:"Trinket",13:"Weapon",14:"Ranged"}
+    armor={0:"Miscellaneous",1:"Cloth",2:"Leather",3:"Mail",4:"Plate"}
+    records={}
+    types=metadata.get("items",{});sets=metadata.get("setIds",{});details=metadata.get("baselineItems",{})
+    if not all(isinstance(x,dict) for x in (types,sets,details)):return records
+    for key,detail in details.items():
+        ident=num(key);row=types.get(key);set_id=sets.get(key)
+        if ident<=0 or not isinstance(row,list) or len(row)<6 or any(type(v) is not int for v in row[:6]) or row[0] not in slots or row[3] not in armor or type(set_id) is not int or set_id<0:continue
+        if not isinstance(detail,list) or len(detail)!=4:continue
+        name,level,quality,set_name=detail
+        if not isinstance(name,str) or not name.strip() or type(level) is not int or level<0 or type(quality) is not int or not 0<=quality<=7 or not isinstance(set_name,str):continue
+        # Unknown set names remain marked, not silently treated as scatter.
+        if set_id and not set_name.strip():set_name="__native_set_"+str(set_id)
+        if not set_id and set_name.strip():continue
+        slot=slots[row[0]]
+        records[ident]={"id":ident,"name":name,"slot":slot,"subclass":armor[row[3]],"item_class":"Armor" if row[0]<=12 else "Weapon","item_set":set_name,"item_level":level,"quality":quality,"required_level":row[5],"nativeBaselineOnly":True,"estimated":1}
+    return records
+
+def prepare_catalog(items,admitted=None,metadata=None):
     """Index source-qualified gear once, shared by all scenarios/spec trials."""
     by_id={num(x.get("id")):x for x in items if isinstance(x,dict)}
+    if admitted is not None:
+        for ident,record in native_baseline_records(metadata).items():
+            by_id.setdefault(ident,record)
     # Only normalized, phase-admitted records can enter production replacement pools.
     allowed=None if admitted is None else {num(x["id"]):x for x in admitted}
     if allowed is not None:by_id.update(allowed)
@@ -91,7 +115,13 @@ def set_plan(request,spec_id,items,registry,excluded=(),prepared=None,ep=None,di
     sets,scatter,class_sets=classes[cls]
     equipped=[index.get(num(x.get("id"))) for x in gear]
     if any(x is None and gear[i].get("id") for i,x in enumerate(equipped)):
-        note("missing_baseline_catalog_item");return None
+        note("missing_baseline_catalog_item")
+        for i,x in enumerate(equipped):
+            if x is None and gear[i].get("id"):note("missing_item_id:"+str(gear[i]["id"]))
+        return None
+    if any(x and x.get("nativeBaselineOnly") and i<14 and not slot_matches(x,SLOTS[i]) for i,x in enumerate(equipped)):
+        note("native_baseline_slot_mismatch");return None
+    if any(x and x.get("nativeBaselineOnly") for x in equipped):note("native_baseline_recovered")
     current=equipped[:14]
     # The engine treats Name and AlternativeName as one registered set.
     # Merge their pools before ranking, and reject ambiguous alias ownership.
@@ -238,7 +268,8 @@ def run(cli,root,site):
     if len(allowed_ids)!=len(admitted["items"]) or 0 in allowed_ids:raise ValueError("Invalid phase-admitted item IDs")
     coverage=batch.load_effect_coverage(site/"engine-effect-coverage.json")
     metadata=set_trial_metadata(site)
-    results=[];jobs=[];seen=set();prepared=prepare_catalog(catalog["items"],admitted["items"]);ep_by_spec={}
+    results=[];jobs=[];seen=set();prepared=prepare_catalog(catalog["items"],admitted["items"],metadata);ep_by_spec={}
+    print("Native baseline-only catalog records:",sum(x.get("nativeBaselineOnly") is True for x in prepared[0].values()),flush=True)
     planning={f"spec-{i}:{scenario}":{"spec":f"spec-{i}","scenario":scenario,"requestsExamined":0,"planningErrors":0,"plans":0,"rejections":{}} for i in range(1,29) for scenario in ("guild-boss","guild-50k","guild-5x50k")}
     try:
         ep=read("ep-presets.json")
