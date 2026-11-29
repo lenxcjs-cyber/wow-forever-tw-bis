@@ -5,6 +5,7 @@ Special weapon batches require native-engine-dir containing the published manife
 Download both from https://lenxcjs-cyber.github.io/wow-forever-tw-bis/native-engine/ (append each filename).
 The index is checked against the pinned engine commit and manifest checksum; local CLI identity is not independently attested.
 Keep engine-effect-coverage.json in the repository root to report known missing effects; without it coverage remains unknown.
+For set threshold coverage, provide native-engine-dir with the new setIds index; older metadata or missing item IDs leave set coverage unknown.
 Requires Python 3.10+, local CLI v1.0.12 and its normal runtime data.
 This runs locally, not in GitHub Pages. Only compare within each encounter.
 Input and output contain character configurations: share only if intended.
@@ -185,10 +186,28 @@ def load_effect_coverage(path):
     for key in ("missingItemIds","missingEnchantIds"):
         ids=value.get(key)
         if not isinstance(ids,list) or not ids or any(type(x) is not int or not 0<x<=2147483647 for x in ids) or len(set(ids))!=len(ids):raise ValueError("Invalid effect coverage IDs")
-    return {key:set(value[key]) for key in ("missingItemIds","missingEnchantIds")}
-def effect_coverage(request,coverage):
+    result={key:set(value[key]) for key in ("missingItemIds","missingEnchantIds")}
+    bonuses=value.get("missingSetBonuses")
+    if bonuses is not None:
+        if not isinstance(bonuses,dict) or not bonuses:raise ValueError("Invalid set coverage")
+        for key,thresholds in bonuses.items():
+            if not re.fullmatch(r"[1-9][0-9]{0,9}",key) or int(key)>2147483647 or not isinstance(thresholds,list) or not thresholds or any(type(n) is not int or not 1<=n<=17 for n in thresholds) or len(set(thresholds))!=len(thresholds):raise ValueError("Invalid set coverage")
+        result["missingSetBonuses"]={int(k):sorted(v) for k,v in bonuses.items()}
+    return result
+def missing_set_coverage(gear,coverage,metadata):
+    set_ids=metadata.get("setIds") if isinstance(metadata,dict) else None
+    bonuses=coverage.get("missingSetBonuses")
+    if not isinstance(set_ids,dict) or not isinstance(bonuses,dict) or not isinstance(gear,list) or len(gear)!=17:return None
+    counts={}
+    for item in gear:
+        if not item.get("id"):continue
+        set_id=set_ids.get(str(item["id"]))
+        if type(set_id) is not int or set_id<0 or set_id>2147483647:return None
+        if set_id:counts[set_id]=counts.get(set_id,0)+1
+    return [{"setId":set_id,"threshold":n} for set_id,pieces in sorted(counts.items()) for n in bonuses.get(set_id,[]) if n<=pieces]
+def effect_coverage(request,coverage,metadata=None):
     gear=get_player(request)["equipment"]["items"]
-    return {"missingEffectItemIds":sorted({x.get("id",0) for x in gear}&coverage["missingItemIds"]),"missingEffectEnchantIds":sorted({x.get("enchant",0) for x in gear}&coverage["missingEnchantIds"])}
+    return {"missingEffectItemIds":sorted({x.get("id",0) for x in gear}&coverage["missingItemIds"]),"missingEffectEnchantIds":sorted({x.get("enchant",0) for x in gear}&coverage["missingEnchantIds"]),"missingSetThresholds":missing_set_coverage(gear,coverage,metadata)}
 def run(cli,source,dest,metadata_dir=None):
     cli=Path(cli).resolve();source=Path(source).resolve();dest=Path(dest).resolve()
     if source==dest:raise ValueError("Input and output must differ")
@@ -214,7 +233,7 @@ def run(cli,source,dest,metadata_dir=None):
                 path.write_text(json.dumps(req,allow_nan=False),encoding="utf-8")
                 proc=subprocess.run([str(cli),"sim","--infile",str(path)],capture_output=True,text=True,timeout=180,check=True)
                 row.update(metrics(json.loads(proc.stdout),req,sid,allow_zero=case["variant"]>0))
-                if coverage is not None:row.update(effect_coverage(req,coverage))
+                if coverage is not None:row.update(effect_coverage(req,coverage,metadata))
             except (OSError,ValueError,TypeError,KeyError,subprocess.SubprocessError) as e:row["error"]=type(e).__name__
             result["cases"].append(row);save()
             print(row["scenario"],row["name"],row.get("error","OK"),flush=True)

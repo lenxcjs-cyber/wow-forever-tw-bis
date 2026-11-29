@@ -12,6 +12,9 @@ for(const [name,key] of [["combatMissingItemEffects","missingItemIds"],["combatM
  assert.deepEqual(coverage[key],JSON.parse(js.slice(i+marker.length,j)));
  assert.equal(new Set(coverage[key]).size,coverage[key].length);
 }
+const setStart=js.indexOf("const combatMissingSetBonuses="),setEnd=js.indexOf(";",setStart);
+assert.ok(setStart>=0&&setEnd>setStart);
+assert.deepEqual(coverage.missingSetBonuses,JSON.parse(js.slice(setStart+"const combatMissingSetBonuses=".length,setEnd)));
 const guild=read("guild-tools.js"),start=guild.indexOf("function catalogVerifiedMace("),end=guild.indexOf("const catalogPhaseCutoff",start);
 assert(start>=0&&end>start);
 const item=new Function(guild.slice(start,end)+";return catalogVerifiedMace({});")();

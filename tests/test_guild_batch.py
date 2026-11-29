@@ -137,9 +137,9 @@ class BatchValidation(unittest.TestCase):
         request=fixture()["cases"][0]["request"]
         gear=batch.get_player(request)["equipment"]["items"]
         gear[14]={"id":19323,"enchant":1899}
-        self.assertEqual(batch.effect_coverage(request,coverage),{"missingEffectItemIds":[19323],"missingEffectEnchantIds":[1899]})
+        self.assertEqual(batch.effect_coverage(request,coverage),{"missingEffectItemIds":[19323],"missingEffectEnchantIds":[1899],"missingSetThresholds":None})
         gear[14]={"id":99999999}
-        self.assertEqual(batch.effect_coverage(request,coverage),{"missingEffectItemIds":[],"missingEffectEnchantIds":[]})
+        self.assertEqual(batch.effect_coverage(request,coverage),{"missingEffectItemIds":[],"missingEffectEnchantIds":[],"missingSetThresholds":None})
         with tempfile.TemporaryDirectory() as directory:
             path=Path(directory)/"missing.json"
             self.assertIsNone(batch.load_effect_coverage(path))
@@ -151,6 +151,33 @@ class BatchValidation(unittest.TestCase):
             path.write_text(json.dumps(data))
             with self.assertRaisesRegex(ValueError,"version mismatch"):
                 batch.load_effect_coverage(path)
+    def test_missing_set_thresholds(self):
+        coverage=batch.load_effect_coverage(Path(__file__).resolve().parents[1]/"engine-effect-coverage.json")
+        request=fixture()["cases"][0]["request"]
+        gear=batch.get_player(request)["equipment"]["items"]
+        gear[:5]=[{"id":100+i} for i in range(5)]
+        meta={"setIds":{str(100+i):162 for i in range(5)}}
+        self.assertEqual(batch.effect_coverage(request,coverage,meta)["missingSetThresholds"],[{"setId":162,"threshold":4},{"setId":162,"threshold":5}])
+        gear[4]={}
+        self.assertEqual(batch.effect_coverage(request,coverage,meta)["missingSetThresholds"],[{"setId":162,"threshold":4}])
+        gear[3]={}
+        self.assertEqual(batch.effect_coverage(request,coverage,meta)["missingSetThresholds"],[])
+        self.assertIsNone(batch.effect_coverage(request,coverage,{})["missingSetThresholds"])
+        self.assertIsNone(batch.effect_coverage(request,coverage,{"setIds":{"100":162}})["missingSetThresholds"])
+        self.assertIsNone(batch.effect_coverage(request,coverage,{"setIds":{"100":162,"101":False,"102":162}})["missingSetThresholds"])
+        self.assertIsNone(batch.effect_coverage(request,{"missingItemIds":set(),"missingEnchantIds":set()},meta)["missingSetThresholds"])
+        self.assertEqual(batch.effect_coverage(request,coverage,{"setIds":{str(100+i):0 for i in range(5)}})["missingSetThresholds"],[])
+    def test_invalid_set_coverage(self):
+        import json,tempfile
+        root=Path(__file__).resolve().parents[1]
+        data=json.loads((root/"engine-effect-coverage.json").read_text())
+        with tempfile.TemporaryDirectory() as directory:
+            path=Path(directory)/"coverage.json"
+            for value in ([],{},{"162":[4,4]},{"162":[False]},{"162":[18]},{"0":[2]}):
+                data["missingSetBonuses"]=value
+                path.write_text(json.dumps(data))
+                with self.assertRaisesRegex(ValueError,"Invalid set coverage"):
+                    batch.load_effect_coverage(path)
     def test_bad_suffix_and_scope(self):
         data=fixture()
         batch.get_player(data["cases"][1]["request"])["equipment"]["items"][0]["randomSuffix"]=-2147483648
