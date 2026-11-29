@@ -1088,7 +1088,7 @@ function catalogSetAlternative(pools,name,minimum){
  const result=catalogMultiSetAlternative(pools,[{name,minimum}]);return result?{count:result.counts[0],total:result.total,picks:result.picks}:null;
 }
 function catalogMultiSetAlternative(pools,requirements,coverage=null){
- if(!Array.isArray(requirements)||requirements.length<1||requirements.length>2||requirements.some(r=>!r||typeof r.name!=="string"||!r.name||!Number.isInteger(r.minimum)||r.minimum<1||r.minimum>14)||new Set(requirements.map(r=>r.name)).size!==requirements.length||requirements.reduce((n,r)=>n+r.minimum,0)>14)return null;
+ if(!Array.isArray(requirements)||requirements.length<1||requirements.length>3||requirements.some(r=>!r||typeof r.name!=="string"||!r.name||!Number.isInteger(r.minimum)||r.minimum<1||r.minimum>14)||new Set(requirements.map(r=>r.name)).size!==requirements.length||requirements.reduce((n,r)=>n+r.minimum,0)>14)return null;
  const names=requirements.map(r=>r.name),minima=requirements.map(r=>r.minimum),zero=names.map(()=>0);
  let states=new Map([[zero.join(","),{counts:zero,total:0,picks:[]}]]);
  for(const [slot,maxCapacity] of catalogArmorGroups){
@@ -1175,6 +1175,39 @@ function catalogDualSetShortlist(pools,effects,baseline,limit=12){
   const key=plan.picks.map(p=>String(p.item.id)).sort().join(",");
   if(seen.has(key))continue;seen.add(key);
   const gap=total-plan.total;rows.push({...plan,gap,required:Math.max(0,gap),thresholds:[a,b].map(x=>({name:x.name,count:x.count,profession:x.profession}))});
+ }
+ rows.sort((a,b)=>a.required-b.required||b.total-a.total);
+ return {rows,screened:selected.length,available:singles.length,tested};
+}
+// Compare all registered activation thresholds against the original gear,
+// including unrelated set bonuses lost by the proposed mixed-set plan.
+function catalogSetActivationDelta(before,after,effects){
+ const aliases=catalogSetAliasIndex(effects),counts=rows=>new Map(catalogSetCounts(rows.map(p=>({...p,item:catalogSetCanonicalItem(p.item,aliases)}))));
+ const a=counts(before),b=counts(after),gained=[],lost=[];
+ for(const row of effects){
+  const name=typeof row?.name==="string"?row.name.trim():"";
+  if(!name||aliases.blocked.has(name)||!Array.isArray(row.bonuses)||!row.bonuses.every(x=>x&&Number.isInteger(x.pieces)&&x.pieces>=1&&x.pieces<=14)||new Set(row.bonuses.map(x=>x.pieces)).size!==row.bonuses.length)continue;
+  for(const {pieces} of row.bonuses){
+   const old=(a.get(name)||0)>=pieces,next=(b.get(name)||0)>=pieces;
+   if(old!==next)(next?gained:lost).push({name,pieces});
+  }
+ }
+ return {gained,lost};
+}
+function catalogTripleSetShortlist(pools,effects,baseline,limit=12){
+ if(!Number.isInteger(limit)||limit<3||limit>12||!Array.isArray(baseline))return {rows:[],screened:0,available:0,tested:0};
+ const singles=catalogSetShortlist(pools,effects,baseline),selected=singles.slice(0,limit),total=baseline.reduce((sum,p)=>sum+p.score.total,0),rows=[],seen=new Set();let tested=0;
+ pools=catalogSetCanonicalPools(pools,catalogSetAliasIndex(effects));
+ for(let i=0;i<selected.length;i++)for(let j=i+1;j<selected.length;j++)for(let k=j+1;k<selected.length;k++){
+  const thresholds=[selected[i],selected[j],selected[k]];
+  if(new Set(thresholds.map(x=>x.name)).size!==3||thresholds.reduce((n,x)=>n+x.count,0)>baseline.length)continue;
+  tested++;
+  const plan=catalogMultiSetAlternative(pools,thresholds.map(x=>({name:x.name,minimum:x.count})),baseline);
+  if(!plan||!catalogSameCoverage(baseline,plan.picks))continue;
+  const key=plan.picks.map(p=>String(p.item.id)).sort().join(",");
+  if(seen.has(key))continue;seen.add(key);
+  const gap=total-plan.total;
+  rows.push({...plan,gap,required:Math.max(0,gap),thresholds:thresholds.map(x=>({name:x.name,count:x.count,profession:x.profession})),activation:catalogSetActivationDelta(baseline,plan.picks,effects)});
  }
  rows.sort((a,b)=>a.required-b.required||b.total-a.total);
  return {rows,screened:selected.length,available:singles.length,tested};
@@ -2013,7 +2046,19 @@ function catalogArmorPlanView(spec,displayMode=()=> "auto",profile="theory"){
        }
       }catch(e){dualList.replaceChildren(node("p","雙套裝掃描失敗："+e.message,"gt-muted"));}
      });
-     add(setPanel,node("p","自動掃描只使用已登錄的啟動件數（含1件門檻）；合併唯一對應套裝別名，歸屬衝突不自動計算效果；手動指定1件不代表已有套裝效果。效果未量化，不以面板損失宣稱 BiS；原方案已有的套裝收益也須扣除。","gt-muted"),scan,shortlist,dualScan,dualList);
+     const tripleList=node("div",undefined,"gt-triple-set-shortlist"),tripleScan=button("掃描三套裝候選（前12個門檻）",()=>{
+      try{
+       const result=catalogTripleSetShortlist(pools,effectRows,baseline);
+       tripleList.replaceChildren(node("p","單套門檻共 "+result.available+" 組；本次取前 "+result.screened+" 組，測試 "+result.tested+" 種三套組合，找到 "+result.rows.length+" 組不同配裝；依面板損失排序，最多顯示前30組。未計實際效果與交互作用，非全域BiS。","gt-muted"));
+       const describe=rows=>rows.map(x=>zhDisplay(x.name)+" "+x.pieces+"件").join("、")||"無已登錄變動";
+       for(const row of result.rows.slice(0,30)){
+        const label=row.sets.map(x=>zhDisplay(x.name)+" "+x.count+" 件（至少 "+x.minimum+"）").join("＋"),prof=row.thresholds.filter(x=>x.profession).map(x=>zhDisplay(x.profession)).join("、");
+        const item=node("div",undefined,"gt-card");
+        add(item,node("p",label+"｜面板 "+row.total.toFixed(2)),node("p","相較原配裝需額外淨效果超過 "+row.required.toFixed(2)+" 分"+(prof?"｜專業要求："+prof:""),"gt-muted"),node("p","新增啟動："+describe(row.activation.gained)+"｜失去啟動："+describe(row.activation.lost),"gt-muted"),button("匯出三套裝方案",()=>exportPlan(row.picks,label,row.total)));tripleList.append(item);
+       }
+      }catch(e){tripleList.replaceChildren(node("p","三套裝掃描失敗："+e.message,"gt-muted"));}
+     });
+     add(setPanel,node("p","自動掃描只使用已登錄的啟動件數（含1件門檻）；合併唯一對應套裝別名，歸屬衝突不自動計算效果；手動指定1件不代表已有套裝效果。效果未量化，不以面板損失宣稱 BiS；原方案已有的套裝收益也須扣除。","gt-muted"),scan,shortlist,dualScan,dualList,tripleScan,tripleList);
      const setSelect=select(sets.map(([n,c])=>[n,zhDisplay(n)+"（最多 "+c+" 件）"])),target=select([]),secondSet=select([]),secondTarget=select([]),detail=node("div"),tiers=node("div"),tierFields=node("div"),bonus=inp("留空＝未知","number");bonus.step="0.01";
      function targets(){const count=sets.find(([n])=>n===setSelect.value)?.[1]||1;target.replaceChildren(...Array.from({length:count},(_,i)=>new Option((i+1)+" 件",String(i+1))));target.value=String(Math.min(4,count));const old=secondSet.value;secondSet.replaceChildren(new Option("不指定第二套",""),...sets.filter(([n])=>n!==setSelect.value).map(([n,c])=>new Option(zhDisplay(n)+"（最多 "+c+" 件）",n)));if([...secondSet.options].some(o=>o.value===old))secondSet.value=old;secondTargets();}
      function secondTargets(){const count=sets.find(([n])=>n===secondSet.value)?.[1]||0;secondTarget.replaceChildren(...Array.from({length:count},(_,i)=>new Option((i+1)+" 件",String(i+1))));secondTarget.disabled=!count;if(count)secondTarget.value=String(Math.min(2,count));}

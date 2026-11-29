@@ -943,7 +943,7 @@ const tierPools=new Map([["頭部",[tierItem(1,"",10),tierItem(2,"A",8)]],["頸�
 const tierStudy=tierLogic.catalogSetTierComparison(tierPools,"A",3,[{pieces:2,value:5},{pieces:3,value:null}]);
 assert.equal(tierStudy.base.total,30);assert.equal(tierStudy.rows[1].loss,4);assert.equal(tierStudy.rows[1].net,1);assert.equal(tierStudy.rows[2].net,null);assert.equal(tierStudy.firstWin,2);
 assert.equal(tierLogic.catalogExactSet(tierPools,"A",4),null);
-const setScreen=new Function(section("function questChoiceGroup(","function questSourceText(")+section("const catalogArmorGroups=","function catalogPlanText(")+";return {catalogExactSetPlans,catalogSetTierComparison,catalogSetShortlist,catalogDualSetShortlist};")();
+const setScreen=new Function(section("function questChoiceGroup(","function questSourceText(")+section("const catalogArmorGroups=","function catalogPlanText(")+";return {catalogExactSetPlans,catalogSetTierComparison,catalogSetShortlist,catalogDualSetShortlist,catalogTripleSetShortlist,catalogSetActivationDelta};")();
 const screenPools=new Map([["頭部",[tierItem(21,"A",12),tierItem(22,"",10),tierItem(23,"B",7)]],["肩部",[tierItem(24,"",10),tierItem(25,"B",9),tierItem(26,"A",8)]]]);
 const exactPlans=setScreen.catalogExactSetPlans(screenPools,"A",2);
 const sparseSetPools=new Map([["頭部",[{item:{id:900,item_set:"A"},score:{total:12}},{item:{id:901},score:{total:10}}]],["肩部",[{item:{id:902,item_set:"A"},score:{total:8}},{item:{id:903},score:{total:10}}]],["飾品",[{item:{id:904,item_set:"A"},score:{total:100}}]]]);
@@ -1018,6 +1018,40 @@ assert.equal(JSON.stringify([...aliasPools]),aliasBefore);
 const collision=[...aliasEffects,{name:"Conflicting",alternativeName:"Alias",bonuses:[{pieces:1}]}];
 assert.deepEqual(setScreen.catalogSetShortlist(aliasPools,collision,aliasBase).map(x=>x.name),["Other"]);
 assert.equal(setScreen.catalogDualSetShortlist(aliasPools,collision,aliasBase).rows.length,0);
+const triplePools=new Map([
+ ["頭部",[tierItem(201,"A",9),tierItem(202,"D",12)]],
+ ["胸部",[tierItem(203,"B alias",8),tierItem(204,"D",11)]],
+ ["戒指",[tierItem(205,"C",7),tierItem(206,"",10),tierItem(207,"",9)]]
+]);
+const tripleBase=[{...triplePools.get("頭部")[1],slot:"頭部"},{...triplePools.get("胸部")[1],slot:"胸部"},...triplePools.get("戒指").slice(1).map(p=>({...p,slot:"戒指"}))];
+const tripleEffects=[{name:"A",bonuses:[{pieces:1}]},{name:"B",alternativeName:"B alias",bonuses:[{pieces:1}]},{name:"C",bonuses:[{pieces:1}]},{name:"D",bonuses:[{pieces:1},{pieces:2}]}];
+const tripleBefore=JSON.stringify([...triplePools]);
+const tripleScan=setScreen.catalogTripleSetShortlist(triplePools,tripleEffects,tripleBase);
+const tripleABC=tripleScan.rows.find(x=>x.sets.map(s=>s.name).sort().join(",")==="A,B,C");
+assert.ok(tripleABC);assert.equal(tripleABC.total,34);assert.equal(tripleABC.required,8);
+assert.deepEqual(tripleABC.activation.gained,[{name:"A",pieces:1},{name:"B",pieces:1},{name:"C",pieces:1}]);
+assert.deepEqual(tripleABC.activation.lost,[{name:"D",pieces:1},{name:"D",pieces:2}]);
+assert.equal(tripleABC.picks.length,tripleBase.length);
+assert.equal(JSON.stringify([...triplePools]),tripleBefore);
+assert.equal(setScreen.catalogTripleSetShortlist(triplePools,tripleEffects,tripleBase,13).rows.length,0);
+assert.equal(setScreen.catalogTripleSetShortlist(triplePools,[...tripleEffects,{name:"E",alternativeName:"B alias",bonuses:[{pieces:1}]}],tripleBase).rows.some(r=>r.sets.some(s=>s.name==="B")),false);
+assert.equal(multiSet.catalogMultiSetAlternative(triplePools,[{name:"A",minimum:1},{name:"B alias",minimum:1},{name:"C",minimum:1}],tripleBase).total,34);
+assert.equal(multiSet.catalogMultiSetAlternative(triplePools,[{name:"A",minimum:1},{name:"B alias",minimum:1},{name:"C",minimum:2}],tripleBase),null);
+// Compare three-set exact-coverage DP with literal enumeration, including
+// two jewelry positions and mutually exclusive rewards.
+for(let seed=0;seed<30;seed++){
+ const groups=["頭部","胸部","飾品"],names=["A","B","C"],pools=new Map(groups.map((slot,i)=>[slot,Array.from({length:5},(_,j)=>tierItem(i===2&&j<2?13965+j:300+i*10+j,names[(seed+i+j)%3],1+(seed*7+i*11+j*13)%31))]));
+ const cover=groups.flatMap(slot=>pools.get(slot).slice(0,slot==="飾品"?2:1).map(p=>({...p,slot})));
+ let brute=-Infinity;
+ for(const h of pools.get("頭部"))for(const c of pools.get("胸部"))for(let i=0;i<5;i++)for(let j=i+1;j<5;j++){
+  if(i===0&&j===1)continue;
+  const rows=[h,c,pools.get("飾品")[i],pools.get("飾品")[j]];
+  if(names.every(name=>rows.some(p=>p.item.item_set===name)))brute=Math.max(brute,rows.reduce((n,p)=>n+p.score.total,0));
+ }
+ const actual=multiSet.catalogMultiSetAlternative(pools,names.map(name=>({name,minimum:1})),cover);
+ assert.equal(actual?.total??-Infinity,brute);
+}
+console.log("PASS: three-set screening, aliases, lost activation thresholds, and exhaustive coverage comparisons");
 const aliasIndex=new Function(section("function catalogSetName(","function catalogSetPools(")+";return {catalogSetAliasIndex,catalogSetCanonicalItem};")();
 const knownAlias=aliasIndex.catalogSetAliasIndex(aliasEffects);
 assert.equal(aliasIndex.catalogSetCanonicalItem({item_set:" Alias "},knownAlias).item_set,"Primary");
