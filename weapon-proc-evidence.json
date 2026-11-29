@@ -156,10 +156,21 @@
     "strength": 18,
     "stamina": 17,
     "critRating": 28,
-    "dps": 56.6,
+    "dps": 56.5,
     "requiredLevel": 55,
-    "source": "https://metabot.gg/zh_TW/wow-forever/items/category/two-handed-maces",
-    "effect": null,
-    "availability": "guild report: Alliance vendor available"
+    "source": "https://foreverdiff.com/items/the-unstoppable-force-19323/",
+    "effect": "擊中時：使目標昏迷 1 秒。",
+    "availability": "guild report: Alliance vendor available",
+    "itemId": 19323,
+    "clientBuild": "1.60.1.71139",
+    "minDamage": 152,
+    "maxDamage": 255,
+    "speed": 3.6,
+    "spellId": 23454,
+    "crossChecks": [
+      "https://www.wowhead.com/forever/item=19323/the-unstoppable-force",
+      "https://foreverchanges.pro/item/19323/the-unstoppable-force"
+    ],
+    "note": "部分第三方資料顯示 153–255、56.6 DPS；採多數來源一致的 152–255、56.5 DPS。台服觸發率、內置冷卻及形態個別資格尚未確認；擊暈不等於直接傷害。"
   }
 }
