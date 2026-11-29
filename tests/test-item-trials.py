@@ -97,4 +97,20 @@ class Trials(unittest.TestCase):
         self.assertEqual(rows[-1][0]["n"],7)
         self.assertEqual(m.round_robin_jobs([]),[])
 
+    def test_admitted_pair_uses_two_eligible_items_not_unverified_reference(self):
+        gear=[{} for _ in range(17)];gear[0]={"id":1,"enchant":7};gear[2]={"id":5}
+        req={"raid":{"parties":[{"players":[{"equipment":{"items":gear},"rotation":{"type":"TypeAPL"}}]}]}}
+        meta={"items":{str(i):[1 if i!=5 else 3,0,0,2,0,60] for i in range(1,6)},"setIds":{str(i):0 for i in range(1,6)},"baselineItems":{str(i):["Item "+str(i),60+i,3,""] for i in range(1,6)}}
+        def item(i,sid="spec-1",**kw):
+            return {"id":i,"item_class":"Armor","slot":"Head","subclass":"Leather","source_summary":"fixture","allowedSpecs":[sid],"quality":3,**kw}
+        r,a,b=m.candidate_plans(req,"spec-1",[item(2),item(3),item(4,"spec-2")],[item(4,nativeResearchOnly=True)],meta,admitted_pair=True)[0]
+        self.assertEqual((r["baseId"],r["itemId"],r["referenceItemId"]),(2,3,1))
+        self.assertTrue(r["admittedPair"]);self.assertFalse(r["researchCandidate"])
+        ga=m.sets.player(a)["equipment"]["items"];gb=m.sets.player(b)["equipment"]["items"]
+        self.assertEqual([i for i in range(17) if ga[i]!=gb[i]],[0])
+        self.assertEqual(ga[0],{"id":2});self.assertEqual(gb[0],{"id":3})
+        self.assertEqual(m.candidate_plans(req,"spec-1",[item(2)],[item(3,nativeResearchOnly=True)],meta,admitted_pair=True),[])
+        self.assertEqual(m.candidate_plans(req,"spec-1",[item(2),item(2)],[],meta,admitted_pair=True),[])
+        self.assertEqual(m.candidate_plans(req,"spec-1",[item(1),item(2)],[],meta,admitted_pair=True)[0][0]["baseId"],1)
+
 if __name__=="__main__":unittest.main()
