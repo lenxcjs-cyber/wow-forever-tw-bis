@@ -1546,6 +1546,14 @@ assert.deepEqual(hitArmorTieIds(hitArmorTiePlan.groups.flatMap(g=>g.picks)),[994
 assert.deepEqual(hitArmorTieIds(setScreen.catalogExactSetPlans(hitArmorTiePools,"HitA",2).get(2).picks),[9940,9941,9942,9943]);
 assert.deepEqual(hitArmorTieIds(multiSet.catalogMultiSetAlternative(hitArmorTiePools,[{name:"HitA",minimum:2}]).picks),[9940,9941,9942,9943]);
 assert.equal(hitArmorTiePlan.total,40);
+const coverageRecords=[itemForPlan(9950,"Head","Plate",20,{hit:0}),itemForPlan(9951,"Head","Plate",3,{hit:10}),itemForPlan(9952,"Chest","Plate",-30,{hit:10})];
+const coverageWeights={"敏捷":1,"命中等級":1};
+const coverageBase=expansion.catalogArmorPlan(hitSpec,coverageRecords,planProf,coverageWeights);
+const coveragePicks=coverageBase.groups.flatMap(g=>g.picks.map(p=>({...p,slot:g.slot})));
+const coverageHigh=expansion.catalogArmorPlan(hitSpec,coverageRecords,planProf,{"敏捷":1,"命中等級":4},{hitBaselineWeights:coverageWeights,hitArmorCoverage:coveragePicks});
+assert.equal(coverageHigh.filled,coverageBase.filled);
+assert.deepEqual(hitArmorTieIds(coverageHigh.groups.flatMap(g=>g.picks)),[9951]);
+
 assert.deepEqual(hitArmorTieIds(expansion.catalogArmorPlan(hitSpec,hitArmorTieRecords,planProf,hitTrial).groups.flatMap(g=>g.picks)),[9930,9931,9932,9942]);
 
 const onlyHitWeapons=[weaponForPlan(9911,"Main Hand","One-Handed Sword",40,{hit:8}),weaponForPlan(9912,"Off Hand","One-Handed Sword",30,{hit:4})];
@@ -1563,6 +1571,9 @@ const hitPick=(hit,total)=>({item:{hit},score:{total}});
 assert.deepEqual(hitScenario([hitPick(20,100)],15,5,2,0),{hit:20,needed:10,shortfall:0,excess:10,total:80});
 assert.deepEqual(hitScenario([hitPick("20",100)],15,5,2,0),{hit:20,needed:10,shortfall:0,excess:10,total:80});
 assert.deepEqual(hitScenario([hitPick(" 20.5 ",101)],15,5,2,0),{hit:20.5,needed:10,shortfall:0,excess:10.5,total:80});
+for(const value of [".5","+0.5","0.5","0.50"])assert.deepEqual(hitScenario([hitPick(value,10)],1,0,2,0),{hit:0.5,needed:1,shortfall:0.5,excess:0,total:10});
+assert.deepEqual(hitScenario([hitPick("10.",20)],5,0,2,0),{hit:10,needed:5,shortfall:0,excess:5,total:10});
+
 for(const bad of [true,[],{}, "", "0x10", "1e2", -1, Infinity])assert.equal(hitScenario([hitPick(bad,100)],15,5,2,0),null);
 assert.equal(hitScenario([hitPick(1e308,1e308)],15,5,2,0),null);
 console.log("PASS: zero-hit weight preserves eligible armor and weapon coverage; rejects invalid hit numbers");

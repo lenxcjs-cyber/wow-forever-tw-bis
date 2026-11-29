@@ -1000,7 +1000,8 @@ function catalogPlanSourceAllowed(x,options={}){
 const catalogArmorGroups=[["頭部",1],["頸部",1],["肩部",1],["背部",1],["胸部",1],["手腕",1],["手部",1],["腰部",1],["腿部",1],["腳部",1],["戒指",2],["飾品",2]];
 function catalogArmorPlan(spec,records,prof,weights,options={}){
  const pools=catalogSetPools(spec,records,prof,weights,options);
- const groups=catalogArmorGroups.map(([slot,count])=>{
+ const groups=catalogArmorGroups.map(([slot,maxCount])=>{
+  const count=options.hitArmorCoverage?Math.min(maxCount,options.hitArmorCoverage.filter(p=>p.slot===slot).length):maxCount;
   const rows=pools.get(slot).filter(p=>p.score.total>0||p.hitZeroEligible);
   return {slot,count,eligible:rows.length,picks:catalogCompatiblePicks(rows,count)};
  });
@@ -1563,12 +1564,17 @@ function catalogHitZeroEligible(item,position,score,baselineWeights){
  const original=catalogWeaponScore(item,position,baselineWeights);
  return !original.incomplete&&Number.isFinite(original.total)&&original.total>0;
 }
+function catalogHitRating(item){
+ const raw=item?.hit??0;
+ if(!(typeof raw==="number"||typeof raw==="string"&&/^\+?(?:\d+(?:\.\d*)?|\.\d+)$/.test(raw.trim())))return null;
+ const v=Number(raw);return Number.isFinite(v)&&v>=0?v:null;
+}
 function catalogHitScenarioScore(picks,cap,other,weight,after){
  if(![cap,other,weight,after].every(Number.isFinite)||cap<0||other<0||weight<0||after<0||after>weight)return null;
  let hit=0,total=0;
  for(const p of picks){
-  const raw=p.item.hit??0,v=Number(raw),score=p.score.total;
-  if(!(typeof raw==="number"||typeof raw==="string"&&/^\d+(?:\.\d+)?$/.test(raw.trim()))||!Number.isFinite(v)||v<0||!Number.isFinite(score))return null;
+  const v=catalogHitRating(p.item),score=p.score.total;
+  if(v===null||!Number.isFinite(score))return null;
   hit+=v;total+=score;
  }
  const needed=Math.max(0,cap-other),effective=Math.min(hit,needed),excess=Math.max(0,hit-needed);
@@ -1602,17 +1608,19 @@ function catalogHitScenarioView(spec,data,weights,options){
   out.replaceChildren();
   const c=cap.valueAsNumber,o=other.valueAsNumber,a=after.valueAsNumber,w=Number(weights["命中等級"]||0);
   if(![c,o,a,w].every(Number.isFinite)||c<0||o<0||a<0||a>100||w<=0){out.append(node("p","請輸入有效命中等級，並先在配裝試算設定正的命中等級權重。"));return;}
-  const results=[],seen=new Set();let baselineWeapon=null;
+  const results=[],seen=new Set();let baselineWeapon=null,baselineArmor=null;
+  const records=data.items.filter(item=>catalogHitRating(item)!==null),invalidCount=data.items.length-records.length;
   const setName=setChoice.value,required=Number(setPieces.value);
   if(setName&&(!Number.isInteger(required)||required<2||required>14)){out.append(node("p","請輸入合法套裝件數（2–14）。"));return;}
   for(const factor of [...new Set([1,0,a/100,0.25,0.5,0.75,1.5,2,4])]){
-   const trial={...weights,"命中等級":w*factor},trialOptions=factor===1?options:{...options,hitBaselineWeights:weights,hitMeleeCoverage:catalogHitCoverage(baselineWeapon?.melee?.picks||[]),hitExtraCoverage:!!baselineWeapon?.extra.length},armor=catalogArmorPlan(spec,data.items,data.prof,trial,trialOptions),weapon=catalogWeaponPlan(spec,data.items,data.prof,trial,trialOptions);
-   if(factor===1)baselineWeapon=weapon;
+   const trial={...weights,"命中等級":w*factor},trialOptions=factor===1?options:{...options,hitBaselineWeights:weights,hitArmorCoverage:baselineArmor,hitMeleeCoverage:catalogHitCoverage(baselineWeapon?.melee?.picks||[]),hitExtraCoverage:!!baselineWeapon?.extra.length},armor=catalogArmorPlan(spec,records,data.prof,trial,trialOptions),weapon=catalogWeaponPlan(spec,records,data.prof,trial,trialOptions);
    const armorPicks=armor.groups.flatMap(g=>g.picks.map(p=>({...p,slot:g.slot,position:g.slot})));
+   if(factor===1){baselineWeapon=weapon;baselineArmor=armorPicks;}
    const plans=[{armor:armorPicks,label:"無套裝限制"}];
-   if(setName){const pools=catalogSetPools(spec,data.items,data.prof,trial,trialOptions),max=catalogSetOptions(pools).find(x=>x[0]===setName)?.[1]||0;if(max>=required){const exact=catalogExactSetPlans(pools,setName,max,armorPicks);for(const [n,plan] of exact)if(n>=required)plans.push({armor:plan.picks.map(p=>({...p,position:p.slot})),label:setName+" "+n+" 件"});}}
+   if(setName){const pools=catalogSetPools(spec,records,data.prof,trial,trialOptions),max=catalogSetOptions(pools).find(x=>x[0]===setName)?.[1]||0;if(max>=required){const exact=catalogExactSetPlans(pools,setName,max,baselineArmor);for(const [n,plan] of exact)if(n>=required)plans.push({armor:plan.picks.map(p=>({...p,position:p.slot})),label:setName+" "+n+" 件"});}}
    for(const plan of plans){
    const picks=[...plan.armor,...(weapon.melee?.picks||[]),...weapon.extra];
+   if(!picks.length)continue;
    const key=picks.map(p=>p.position+":"+p.item.id).sort().join("|");if(seen.has(key))continue;
    try{catalogHitEquipment(picks);}catch(e){continue;}
    const base=picks.map(p=>({...p,score:catalogWeaponScore(p.item,p.position,weights)}));if(base.some(p=>p.score.incomplete))continue;
@@ -1620,6 +1628,7 @@ function catalogHitScenarioView(spec,data,weights,options){
    }
   }
   const original=results.find(x=>x.factor===1&&x.label==="無套裝限制"),comparable=results.filter(x=>original&&x.coverage===original.coverage&&(!setName||x.setCount>=required)).sort((a,b)=>b.score.total-a.score.total);
+  if(invalidCount)out.append(node("p","全目錄有 "+invalidCount+" 件命中數值格式不合法，已排除於此命中情境（不視為零命中）。","gt-stat-warning"));
   if(!comparable.length){out.append(node("p",setName?"在相同裝備欄覆蓋與目前來源限制下，找不到符合指定套裝件數的方案。":"缺少可比較的面板方案。"));return;}
   add(out,node("p","已比較 "+comparable.length+" 套相同裝備欄覆蓋的候選（雙手佔兩手）；"+(setName?"指定套裝 "+zhDisplay(setName)+" 至少 "+required+" 件；尚未加入套裝效果分數。":"")+"僅為有限權重情境搜尋，非全域最優。未計套裝、觸發、命中百分比或實戰循環；不替換原配裝。","gt-muted"));
   for(const [i,x] of comparable.entries()){
