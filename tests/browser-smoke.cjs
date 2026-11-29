@@ -688,6 +688,8 @@ const server=http.createServer((req,res)=>{
   await lab.getByText("治療需求、有效治療與溢補（假設模型）",{exact:true}).first().click();
   assert.ok(await lab.getByText(/累積治療需求/).first().isVisible());
   console.log("PASS: native JSON and SIML display, all-spec coverage, multi-target and healer role comparison");
+  const beforeBlueSpec=await spec.inputValue(),beforeBlueBuild=await build.inputValue();
+  assert.equal(beforeBlueSpec,"spec-28","healer scenario must remain selected before entering blue mode");
   await page.locator("#gt-mode-blue").click();
   for(const selector of ["#class-select","#spec-select","#gt-build-bar","#guild-tools .gt-tabs"]){assert.equal(await page.locator(selector).isVisible(),false,selector);}
   assert.equal(await page.locator("section.spec:visible").count(),0);
@@ -730,8 +732,8 @@ const server=http.createServer((req,res)=>{
   assert.equal(await bf.locator("#blue-list article").count(),0);
   await page.locator("#gt-mode-class").click();
   await page.locator("#gt-build-select").waitFor({state:"visible"});
-  assert.equal(await spec.inputValue(),"spec-26");
-  assert.equal(await build.inputValue(),"feral_onehand");
+  assert.equal(await spec.inputValue(),beforeBlueSpec,"return from blue mode must preserve the immediately previous spec");
+  assert.equal(await build.inputValue(),beforeBlueBuild,"return from blue mode must preserve the immediately previous build");
   console.log("PASS: inline blue-post view, search and return to unchanged selection");
   await page.goto(origin+"/index.html?view=blue");
   await page.locator("#gt-mode-blue").waitFor({state:"visible"});
