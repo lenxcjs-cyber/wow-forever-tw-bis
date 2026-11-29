@@ -14,6 +14,12 @@ CLASS_IDS={"Warrior":1,"Paladin":2,"Hunter":3,"Rogue":4,"Priest":5,"Shaman":7,"M
 ARMOR={"Warrior":3,"Paladin":3,"Hunter":2,"Shaman":2,"Rogue":1,"Druid":1,"Priest":0,"Mage":0,"Warlock":0}
 ARMOR_ORDER={"Cloth":0,"Leather":1,"Mail":2,"Plate":3}
 PROFESSIONS={0:"ProfessionUnknown",1:"Alchemy",2:"Blacksmithing",3:"Enchanting",4:"Engineering",5:"Herbalism",6:"Inscription",8:"Leatherworking",9:"Mining",10:"Skinning",11:"Tailoring"}
+# Keep the known exclusive quest reward groups aligned with questChoiceGroup in guild-tools.js.
+QUEST_CHOICE_GROUPS=(frozenset((13965,13966,13968)),frozenset(range(272437,272441)),frozenset(range(275968,275985)))
+def quest_choice_conflict(item_id,other_ids):
+    return any(item_id in group and any(other!=item_id and other in group for other in other_ids) for group in QUEST_CHOICE_GROUPS)
+def compatible_gear_ids(ids):
+    return len(ids)==len(set(ids)) and all(len(group.intersection(ids))<=1 for group in QUEST_CHOICE_GROUPS)
 def profession_allowed(registry,player):
     needed=registry.get("requiredProfession")
     if not needed or needed=="ProfessionUnknown":return True
@@ -72,6 +78,8 @@ def slot_candidates(index,slot,subclass,cross_armor=False):
 def set_plan(request,spec_id,items,registry,excluded=(),prepared=None,ep=None):
     p=player(request);gear=p.get("equipment",{}).get("items",[])
     if len(gear)!=17 or p.get("enableItemSwap") or any(x.get("id") for x in p.get("itemSwap",{}).get("items",[]) if isinstance(x,dict)) or '"itemSwap":' in json.dumps(p.get("rotation",{})):return None
+    initial_ids=[num(x.get("id")) for x in gear if x.get("id")]
+    if not compatible_gear_ids(initial_ids):return None
     cls=CLASSES[int(spec_id.split("-")[1])-1]
     index,classes,allowed=prepared if prepared is not None else prepare_catalog(items)
     sets,scatter,class_sets=classes[cls]
@@ -102,7 +110,13 @@ def set_plan(request,spec_id,items,registry,excluded=(),prepared=None,ep=None):
             old=current[i]
             if not old:continue
             old_id=num(old.get("id"));old_set=item_set(old)==name
-            candidates=[x for x in slot_candidates(available,slot,old.get("subclass"),bool(weights)) if (num(x["id"]) not in reserved or num(x["id"])==old_id) and num(x["id"]) not in used]
+            # Reserve both alternatives of earlier positions, so every prefix
+            # remains legal, including adjacent and zero-piece controls.
+            blocked=(reserved-{old_id})|used
+            def compatible(x):
+                candidate_id=num(x["id"])
+                return candidate_id not in blocked and not quest_choice_conflict(candidate_id,blocked)
+            candidates=[x for x in slot_candidates(available,slot,old.get("subclass"),bool(weights)) if compatible(x)]
             if not candidates:continue
             # Prefer role-specific verified partial EP; otherwise nearest item level.
             key=lambda x:(-ep_score(x,weights),abs(num(x.get("item_level"))-num(old.get("item_level"))),-num(x.get("quality")),num(x["id"]))
@@ -111,11 +125,13 @@ def set_plan(request,spec_id,items,registry,excluded=(),prepared=None,ep=None):
             if not old_set and item_set(old):continue # do not remove another set
             if not old_set and (not eligible(old,cls) or allowed is not None and old_id not in allowed):continue # no unverified scatter replacement
             if old_set or weights:
-                alternatives=[x for x in slot_candidates(scatter,slot,old.get("subclass"),bool(weights)) if num(x["id"]) not in reserved|used]
-                if not old_set:alternatives.append(old)
+                alternatives=[x for x in slot_candidates(scatter,slot,old.get("subclass"),bool(weights)) if compatible(x)]
+                if not old_set and compatible(old):alternatives.append(old)
                 if not alternatives:continue
                 loose=min(alternatives,key=key)
-            else:loose=old
+            else:
+                if not compatible(old):continue
+                loose=old
             used.update((num(chosen["id"]),num(loose["id"])))
             positions.append((i,chosen,loose,ep_score(loose,weights)-ep_score(chosen,weights) if weights else abs(num(chosen.get("item_level"))-num(loose.get("item_level")))))
         worn={i for i,x in enumerate(current) if x and item_set(x)==name}
@@ -132,7 +148,9 @@ def set_plan(request,spec_id,items,registry,excluded=(),prepared=None,ep=None):
             req=copy.deepcopy(request);g=player(req)["equipment"]["items"]
             for rank,(i,yes,no,_) in enumerate(positions):
                 g[i]={"id":num((yes if rank<count else no)["id"])}
+            if not compatible_gear_ids([num(x.get("id")) for x in g if x.get("id")]):break
             cases.append((count,req))
+        if len(cases)!=1+len(possible)+len(adjacent):continue
         return {"name":name,"setId":registered.get("id"),"source":registered.get("source"),"thresholds":possible,"registeredThresholds":thresholds,"adjacentCounts":adjacent,"cases":cases,"positions":[i for i,_,_,_ in positions],"crossArmor":bool(weights),"requiredProfession":registered.get("requiredProfession"),"epProfile":{k:ep[k] for k in ("label","source","declaration","catalogWeights","omitted") if k in ep} if weights else None,"items":[{"slot":SLOTS[i],"position":i,"setId":num(yes["id"]),"scatterId":num(no["id"]),"setArmor":yes.get("subclass"),"scatterArmor":no.get("subclass"),"setScore":ep_score(yes,weights) if weights else None,"scatterScore":ep_score(no,weights) if weights else None} for i,yes,no,_ in positions]}
     return None
 

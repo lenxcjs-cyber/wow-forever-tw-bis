@@ -59,6 +59,16 @@ class BatchValidation(unittest.TestCase):
                 batch.get_player(data["cases"][1]["request"])["equipment"]["items"][1]=item
                 with self.assertRaises(ValueError):
                     batch.validate(data)
+    def test_all_known_exclusive_groups(self):
+        for first,second,slot in ((13965,13968,12),(272437,272440,12),(275968,275984,10)):
+            with self.subTest(first=first):
+                data=fixture()
+                gear=batch.get_player(data["cases"][1]["request"])["equipment"]["items"]
+                gear[slot]={"id":first};gear[slot+1]={"id":second}
+                with self.assertRaisesRegex(ValueError,"exclusive"):batch.validate(data)
+                gear[slot+1]={"id":12345}
+                self.assertEqual(len(batch.validate(data)[1]),2)
+
     def test_exclusive_quest_trinkets(self):
         data=fixture()
         gear=batch.get_player(data["cases"][1]["request"])["equipment"]["items"]

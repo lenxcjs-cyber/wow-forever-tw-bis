@@ -18,6 +18,12 @@ SCENARIOS={"guild-50k":(60,50000,1,60),"guild-boss":(63,300000,1,180),"guild-5x5
 FIELDS="dpsWarrior dpsWarrior protectionWarrior holyPaladin protectionPaladin retributionPaladin hunter hunter hunter rogue rogue rogue healerPriest healerPriest dpsPriest elementalShaman enhancementShaman restorationShaman mage mage mage warlock warlock warlock balanceDruid feralCatDruid feralBearDruid restorationDruid".split()
 TANKS={"spec-3","spec-5","spec-27"}
 HEALS={"spec-4","spec-13","spec-14","spec-18","spec-28"}
+# Keep the known exclusive quest reward groups aligned with questChoiceGroup in guild-tools.js.
+QUEST_CHOICE_GROUPS=(frozenset((13965,13966,13968)),frozenset(range(272437,272441)),frozenset(range(275968,275985)))
+def quest_choice_conflict(item_id,other_ids):
+    return any(item_id in group and any(other!=item_id and other in group for other in other_ids) for group in QUEST_CHOICE_GROUPS)
+def compatible_gear_ids(ids):
+    return len(ids)==len(set(ids)) and all(len(group.intersection(ids))<=1 for group in QUEST_CHOICE_GROUPS)
 def finite(v):return type(v) in (int,float) and math.isfinite(v)
 def get_player_position(request):
     if not isinstance(request,dict) or type(request.get("type")) is bool or request.get("type") not in (1,"SimTypeIndividual"):raise ValueError("Requires individual simulation")
@@ -118,7 +124,7 @@ def validate(data,metadata=None):
         if not isinstance(gear,list) or any(not isinstance(x,dict) for x in gear):raise ValueError("Invalid equipment")
         if len(gear)!=17 or any(type(x.get("id",0)) is not int or not 0<=x.get("id",0)<=999999999 for x in gear):raise ValueError("Invalid equipment")
         ids=[x["id"] for x in gear if x.get("id",0)>0]
-        if len(ids)!=len(set(ids)) or len({13965,13966,13968}.intersection(ids))>1:raise ValueError("Duplicate or exclusive equipment")
+        if not compatible_gear_ids(ids):raise ValueError("Duplicate or exclusive equipment")
         if any(not x.get("id",0) and any(x.get(k,0)!=0 for k in ("enchant","randomSuffix")) for x in gear):raise ValueError("Empty equipment slot has modifiers")
         if any(set(x)-{"id","enchant","randomSuffix"} for x in gear):raise ValueError("Unexpected equipment fields")
         if any(type(x.get(k,0)) is not int or not (0 if k=="enchant" else -2147483647)<=x.get(k,0)<=2147483647 for x in gear for k in ("enchant","randomSuffix")):raise ValueError("Invalid enchant or suffix")

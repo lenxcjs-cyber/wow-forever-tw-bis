@@ -228,6 +228,30 @@ class PresetTests(unittest.TestCase):
             self.assertEqual(len(set(ids)),2)
             self.assertEqual(sum(i in (1,2) for i in ids),count)
 
+    def test_set_trials_exclusive_reward_groups(self):
+        loader=importlib.util.spec_from_file_location("set_trials",SCRIPT.with_name("run-set-trials.py"))
+        sets=importlib.util.module_from_spec(loader);loader.loader.exec_module(sets)
+        def item(i,slot,name="",strength=0):
+            return {"id":i,"slot":slot,"item_class":"Armor","subclass":"Miscellaneous","item_set":name,"source_summary":"fixture","item_level":60,"quality":3,"required_level":60,"strength":strength}
+        for first,second,third,slot,positions in ((13965,13966,13968,"Trinket",(12,13)),(272437,272438,272439,"Trinket",(12,13)),(275968,275969,275984,"Finger",(10,11))):
+            with self.subTest(group=first):
+                items=[item(1,slot,"Fixture"),item(2,slot,"Fixture"),item(first,slot,strength=100),item(second,slot,strength=90),item(third,slot,strength=80),item(3,slot,strength=10)]
+                gear=[{} for _ in range(17)]
+                gear[positions[0]]={"id":1};gear[positions[1]]={"id":2}
+                req={"raid":{"parties":[{"players":[{"equipment":{"items":gear},"rotation":{"type":"TypeAPL"}}]}]}}
+                registry=[{"name":"Fixture","bonuses":[{"pieces":2}]}]
+                plan=sets.set_plan(req,"spec-1",items,registry,ep={"catalogWeights":{"strength":1}})
+                self.assertIsNotNone(plan)
+                self.assertEqual([n for n,_ in plan["cases"]],[0,2,1])
+                for n,r in plan["cases"]:
+                    ids=[x["id"] for x in sets.player(r)["equipment"]["items"] if x.get("id")]
+                    self.assertTrue(sets.compatible_gear_ids(ids))
+                    self.assertEqual(sum(i in (1,2) for i in ids),n)
+                    if n==0:self.assertEqual(set(ids),{first,3})
+                self.assertIsNone(sets.set_plan(req,"spec-1",[x for x in items if x["id"]!=3],registry,ep={"catalogWeights":{"strength":1}}))
+                gear[positions[0]]={"id":first};gear[positions[1]]={"id":second}
+                self.assertIsNone(sets.set_plan(req,"spec-1",items,registry))
+
     def test_guild_standard_targets(self):
         source={"player":{"rotation":{"type":"TypeAPL"},"inFrontOfTarget":True},"encounter":{"duration":180,"targets":[{}]},"debuffs":{"sunderArmor":True,"curseOfElements":True,"judgementOfWisdom":True}}
         request=mod.direct_request(source)
