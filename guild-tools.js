@@ -1283,6 +1283,12 @@ function nativeSetTrialView(parent,id){
  nativeSetTrialsPromise.then(data=>{
   if(!c.isConnected)return;
   const trials=data?.trials.filter(t=>t?.spec===id)||[];
+  if(Array.isArray(data?.planning)){
+   const rows=data.planning.filter(x=>x?.spec===id&&Object.hasOwn(guildScenarios,x.scenario)&&["requestsExamined","planningErrors","plans"].every(k=>Number.isSafeInteger(x[k])&&x[k]>=0));
+   for(const r of rows){const cohort=trials.filter(t=>t.scenario===r.scenario),success=cohort.reduce((n,t)=>n+(Array.isArray(t.cases)?t.cases.length:0),0),failed=cohort.reduce((n,t)=>n+(Array.isArray(t.failed)?t.failed.length:0),0);
+    c.append(node("p",guildScenarios[r.scenario].label+"｜"+(!r.requestsExamined?"無可用原生基準請求":!r.plans?"未找到可行的合資格套裝／散件對照":r.plans+" 組規劃；成功 "+success+" 案例，失敗 "+failed+" 案例")+(r.planningErrors?"；規劃錯誤 "+r.planningErrors:""),"gt-muted"));}
+   if(data.stopReason==="time_budget"||data.stopReason==="blocked_controls")c.append(node("p",data.stopReason==="time_budget"?"已達本次運算時間上限，未完成案例不列排名。":"部分0件對照未成功，相關門檻未執行。","gt-stat-warning"));
+  }
   if(!trials.length){c.append(node("p","此專精尚無已產出的原生套裝對照；不以假設收益判定 BiS。","gt-muted"));return;}
   const role=combatRole(id);
   for(const t of trials){

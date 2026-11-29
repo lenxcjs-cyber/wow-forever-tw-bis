@@ -139,10 +139,13 @@ def set_plan(request,spec_id,items,registry,excluded=(),prepared=None,ep=None):
             if old_set and not any(num(x["id"])==old_id for x in candidates):continue
             chosen=old if old_set else min(candidates,key=key)
             if not old_set and item_set(old):continue # do not remove another set
-            if not old_set and (not eligible(old,cls) or allowed is not None and old_id not in allowed):continue # no unverified scatter replacement
-            if old_set or weights:
+            # The original non-set item is only a positional reference.
+            # Both tested alternatives may be admitted even if that original
+            # item is not. Never use the unadmitted item as the control.
+            old_admitted=eligible(old,cls) and (allowed is None or old_id in allowed)
+            if old_set or weights or not old_admitted:
                 alternatives=[x for x in slot_candidates(scatter,slot,old.get("subclass"),bool(weights)) if compatible(x)]
-                if not old_set and compatible(old):alternatives.append(old)
+                if not old_set and old_admitted and compatible(old):alternatives.append(old)
                 if not alternatives:continue
                 loose=min(alternatives,key=key)
             else:
@@ -220,6 +223,7 @@ def run(cli,root,site):
     coverage=batch.load_effect_coverage(site/"engine-effect-coverage.json")
     metadata=set_trial_metadata(site)
     results=[];jobs=[];seen=set();prepared=prepare_catalog(catalog["items"],admitted["items"]);ep_by_spec={}
+    planning={f"spec-{i}:{scenario}":{"spec":f"spec-{i}","scenario":scenario,"requestsExamined":0,"planningErrors":0,"plans":0} for i in range(1,29) for scenario in ("guild-boss","guild-50k","guild-5x50k")}
     try:
         ep=read("ep-presets.json")
         if ep.get("commit")==mod.COMMIT:
@@ -231,6 +235,8 @@ def run(cli,root,site):
         sid=case.get("spec");scenario=case.get("scenario");file=case.get("requestFile")
         if scenario not in order or not isinstance(sid,str) or sid not in {"spec-"+str(i) for i in range(1,29)} or not file or (sid,scenario) in seen:continue
         if not isinstance(file,str) or not file.startswith("combat-requests/"+sid+"-") or ".." in file:continue
+        diagnostic=planning[sid+":"+scenario]
+        diagnostic["requestsExamined"]+=1
         try:
             request=read(file);excluded=set()
             for rank in range(3):
@@ -239,13 +245,17 @@ def run(cli,root,site):
                 excluded.add(plan["name"])
                 row={"spec":sid,"scenario":scenario,"setName":plan["name"],"setId":plan["setId"],"source":plan["source"],"thresholds":plan["thresholds"],"registeredThresholds":plan["registeredThresholds"],"adjacentCounts":plan["adjacentCounts"],"positions":plan["positions"],"items":plan["items"],"epProfile":plan["epProfile"],"crossArmor":plan["crossArmor"],"requiredProfession":plan["requiredProfession"],"baseLabel":case.get("label"),"candidateRank":rank,"cases":[],"failed":[]}
                 row["acquisitionScope"]="current-phase replacements; unchanged baseline items may be unverified"
-                results.append(row);jobs.append((row,plan["cases"]))
+                results.append(row);jobs.append((row,plan["cases"]));diagnostic["plans"]+=1
             if excluded:seen.add((sid,scenario))
-        except (ValueError,KeyError,TypeError,OSError):continue
+        except (ValueError,KeyError,TypeError,OSError):
+            diagnostic["planningErrors"]+=1
+            continue
     start=time.monotonic()
-    def save(finished=False):
+    planned_cases=sum(len(cases) for _,cases in jobs)
+    print("Set trial planning:",json.dumps({"admittedItems":len(allowed_ids),"plans":len(jobs),"plannedCases":planned_cases,"requestsExamined":sum(x["requestsExamined"] for x in planning.values()),"planningErrors":sum(x["planningErrors"] for x in planning.values())}),flush=True)
+    def save(finished=False,stop_reason=""):
         dest=site/"set-trials.json";temp=dest.with_suffix(".tmp")
-        temp.write_text(json.dumps({"commit":mod.COMMIT,"release":mod.RELEASE,"catalogBuild":catalog["meta"].get("client_build"),"acquisitionAdmission":"tomb-acquisition-admitted/1","effectCoverageCommit":mod.COMMIT if coverage is not None else None,"scope":"同部位原生套裝控制比較；有上游EP時依可核對的部分面板權重挑選合法跨甲散件，否則同護甲類型、接近物品等級；替換件須通過當前階段取得初審，未變更基準裝備仍可能未驗證；每專精遭遇最多3套候選，不代表全目錄最佳散件或完整BiS。","finished":finished,"elapsedSeconds":round(time.monotonic()-start,1),"trials":results},ensure_ascii=False,allow_nan=False),encoding="utf-8");temp.replace(dest)
+        temp.write_text(json.dumps({"commit":mod.COMMIT,"release":mod.RELEASE,"catalogBuild":catalog["meta"].get("client_build"),"acquisitionAdmission":"tomb-acquisition-admitted/1","effectCoverageCommit":mod.COMMIT if coverage is not None else None,"scope":"同部位原生套裝控制比較；有上游EP時依可核對的部分面板權重挑選合法跨甲散件，否則同護甲類型、接近物品等級；替換件須通過當前階段取得初審，未變更基準裝備仍可能未驗證；每專精遭遇最多3套候選，不代表全目錄最佳散件或完整BiS。","finished":finished,"stopReason":stop_reason,"planning":list(planning.values()),"plannedCases":planned_cases,"successfulCases":sum(len(x["cases"]) for x in results),"failedCases":sum(len(x["failed"]) for x in results),"elapsedSeconds":round(time.monotonic()-start,1),"trials":results},ensure_ascii=False,allow_nan=False),encoding="utf-8");temp.replace(dest)
     save()
     def execute(row,count,request):
         try:
@@ -270,20 +280,23 @@ def run(cli,root,site):
       for scenario in order:
         cohort=[(row,cases) for row,cases in jobs if row["scenario"]==scenario and row["candidateRank"]==rank]
         for row,cases in cohort:
-            if time.monotonic()-start>660:save(True);return
+            if time.monotonic()-start>660:save(False,"time_budget");return
             execute(row,*cases[0])
             if not row["cases"]:continue
             if len(cases)>1 and time.monotonic()-start<=660:execute(row,*cases[1])
         for step in range(2,max((len(row["thresholds"])+1 for row,_ in cohort),default=0)):
             for row,cases in cohort:
-                if time.monotonic()-start>660:save(True);return
+                if time.monotonic()-start>660:save(False,"time_budget");return
                 if step<=len(row["thresholds"]) and any(c["pieces"]==0 for c in row["cases"]):execute(row,*cases[step])
       # Additional adjacent-count trials follow all three encounters for this rank.
       for scenario in order:
         for row,cases in jobs:
             if row["scenario"]!=scenario or row["candidateRank"]!=rank or not any(c["pieces"]==0 for c in row["cases"]):continue
             for count,request in cases[len(row["thresholds"])+1:]:
-                if time.monotonic()-start>660:save(True);return
+                if time.monotonic()-start>660:save(False,"time_budget");return
                 execute(row,count,request)
-    save(True)
+    attempted=sum(len(x["cases"])+len(x["failed"]) for x in results)
+    # A failed zero-piece control blocks later thresholds; those are not completed.
+    save(attempted==planned_cases,"" if attempted==planned_cases else "blocked_controls")
+    print("Set trial results:",json.dumps({"planned":planned_cases,"successful":sum(len(x["cases"]) for x in results),"failed":sum(len(x["failed"]) for x in results),"attempted":attempted}),flush=True)
 if __name__=="__main__":run(*sys.argv[1:])

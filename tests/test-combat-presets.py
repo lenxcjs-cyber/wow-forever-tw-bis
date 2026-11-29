@@ -235,6 +235,30 @@ class PresetTests(unittest.TestCase):
         sets.player(swapped)["enableItemSwap"]=True
         self.assertIsNone(sets.set_plan(swapped,"spec-1",items,registry))
 
+    def test_unadmitted_original_can_be_replaced_by_two_admitted_controls(self):
+        loader=importlib.util.spec_from_file_location("set_trials",SCRIPT.with_name("run-set-trials.py"))
+        sets=importlib.util.module_from_spec(loader);loader.loader.exec_module(sets)
+        def item(i,slot,name="",strength=0):
+            return {"id":i,"slot":slot,"item_class":"Armor","subclass":"Plate","item_set":name,"source_summary":"fixture","item_level":60,"quality":3,"required_level":60,"strength":strength}
+        items=[item(1,"Head",strength=999),item(2,"Shoulder",strength=999),item(3,"Head","Fixture",10),item(4,"Shoulder","Fixture",10),item(5,"Head",strength=5),item(6,"Shoulder",strength=5)]
+        gear=[{} for _ in range(17)];gear[0]={"id":1,"enchant":99};gear[2]={"id":2,"enchant":99}
+        req={"raid":{"parties":[{"players":[{"equipment":{"items":gear},"rotation":{"type":"TypeAPL"}}]}]}}
+        original=mod.copy.deepcopy(req)
+        registry=[{"name":"Fixture","id":99,"bonuses":[{"pieces":2}]}]
+        for ep in (None,{"catalogWeights":{"strength":1}}):
+            with self.subTest(ep=ep):
+                plan=sets.set_plan(req,"spec-1",items,registry,prepared=sets.prepare_catalog(items,items[2:]),ep=ep)
+                self.assertIsNotNone(plan)
+                self.assertEqual(plan["thresholds"],[2])
+                for count,case in plan["cases"]:
+                    actual=sets.player(case)["equipment"]["items"]
+                    self.assertTrue({actual[0]["id"],actual[2]["id"]}<={3,4,5,6})
+                    self.assertTrue(all("enchant" not in actual[i] for i in (0,2)))
+                    self.assertEqual(sum(actual[i]["id"] in (3,4) for i in (0,2)),count)
+                self.assertEqual(req,original)
+                self.assertIsNone(sets.set_plan(req,"spec-1",items,registry,prepared=sets.prepare_catalog(items,items[2:5]),ep=ep))
+                self.assertIsNone(sets.set_plan(req,"spec-1",items,registry,prepared=sets.prepare_catalog(items,items[3:]),ep=ep))
+
     def test_ring_set_adjacent_counts(self):
         loader=importlib.util.spec_from_file_location("set_trials",SCRIPT.with_name("run-set-trials.py"))
         sets=importlib.util.module_from_spec(loader);loader.loader.exec_module(sets)
