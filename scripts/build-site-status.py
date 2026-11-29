@@ -178,8 +178,8 @@ if __name__ == "__main__":
             summary.write("\n### Native data generation and coverage\n\n")
             for key, value in {**data["stages"], **data["coverage"]}.items():
                 summary.write(f"- {key}: {value}\n")
-            summary.write("\\nCounts describe available measurements, not verified final BiS.\\n")
-            summary.write("\\n### BiS evidence by specialization\\n\\n| Spec | References | EP | Theory | Budget | Position categories | Native cases | Failed | 50k / Boss / 5x | Set comparisons |\\n|---|---:|---:|---:|---:|---:|---:|---:|---|---:|\\n")
+            summary.write("\nCounts describe available measurements, not verified final BiS.\n")
+            summary.write("\n### BiS evidence by specialization\n\n| Spec | References | EP | Theory | Budget | Position categories | Native cases | Failed | 50k / Boss / 5x | Set comparisons |\n|---|---:|---:|---:|---:|---:|---:|---:|---|---:|\n")
             for row in data["bisProgress"]["specs"]:
                 sc = row["scenarioCases"]
                 def shown(key):
@@ -187,4 +187,4 @@ if __name__ == "__main__":
                 summary.write("| " + " | ".join([row["spec"], shown("referenceSets"), shown("epProfiles"),
                     shown("theoryCandidates"), shown("budgetCandidates"), shown("positionCategories"),
                     shown("nativeCases"), shown("nativeFailures"),
-                    "/".join(str(sc[k]) for k in ("guild-50k","guild-boss","guild-5x50k")), shown("setComparisons")]) + " |\\n")
+                    "/".join(str(sc[k]) for k in ("guild-50k","guild-boss","guild-5x50k")), shown("setComparisons")]) + " |\n")
