@@ -2573,6 +2573,7 @@ function combatProcVariants(equipment,mode,position,ids){
  if(!["one","two"].includes(mode)||mode==="two"&&["主手","副手"].includes(position)||mode==="one"&&position==="雙手武器")throw Error("目前武器模式與比較手位不符");
  // Strip only the tested slot enchant on both sides. Keep original random suffix and every other slot.
  const baseline=combatEquipmentSpec(combatEquipmentRows(equipment,mode),mode),removedEnchant=baseline.items[index]?.enchant??0;
+ if(!baseline.items[index]?.id)throw Error("特殊武器比較需要已裝備的基準武器");
  delete baseline.items[index].enchant;
  const variants=[],skipped=[];
  for(const id of ids){
@@ -3161,6 +3162,16 @@ function combatActionDelta(a,b,metric,duration){
  for(const [k,x] of am){const y=bm.get(k);if(!x||!y)continue;const delta=(y[metric]-x[metric])/duration;const aRate=x[metric]/duration,bRate=y[metric]/duration;if([delta,aRate,bRate].every(Number.isFinite))out.push({owner:x.owner,kind:x.kind,id:x.id,tag:x.tag,rank:x.rank,passive:x.passive===true,a:aRate,b:bRate,delta});}
  return out.sort((x,y)=>Math.abs(y.delta)-Math.abs(x.delta)).slice(0,40);
 }
+function nativeProcPositionValid(gear,position,meta){
+ const index=({"主手":14,"副手":15,"雙手武器":14,"遠程":16})[position],item=gear?.items?.[index],row=meta?.items?.[item?.id];
+ if(!item?.id||!Array.isArray(row))return false;
+ const [type,hand,weapon,,range]=row;
+ if(position==="遠程")return type===14&&(meta.metadataVersion!==2||[1,2,3,4,5,9].includes(range));
+ if(type!==13||[5,7].includes(weapon))return false; // Holdables and shields are not weapon procs.
+ if(position==="雙手武器")return hand===4;
+ if(position==="主手")return [1,2].includes(hand);
+ return position==="副手"&&[2,3].includes(hand);
+}
 function nativeBrowserBatchJobs(batch,id,meta,n){
  if(batch?.format!=="tomb-guild-batch/1"||batch.commit!==combatPresetCommit||batch.spec!==id||!Array.isArray(batch.cases))throw Error("無效配裝批次");
  const procComparison=combatProcComparisonPolicy(batch.procComparison),keys=combatBatchScenarios(batch.scenarios),expected=batch.cases.length/keys.length,seen=new Set(),jobs=[];
@@ -3184,7 +3195,7 @@ function nativeBrowserBatchJobs(batch,id,meta,n){
   const rows=jobs.filter(x=>x.scenario===k),base=rows.find(x=>x.variant===0);
   if(rows.length!==expected||base?.name!=="原始配裝"||rows.some(x=>signature(x.request)!==signature(base.request)))throw Error("批次比較條件不一致");
   if(procComparison){const index=({"主手":14,"副手":15,"雙手武器":14,"遠程":16})[procComparison.position],gear=combatRequestPlayer(base.request,id).equipment;
-   if(rows.some(x=>{const g=combatRequestPlayer(x.request,id).equipment;if(g.items[index]?.enchant)return true;if(!x.variant)return false;const diff=combatEquipmentDiff(gear,g);return diff.length!==1||diff[0].index!==index||diff[0].before.id===diff[0].after.id;}))throw Error("特殊武器比較須只變更測試手位，且雙方均無附魔");
+   if(rows.some(x=>{const g=combatRequestPlayer(x.request,id).equipment;if(g.items[index]?.enchant||!nativeProcPositionValid(g,procComparison.position,meta))return true;if(!x.variant)return false;const diff=combatEquipmentDiff(gear,g);return diff.length!==1||diff[0].index!==index||diff[0].before.id===diff[0].after.id;}))throw Error("特殊武器比較須只變更測試手位，且雙方均無附魔");
   }
  }
  return jobs.sort((a,b)=>keys.indexOf(a.scenario)-keys.indexOf(b.scenario)||a.variant-b.variant);

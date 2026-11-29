@@ -1286,6 +1286,17 @@ const genuineProc=JSON.parse(JSON.stringify(scopedAB));
 genuineProc.procComparison=procPolicy;
 for(const row of genuineProc.cases){const eq=row.request.raid.parties[0].players[0].equipment;delete eq.items[14].enchant;if(row.variant){eq.items[0]={...nativeGear.items[0]};eq.items[14]={id:13};}}
 assert.equal(nativeImport.nativeBrowserBatchJobs(genuineProc,"spec-1",weaponMeta,200).length,2);
+const mislabeledProc=JSON.parse(JSON.stringify(genuineProc));mislabeledProc.procComparison.position="主手";
+assert.throws(()=>nativeImport.nativeBrowserBatchJobs(mislabeledProc,"spec-1",weaponMeta,200),/特殊武器比較須/);
+const mixedHandProc=JSON.parse(JSON.stringify(genuineProc));mixedHandProc.cases[1].request.raid.parties[0].players[0].equipment.items[14]={id:9};
+assert.throws(()=>nativeImport.nativeBrowserBatchJobs(mixedHandProc,"spec-1",weaponMeta,200),/特殊武器比較須/);
+const oneHandProc=JSON.parse(JSON.stringify(genuineProc));oneHandProc.procComparison.position="主手";
+for(const row of oneHandProc.cases)row.request.raid.parties[0].players[0].equipment.items[14]={id:row.variant?10:9};
+assert.equal(nativeImport.nativeBrowserBatchJobs(oneHandProc,"spec-1",weaponMeta,200).length,2);
+const emptyProc=JSON.parse(JSON.stringify(oneHandProc));emptyProc.cases[0].request.raid.parties[0].players[0].equipment.items[14]={};
+assert.throws(()=>nativeImport.nativeBrowserBatchJobs(emptyProc,"spec-1",weaponMeta,200),/特殊武器比較須/);
+assert.throws(()=>nativeImport.combatProcVariants({items:gearA.items.map((x,i)=>i===15?{}:x)},"one","副手",[11]),/基準武器/);
+
 genuineProc.cases[1].request.raid.parties[0].players[0].equipment.items[14].enchant=99;
 assert.throws(()=>nativeImport.nativeBrowserBatchJobs(genuineProc,"spec-1",weaponMeta,200),/特殊武器比較須/);
 assert.equal(scopedSummary.groups.length,1);
