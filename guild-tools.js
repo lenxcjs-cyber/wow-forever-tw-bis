@@ -2834,12 +2834,29 @@ function combatGuildBatchResults(data,id){
    return {...x,delta,percent:base.metrics[metric]>0?100*delta/base.metrics[metric]:null,uncertainty,tankOK,coverage:combatComparisonCoverage(base,x),confirmed:delta>0&&tankOK&&uncertainty!==null&&delta>uncertainty};
   }).sort((a,b)=>b.metrics[metric]-a.metrics[metric]);
   const best=comparisons.find(x=>x.confirmed)||null;
-  groups.push({key,cfg,rows,base,comparisons,best,coverageQualifiedBest:best?.coverage.status==="no-known-missing"&&comparisons.every(x=>x.coverage.status==="no-known-missing")?best:null});
+  // Beating the original gear is not evidence of beating every alternative.
+  // A unique modeled leader requires a complete, comparable scenario and
+  // a positive conservative pairwise margin against each other candidate.
+  const expected=data.expectedCases==null?null:data.expectedCases/keys.length;
+  const allComparable=expected!==null&&rows.length===expected&&comparisons.length===expected-1&&!!base&&Array.from({length:expected},(_,i)=>i).every(i=>rows.some(x=>x.variant===i));
+  const rivals=best?comparisons.filter(x=>x.variant!==best.variant).map(x=>{
+   const delta=best.metrics[metric]-x.metrics[metric],uncertainty=nativeSetUncertainty(x,best,metric);
+   const tankOK=role!=="tank"||["dtps","death"].every(k=>[x.metrics[k],best.metrics[k]].every(v=>Number.isFinite(v)&&v>=0&&(k!=="death"||v<=1))&&best.metrics[k]<=x.metrics[k]+1e-8);
+   return {variant:x.variant,name:x.name,delta,uncertainty,tankOK,confirmed:Number.isFinite(delta)&&delta>0&&tankOK&&Number.isFinite(uncertainty)&&delta>uncertainty};
+  }):[];
+  const distinctBest=best&&allComparable&&rivals.every(x=>x.confirmed)?best:null;
+  groups.push({key,cfg,rows,base,comparisons,best,allComparable,rivals,distinctBest,coverageQualifiedBest:best?.coverage.status==="no-known-missing"&&comparisons.every(x=>x.coverage.status==="no-known-missing")?best:null});
  }
  if(seen.size!==data.cases.length)throw Error("包含未知遭遇");
  const planned=data.expectedCases??variantNames.size*keys.length,variants=planned/keys.length;
  const complete=[2,3,4,5,6].includes(variants)&&data.cases.length===planned&&groups.every(g=>g.rows.length===variants&&Array.from({length:variants},(_,i)=>i).every(i=>g.rows.some(x=>x.variant===i)));
  return {role,metric,groups,finished:data.finished===true&&complete&&data.expectedCases!=null,expectedCases:data.expectedCases??null,scenarios:keys,procComparison};
+}
+function combatBatchLeaderText(g){
+ if(!g.best)return "尚無可證實高於原裝的候選。";
+ if(!g.allComparable)return "此方案僅已確認高於原裝；預定案例未齊、失敗或條件不可比，不能判定所有候選的勝負。";
+ if(!g.distinctBest)return "此方案僅已確認高於原裝；與其他候選的差異尚未全部超出波動門檻或生存條件不符："+g.rivals.filter(x=>!x.confirmed).map(x=>x.name).join("、")+"。";
+ return "在本遭遇所有可比較方案中，逐一比較均超出保守近似波動門檻"+(g.rivals.length?"（未修正多重比較）":"")+"；仍不等於完整實戰BiS。";
 }
 function combatGuildBatchResultView(parent,id){
  const c=box(parent,"多方案原生批次結果匯入","匯入站內或本機批次工具的結果，分開比較所選標準遭遇。只接受對應專精及固定版本格式；本站不能證明外部檔案未遭修改。");
@@ -2854,7 +2871,7 @@ function combatGuildBatchResultView(parent,id){
    const m=data.metric.toUpperCase();section.append(node("p","原始配裝 "+m+" "+g.base.metrics[data.metric].toFixed(2)),node("p",combatEffectCoverageText(g.base.missingEffectItemIds),"gt-muted"),node("p",combatMissingEnchantText(g.base.missingEffectEnchantIds),"gt-muted"),node("p",combatMissingSetCoverageText(g.base.missingSetThresholds),"gt-muted"));
    for(const x of g.comparisons){section.append(node("p",x.name+" ｜ "+m+" "+x.metrics[data.metric].toFixed(2)+" ｜ 相較原裝 "+(x.delta>=0?"+":"")+x.delta.toFixed(2)+(x.percent===null?"":"（"+(x.percent>=0?"+":"")+x.percent.toFixed(2)+"%）")+(x.uncertainty===null?" ｜ 波動未知":" ｜ 近似波動 ±"+x.uncertainty.toFixed(2))+(x.confirmed?" ｜ 超出波動門檻":!x.tankOK?" ｜ 生存不符":" ｜ 未證實勝出")));section.append(node("p",combatEffectCoverageText(x.missingEffectItemIds),"gt-muted"),node("p",combatMissingEnchantText(x.missingEffectEnchantIds),"gt-muted"),node("p",combatMissingSetCoverageText(x.missingSetThresholds),"gt-muted"),node("p",combatComparisonCoverageText(x.coverage),x.coverage.status==="no-known-missing"?"gt-muted":"gt-stat-warning"));if(data.role==="tank")section.append(node("p","DTPS "+(Number.isFinite(x.metrics.dtps)?x.metrics.dtps.toFixed(2):"未知")+" ｜ 死亡 "+(Number.isFinite(x.metrics.death)?(x.metrics.death*100).toFixed(2)+"%":"未知"),"gt-muted"));}
    const ignored=g.rows.filter(x=>x.error||x.variant>0&&!g.comparisons.some(y=>y.variant===x.variant));if(ignored.length)section.append(node("p","無法比較："+ignored.map(x=>x.name).join("、"),"gt-muted"));
-   section.append(node("p",g.best?"本次固定版引擎已建模指標勝出（非實戰BiS）："+g.best.name+"。"+(g.coverageQualifiedBest?"所有可比較方案未列已知缺失；仍需實測。":"至少一組效果缺失或未核對，不能確認完整勝出。"):"沒有候選具足夠勝出證據。","gt-muted"));
+   section.append(node("p",g.best?"本次固定版引擎已建模指標勝出（非實戰BiS）："+g.best.name+"。"+(g.coverageQualifiedBest?"所有可比較方案未列已知缺失；仍需實測。":"至少一組效果缺失或未核對，不能確認完整勝出。"):"沒有候選具足夠勝出證據。","gt-muted"),node("p",combatBatchLeaderText(g),"gt-muted"));
   }msg.textContent=data.finished?"批次已結束；只排名成功且可比較的候選。":data.expectedCases===null?"缺預定案例數，無法證明已完成；只比較已記錄的方案。":"部分快照，仍有未記錄方案。";
  }catch(e){msg.textContent="匯入失敗："+e.message;}};
  add(c,area,combatFileInput(area,msg,"上傳三遭遇批次結果"),button("比較三遭遇批次結果",render),msg,out);
@@ -3392,7 +3409,7 @@ function nativeBrowserView(parent,id){
      }
     }
     const ignored=group.rows.filter(x=>x.error||x.variant>0&&!group.comparisons.some(y=>y.variant===x.variant));if(ignored.length)part.append(node("p","無法比較："+ignored.map(x=>x.name).join("、"),"gt-muted"));
-    part.append(node("p",group.best?"本次引擎已建模指標勝出："+group.best.name+"（非實戰BiS確認）。"+(group.coverageQualifiedBest?"所有可比較方案未列已知缺失；仍需實測。":"至少一組效果缺失或未核對，不能確認完整勝出。"):"未確認候選勝出。","gt-muted"));
+    part.append(node("p",group.best?"本次引擎已建模指標勝出："+group.best.name+"（非實戰BiS確認）。"+(group.coverageQualifiedBest?"所有可比較方案未列已知缺失；仍需實測。":"至少一組效果缺失或未核對，不能確認完整勝出。"):"未確認候選勝出。","gt-muted"),node("p",combatBatchLeaderText(group),"gt-muted"));
    }
    part.append(button("下載批次比較結果",()=>combatDownloadJSON(payload,"tomb-"+id+"-guild-results.json")));
    if(batch.weaponComparison===true){
