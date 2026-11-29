@@ -1581,6 +1581,32 @@ function catalogHitScenarioScore(picks,cap,other,weight,after){
  const adjusted=total-hit*weight+effective*weight+excess*after;
  return [hit,needed,excess,adjusted].every(Number.isFinite)?{hit,needed,shortfall:Math.max(0,needed-hit),excess,total:adjusted}:null;
 }
+// Fixed-weight sweeps can miss candidates below the linear score envelope.
+// Refine the strongest comparable seed against the actual capped objective.
+function catalogHitRefineArmor(seed,pools,cap,other,weight,after,setName="",required=0){
+ let picks=seed.slice(),score=catalogHitScenarioScore(picks,cap,other,weight,after),changes=0;
+ if(!score)return null;
+ const countSet=rows=>setName?rows.filter(p=>pools.has(p.position)&&catalogSetName(p.item)===setName).length:0;
+ if(setName&&countSet(picks)<required)return null;
+ for(let pass=0;pass<4;pass++){
+  let best=null,bestScore=score.total;
+  for(let i=0;i<picks.length;i++){
+   const old=picks[i],rows=pools.get(old.position);if(!rows?.length)continue;
+   const otherIds=new Set(picks.filter((_,j)=>j!==i).map(p=>String(p.item.id)));
+   for(const row of rows){
+    const id=String(row.item.id);
+    if(id===String(old.item.id)||otherIds.has(id)||questChoiceConflicts(id,otherIds)||row.score.incomplete)continue;
+    const next=picks.slice();next[i]={...row,position:old.position,slot:old.position};
+    if(setName&&countSet(next)<required)continue;
+    const candidate=catalogHitScenarioScore(next,cap,other,weight,after);
+    if(candidate&&candidate.total>bestScore+1e-8){best={picks:next,score:candidate};bestScore=candidate.total;}
+   }
+  }
+  if(!best)break;
+  picks=best.picks;score=best.score;changes++;
+ }
+ return {picks,score,changes,setCount:countSet(picks)};
+}
 // Compare occupied equipment slots, not raw item count: two-hand occupies both hands.
 function catalogHitCoverage(picks){
  const slots=[];
@@ -1624,16 +1650,18 @@ function catalogHitScenarioView(spec,data,weights,options){
    const key=picks.map(p=>p.position+":"+p.item.id).sort().join("|");if(seen.has(key))continue;
    try{catalogHitEquipment(picks);}catch(e){continue;}
    const base=picks.map(p=>({...p,score:catalogWeaponScore(p.item,p.position,weights)}));if(base.some(p=>p.score.incomplete))continue;
-   const score=catalogHitScenarioScore(base,c,o,w,w*a/100);if(score){seen.add(key);results.push({factor,picks,score,coverage:catalogHitCoverage(picks),label:plan.label,setCount:setName?plan.armor.filter(p=>catalogSetName(p.item)===setName).length:0});}
+   const score=catalogHitScenarioScore(base,c,o,w,w*a/100);if(score){seen.add(key);results.push({factor,picks:base,score,coverage:catalogHitCoverage(picks),label:plan.label,setCount:setName?plan.armor.filter(p=>catalogSetName(p.item)===setName).length:0});}
    }
   }
   const original=results.find(x=>x.factor===1&&x.label==="無套裝限制"),comparable=results.filter(x=>original&&x.coverage===original.coverage&&(!setName||x.setCount>=required)).sort((a,b)=>b.score.total-a.score.total);
   if(invalidCount)out.append(node("p","全目錄有 "+invalidCount+" 件命中數值格式不合法，已排除於此命中情境（不視為零命中）。","gt-stat-warning"));
   if(!comparable.length){out.append(node("p",setName?"在相同裝備欄覆蓋與目前來源限制下，找不到符合指定套裝件數的方案。":"缺少可比較的面板方案。"));return;}
-  add(out,node("p","已比較 "+comparable.length+" 套相同裝備欄覆蓋的候選（雙手佔兩手）；"+(setName?"指定套裝 "+zhDisplay(setName)+" 至少 "+required+" 件；尚未加入套裝效果分數。":"")+"僅為有限權重情境搜尋，非全域最優。未計套裝、觸發、命中百分比或實戰循環；不替換原配裝。","gt-muted"));
+  const seed=comparable[0],refined=catalogHitRefineArmor(seed.picks,catalogSetPools(spec,records,data.prof,weights,options),c,o,w,w*a/100,setName,required);
+  if(refined?.changes){try{catalogHitEquipment(refined.picks);comparable.unshift({...seed,...refined,label:"門檻局部替換",refined:true});}catch(e){/* Preserve the valid seed if a final gear validation fails. */}}
+  add(out,node("p","已比較 "+comparable.length+" 套相同裝備欄覆蓋的候選（雙手佔兩手）；"+(setName?"指定套裝 "+zhDisplay(setName)+" 至少 "+required+" 件；尚未加入套裝效果分數。":"")+"固定權重搜尋後，針對最高分方案依實際門檻最多進行4次單件防具／飾品替換；不改武器、欄位數或套裝最低件數。仍非全域最優，未計套裝、觸發、命中百分比或實戰循環；不替換原配裝。","gt-muted"));
   for(const [i,x] of comparable.entries()){
    const row=node("details");row.open=i===0;
-   add(row,node("summary",(i===0?"情境最高分｜":"候選｜")+(x===original?"原始方案｜":"")+"裝備命中 "+x.score.hit+"｜缺 "+x.score.shortfall+"｜超 "+x.score.excess+"｜修正分 "+x.score.total.toFixed(2)),node("p","候選搜尋命中權重倍率："+x.factor+"；"+(setName?"指定套裝 "+x.setCount+" 件；":"")+"實際裝備件數："+x.picks.length+"；相較原權重修正分 "+(x.score.total-original.score.total).toFixed(2)));
+   add(row,node("summary",(i===0?"情境最高分｜":"候選｜")+(x===original?"原始方案｜":"")+"裝備命中 "+x.score.hit+"｜缺 "+x.score.shortfall+"｜超 "+x.score.excess+"｜修正分 "+x.score.total.toFixed(2)),node("p","候選搜尋命中權重倍率："+x.factor+"；"+(x.refined?"依門檻額外替換 "+x.changes+" 件；":"")+(setName?"指定套裝 "+x.setCount+" 件；":"")+"實際裝備件數："+x.picks.length+"；相較原權重修正分 "+(x.score.total-original.score.total).toFixed(2)));
    for(const p of x.picks)add(row,node("p",p.position+"｜"+zhItem(p.item)+"｜命中等級 "+Number(p.item.hit??0)));
    const feedback=node("p","","gt-muted");
    add(row,button("下載此命中方案裝備 JSON",()=>{try{const plan=catalogHitEquipment(x.picks);combatDownloadJSON(plan.equipment,"tomb-"+spec.id+"-hit-plan.json");}catch(e){feedback.textContent="匯出失敗："+e.message;}}),button("將此命中方案帶入實戰模擬",()=>{try{const plan=catalogHitEquipment(x.picks),slots=Object.fromEntries(combatEquipmentRows(plan.equipment,plan.mode).map(v=>[v.name,v.id]));localStorage.setItem("gt-combat-gear-v1:"+spec.id+":"+buildFor(spec.id),JSON.stringify({mode:plan.mode,slots,source:"命中門檻情境方案（未附魔）"}));show("combat");}catch(e){feedback.textContent="帶入失敗："+e.message;}}),node("p","匯出僅含裝備ID，不含手動輸入的額外命中、附魔、天賦或消耗品；模擬前需核對角色設定。","gt-muted"),feedback);

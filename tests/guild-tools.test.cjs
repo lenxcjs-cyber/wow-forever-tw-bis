@@ -1577,6 +1577,26 @@ assert.deepEqual(hitScenario([hitPick("10.",20)],5,0,2,0),{hit:10,needed:5,short
 for(const bad of [true,[],{}, "", "0x10", "1e2", -1, Infinity])assert.equal(hitScenario([hitPick(bad,100)],15,5,2,0),null);
 assert.equal(hitScenario([hitPick(1e308,1e308)],15,5,2,0),null);
 console.log("PASS: zero-hit weight preserves eligible armor and weapon coverage; rejects invalid hit numbers");
+const refineArmor=new Function(section("function questChoiceGroup(","function questSourceText(")+section("function catalogSetName(","function catalogSetPools(")+section("function catalogHitRating(","function catalogHitCoverage(")+";return catalogHitRefineArmor;")();
+const hitRow=(id,position,hit,total,item_set="")=>({item:{id,hit,item_set},position,slot:position,score:{total}});
+const refineA=hitRow(9960,"頭部",0,20),refineB=hitRow(9961,"頭部",20,30),refineC=hitRow(9962,"頭部",10,24);
+const refinePools=new Map([["頭部",[refineA,refineB,refineC]]]);
+for(const factor of [1,0,.25,.5,.75,1.5,2,4]){
+ const top=[refineA,refineB,refineC].sort((a,b)=>(b.score.total-b.item.hit*(1-factor))-(a.score.total-a.item.hit*(1-factor)))[0];
+ assert.notEqual(top.item.id,refineC.item.id);
+}
+const refineSeed=[refineA],refineResult=refineArmor(refineSeed,refinePools,10,0,1,0);
+assert.equal(refineResult.score.total,24);assert.equal(refineResult.changes,1);assert.equal(refineResult.picks[0].item.id,9962);assert.equal(refineSeed[0].item.id,9960);
+const setSeed=[hitRow(9970,"頭部",0,20,"A"),hitRow(9971,"胸部",0,10,"A")];
+const setRefinePools=new Map([...refinePools,["胸部",[setSeed[1]]]]);
+assert.equal(refineArmor(setSeed,setRefinePools,10,0,1,0,"A",2).changes,0);
+const ringSeed=[hitRow(275968,"戒指",0,5),hitRow(9972,"戒指",0,3)];
+const ringPool=new Map([["戒指",[...ringSeed,hitRow(275969,"戒指",0,100),hitRow(9973,"戒指",0,4)]]]);
+const ringRefine=refineArmor(ringSeed,ringPool,10,0,1,0);
+assert.equal(ringRefine.score.total,104);assert.deepEqual(ringRefine.picks.map(p=>p.item.id).sort((a,b)=>a-b),[9973,275969]);
+assert.equal(refineArmor([refineC],refinePools,10,0,1,0).changes,0);
+console.log("PASS: actual capped-score armor refinement, linear-envelope counterexample, set threshold and exclusive ring constraints");
+
 
 // Explicit EP import and the automatic default use one mapping, without mixing builds.
 const mappedArm=expansion.catalogEpWeights("spec-1","twohand",epFixture.profiles[0]);
