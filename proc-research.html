@@ -6,7 +6,7 @@
 <form id="f"><label>武器名稱 <input id="weapon" maxlength="100" required></label><label>物品 ID <input id="item" type="number" min="1" max="999999999" step="1" required></label><label>客戶端版本（完整 build） <input id="build" placeholder="例如 1.60.1.71139" maxlength="30" required></label><label>測試伺服器／區域 <input id="realm" maxlength="80" required placeholder="例如 台服／伺服器名稱"></label>
 <label>形態 <select id="form"><option>貓形態</option><option>熊形態</option><option>其他物理職業</option></select></label><label>攻擊條件 <select id="attack"><option>僅普攻</option><option>僅指定物理技能</option><option>混合／未分離</option></select></label><label>技能、手位、攻速、目標與其他條件（不填角色姓名） <input id="conditions" maxlength="300" required></label><label>有效戰鬥秒數 <input id="seconds" type="number" min="0.01" step="any" required></label><label>符合研究條件的物理命中數 <input id="hits" type="number" min="1" step="1" required></label><label>特效實際觸發次數（非傷害跳數） <input id="procs" type="number" min="0" step="1" required></label><label>每次觸發平均總傷害（選填，含未命中時的零傷害） <input id="damage" type="number" min="0" step="any"></label><label>原始戰鬥紀錄識別／備註（選填，不含個資） <input id="evidence" maxlength="300"></label><button type="submit">計算並加入研究紀錄</button></form>
 <output id="result" aria-live="polite">尚未輸入實測資料。</output>
-<h2>本機研究紀錄</h2><p>只保存在此瀏覽器；不會傳送到公會網站或自動列入 BiS。不同版本、形態與攻擊條件不合併。請匯出備份。</p><p id="journalStatus" aria-live="polite"></p><ol id="journal"></ol><button id="export" type="button">產生 JSON 備份</button><button id="import" type="button">匯入 JSON（追加不重複紀錄）</button><label>研究紀錄 JSON <textarea id="json" rows="6" maxlength="200000"></textarea></label>
+<h2>本機研究紀錄</h2><p>只保存在此瀏覽器；不會傳送到公會網站或自動列入 BiS。不同版本、形態與攻擊條件不合併。請匯出備份。</p><p id="journalStatus" aria-live="polite"></p><ol id="journal"></ol><h2>同條件跨場次統計</h2><p>只合計物品 ID、版本、伺服器、形態、攻擊種類及測試條件完全一致，且每筆有不同原始紀錄識別的資料。請勿輸入重疊的戰鬥區間；本站無法驗證紀錄是否獨立。</p><ul id="groups"></ul><button id="export" type="button">產生 JSON 備份</button><button id="import" type="button">匯入 JSON（追加不重複紀錄）</button><label>研究紀錄 JSON <textarea id="json" rows="6" maxlength="200000"></textarea></label>
 <h2>判讀限制</h2><p>觀察 PPM 不等於武器設定的標準 PPM。命中觸發比例的 Wilson 95% 區間僅為獨立伯努利近似；若有內置冷卻、連擊、固定 PPM 或其他相關性，不應當作正式信賴區間。不能推定 ICD。增益、護甲削減、仇恨及團隊收益須另行模擬。請保留原始戰鬥紀錄及版本號。</p>
 <script>
 "use strict";
@@ -24,6 +24,27 @@ function observationMetrics(x){
  const r=validateObservation(x),n=r.hits,k=r.procs,p=k/n,z=1.96,a=1+z*z/n,c=(p+z*z/(2*n))/a,h=z*Math.sqrt(p*(1-p)/n+z*z/(4*n*n))/a;
  return {ppm:60*k/r.seconds,fraction:p,lower:Math.max(0,c-h),upper:Math.min(1,c+h),directDps:r.damage===null?null:k*r.damage/r.seconds};
 }
+function summarizeObservations(records){
+ const groups=new Map();
+ for(const raw of records){
+  const r=validateObservation(raw),key=JSON.stringify([r.itemId,r.build,r.realm,r.form,r.attack,r.conditions]);
+  if(!groups.has(key))groups.set(key,[]);groups.get(key).push(r);
+ }
+ return [...groups.values()].map(rows=>{
+  const first=rows[0],evidence=rows.map(r=>r.evidence),base={first,count:rows.length};
+  if(rows.length<2)return {...base,reason:"至少需要兩場紀錄"};
+  if(evidence.some(v=>!v)||new Set(evidence).size!==evidence.length)return {...base,reason:"缺少不同的原始紀錄識別；避免重複計數"};
+  const seconds=rows.reduce((n,r)=>n+r.seconds,0),hits=rows.reduce((n,r)=>n+r.hits,0),procs=rows.reduce((n,r)=>n+r.procs,0);
+  const completeDamage=rows.every(r=>r.procs===0||r.damage!==null);
+  const damageSum=completeDamage?rows.reduce((n,r)=>n+r.procs*(r.damage??0),0):null;
+  try{
+   if(damageSum!==null&&!Number.isFinite(damageSum))throw Error("overflow");
+   const combined={...first,seconds,hits,procs,damage:damageSum===null||procs===0?null:damageSum/procs};
+   const metrics=observationMetrics(combined);
+   return {...base,seconds,hits,procs,metrics};
+  }catch(e){return {...base,reason:"累計數值超出可計算範圍"};}
+ });
+}
 function mergeObservations(existing,doc){
  if(!doc||doc.format!==PROC_FORMAT||!Array.isArray(doc.records)||doc.records.length>PROC_MAX)throw Error("研究 JSON 格式或筆數不符");
  const rows=new Map(existing.map(x=>[JSON.stringify(validateObservation(x)),validateObservation(x)]));
@@ -32,7 +53,7 @@ function mergeObservations(existing,doc){
  return [...rows.values()];
 }
 const el=id=>document.getElementById(id);
-let records=[];
+let records=[],storedRaw=null,storageReady=false;
 const status=el("journalStatus");
 function draw(){
  el("journal").replaceChildren();
@@ -41,12 +62,25 @@ function draw(){
   li.textContent=r.weapon+"（"+r.itemId+"）｜"+r.build+"｜"+r.realm+"｜"+r.form+"｜"+r.attack+"｜"+r.procs+"/"+r.hits+" 次｜觀察 PPM "+m.ppm.toFixed(3)+"｜"+r.conditions;
   remove.type="button";remove.textContent="移除此筆";remove.addEventListener("click",()=>{records=records.filter((_,j)=>j!==i);save();draw();});li.append(remove);el("journal").append(li);
  }
+ el("groups").replaceChildren();
+ for(const group of summarizeObservations(records)){
+  const li=document.createElement("li"),r=group.first,m=group.metrics;
+  li.textContent=r.weapon+"（"+r.itemId+"）｜"+r.build+"｜"+r.realm+"｜"+r.form+"｜"+r.attack+"｜"+r.conditions+"｜"+group.count+" 場："+(m?"有效 "+group.seconds.toFixed(2)+" 秒、"+group.procs+"/"+group.hits+" 次；觀察 PPM "+m.ppm.toFixed(3)+"；命中比例 "+(100*m.fraction).toFixed(2)+"%；直接傷害 DPS "+(m.directDps===null?"未知":m.directDps.toFixed(2)):group.reason);
+  el("groups").append(li);
+ }
 }
 function save(){
- try{localStorage.setItem(PROC_KEY,JSON.stringify({format:PROC_FORMAT,records}));status.textContent="本機已保存 "+records.length+" 筆未獨立驗證紀錄。";}
- catch(e){status.textContent="本機保存失敗，紀錄只留在本頁；請立即產生 JSON 備份。";}
+ try{
+  if(!storageReady||localStorage.getItem(PROC_KEY)!==storedRaw)throw Error("本機資料已變更或未成功讀取");
+  const next=JSON.stringify({format:PROC_FORMAT,records});
+  localStorage.setItem(PROC_KEY,next);storedRaw=next;status.textContent="本機已保存 "+records.length+" 筆未獨立驗證紀錄。";
+ }
+ catch(e){status.textContent="本機保存失敗（可能是其他分頁已更新或原始資料無法讀取）；未覆寫舊資料，新紀錄只留在本頁，請立即產生 JSON 備份。";}
 }
-try{const raw=localStorage.getItem(PROC_KEY);if(raw)records=mergeObservations([],JSON.parse(raw));status.textContent="本機讀取 "+records.length+" 筆。";}catch(e){status.textContent="無法讀取本機紀錄；原始資料未主動刪除。";}
+try{
+ storedRaw=localStorage.getItem(PROC_KEY);if(storedRaw!==null)records=mergeObservations([],JSON.parse(storedRaw));storageReady=true;status.textContent="本機讀取 "+records.length+" 筆。";
+}catch(e){if(typeof storedRaw==="string")el("json").value=storedRaw;status.textContent="無法讀取本機紀錄；已禁止覆寫原始資料。若 JSON 欄有原文，請先複製備份。";}
+
 draw();
 el("f").addEventListener("submit",e=>{
  e.preventDefault();
