@@ -1566,7 +1566,7 @@ const hitTieTwo=expansion.catalogWeaponPlan({id:"spec-1"},[weaponForPlan(9913,"T
 assert.deepEqual(hitTieTwo.melee.picks.map(p=>p.item.id),[9914]);
 assert.equal(hitTieTwo.total,0);
 
-const hitScenario=new Function(section("function catalogHitScenarioScore(","function catalogHitCoverage(")+";return catalogHitScenarioScore;")();
+const hitScenario=new Function(section("function catalogHitRating(","function catalogHitCoverage(")+";return catalogHitScenarioScore;")();
 const hitPick=(hit,total)=>({item:{hit},score:{total}});
 assert.deepEqual(hitScenario([hitPick(20,100)],15,5,2,0),{hit:20,needed:10,shortfall:0,excess:10,total:80});
 assert.deepEqual(hitScenario([hitPick("20",100)],15,5,2,0),{hit:20,needed:10,shortfall:0,excess:10,total:80});
