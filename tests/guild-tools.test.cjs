@@ -1023,6 +1023,12 @@ assert.throws(()=>combat.combatGuildBatch(batchSource,"spec-1",[{name:"原始配
 assert.throws(()=>combat.combatGuildBatch(batchSource,"spec-1",[{name:"重複A",mode:"one",equipment:batchGear,preserveEmpty:true},{name:"重複B",mode:"one",equipment:batchGear,preserveEmpty:true}]),/完全相同/);
 assert.throws(()=>combat.combatGuildBatch(batchSource,"spec-1",[{name:"沒有變更",mode:"one",equipment:{items:Array.from({length:17},()=>({}))},preserveEmpty:true}]),/完全相同/);
 const batchImport=new Function(section("function nativeSetUncertainty(","function nativeSetComparison(")+section("function questChoiceGroup(","function questSourceText(")+section("const combatPaths=","function combatLab(")+";return {combatGuildBatchResults};")();
+const setCoverage=new Function(section("function nativeSetCaseCoverage(","let nativeSetTrialsPromise=")+section("const combatPaths=","function combatLab(")+";return {nativeSetCaseCoverage,combatPresetCommit};")();
+const caseCoverage={missingEffectItemIds:[19323],missingEffectEnchantIds:[],missingSetThresholds:[{setId:162,threshold:4}]};
+assert.deepEqual(setCoverage.nativeSetCaseCoverage(caseCoverage,setCoverage.combatPresetCommit),caseCoverage);
+assert.deepEqual(setCoverage.nativeSetCaseCoverage(caseCoverage,"old"),{missingEffectItemIds:null,missingEffectEnchantIds:null,missingSetThresholds:null});
+assert.deepEqual(setCoverage.nativeSetCaseCoverage({missingEffectItemIds:[19323,19323],missingEffectEnchantIds:[-1],missingSetThresholds:[{setId:162,threshold:3}]},setCoverage.combatPresetCommit),{missingEffectItemIds:null,missingEffectEnchantIds:null,missingSetThresholds:null});
+assert.deepEqual(setCoverage.nativeSetCaseCoverage({},setCoverage.combatPresetCommit),{missingEffectItemIds:null,missingEffectEnchantIds:null,missingSetThresholds:null});
 const batchOut=(cases,spec="spec-1")=>({format:"tomb-guild-results/1",commit:combat.combatPresetCommit,spec,cases});
 const batchMetric=(variant,name,dps,scenario="guild-50k")=>({scenario,variant,name,iterations:1000,duration:scenario==="guild-boss"?180:60,metrics:{dps,dpsStdev:50}});
 const batchRows=[batchMetric(0,"原始配裝",100),batchMetric(1,"方案A",101),batchMetric(2,"方案B",120),batchMetric(1,"方案A",999,"guild-boss")];

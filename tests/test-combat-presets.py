@@ -286,6 +286,29 @@ class PresetTests(unittest.TestCase):
         self.assertEqual(single["thresholds"],[1])
         self.assertEqual([n for n,_ in single["cases"]],[0,1])
 
+    def test_set_trial_full_effect_coverage_and_metadata(self):
+        import hashlib
+        loader=importlib.util.spec_from_file_location("set_trials",SCRIPT.with_name("run-set-trials.py"))
+        sets=importlib.util.module_from_spec(loader);loader.loader.exec_module(sets)
+        gear=[{} for _ in range(17)]
+        gear[0]={"id":11,"enchant":99};gear[1]={"id":12};gear[14]={"id":19323}
+        coverage={"missingItemIds":{19323},"missingEnchantIds":{99},"missingSetBonuses":{162:[2,4]}}
+        metadata={"metadataVersion":2,"setIds":{"11":162,"12":162,"19323":0}}
+        expected={"missingEffectItemIds":[19323],"missingEffectEnchantIds":[99],"missingSetThresholds":[{"setId":162,"threshold":2}]}
+        self.assertEqual(sets.set_trial_effect_coverage(gear,coverage,metadata),expected)
+        self.assertIsNone(sets.set_trial_effect_coverage(gear,coverage)["missingSetThresholds"])
+        self.assertIsNone(sets.set_trial_effect_coverage(gear,coverage,{"setIds":{"11":162}})["missingSetThresholds"])
+        self.assertTrue(all(v is None for v in sets.set_trial_effect_coverage(gear,None,metadata).values()))
+        with tempfile.TemporaryDirectory() as tmp:
+            folder=Path(tmp)/"native-engine";folder.mkdir()
+            raw=json.dumps(metadata).encode()
+            (folder/"items.json").write_bytes(raw)
+            manifest={"format":"tomb-wasm/1","commit":sets.mod.COMMIT,"verified":True,"assets":{"items.json":{"bytes":len(raw),"sha256":hashlib.sha256(raw).hexdigest()}}}
+            (folder/"manifest.json").write_text(json.dumps(manifest))
+            self.assertEqual(sets.set_trial_metadata(tmp),metadata)
+            (folder/"items.json").write_bytes(raw+b" ")
+            self.assertIsNone(sets.set_trial_metadata(tmp))
+
     def test_guild_standard_targets(self):
         source={"player":{"rotation":{"type":"TypeAPL"},"inFrontOfTarget":True},"encounter":{"duration":180,"targets":[{}]},"debuffs":{"sunderArmor":True,"curseOfElements":True,"judgementOfWisdom":True}}
         request=mod.direct_request(source)

@@ -2,12 +2,14 @@
 Candidate selection is a same-slot partial EP or item-level heuristic, not BiS.
 All cases use the exact same encounter/APL/buffs and native engine effects.
 """
-import copy,importlib.util,json,sys,time
+import copy,hashlib,importlib.util,json,sys,time
 from collections import Counter
 from pathlib import Path
 
 spec=importlib.util.spec_from_file_location("presets",Path(__file__).with_name("run-combat-presets.py"))
 mod=importlib.util.module_from_spec(spec);spec.loader.exec_module(mod)
+batch_spec=importlib.util.spec_from_file_location("guild_batch",Path(__file__).with_name("run-guild-batch.py"))
+batch=importlib.util.module_from_spec(batch_spec);batch_spec.loader.exec_module(batch)
 SLOTS=["Head","Neck","Shoulder","Back","Chest","Wrist","Hands","Waist","Legs","Feet","Finger","Finger","Trinket","Trinket"]
 CLASSES=["Warrior","Warrior","Warrior","Paladin","Paladin","Paladin","Hunter","Hunter","Hunter","Rogue","Rogue","Rogue","Priest","Priest","Priest","Shaman","Shaman","Shaman","Mage","Mage","Mage","Warlock","Warlock","Warlock","Druid","Druid","Druid","Druid"]
 CLASS_IDS={"Warrior":1,"Paladin":2,"Hunter":3,"Rogue":4,"Priest":5,"Shaman":7,"Mage":8,"Warlock":9,"Druid":11}
@@ -185,6 +187,27 @@ def profile_for(profiles,sid,label):
             return next((p for p in rows if p.get("variant")==variant),None)
     return rows[0]
 
+def set_trial_metadata(site):
+    """Use only the pinned, checksum-matched native item/set index.
+    Browser verification is not required to read a static metadata file.
+    """
+    try:
+        folder=Path(site)/"native-engine"
+        manifest=json.loads((folder/"manifest.json").read_text(encoding="utf-8"))
+        raw=(folder/"items.json").read_bytes()
+        asset=manifest.get("assets",{}).get("items.json",{})
+        if manifest.get("format")!="tomb-wasm/1" or manifest.get("commit")!=mod.COMMIT or manifest.get("verified") is not True or asset.get("bytes")!=len(raw) or asset.get("sha256")!=hashlib.sha256(raw).hexdigest():return None
+        data=json.loads(raw)
+        if data.get("metadataVersion")!=2 or not isinstance(data.get("setIds"),dict):return None
+        return data
+    except (OSError,ValueError,TypeError,AttributeError):return None
+
+def set_trial_effect_coverage(gear,coverage,metadata=None):
+    if coverage is None:return {"missingEffectItemIds":None,"missingEffectEnchantIds":None,"missingSetThresholds":None}
+    return {"missingEffectItemIds":sorted({x.get("id",0) for x in gear}&coverage["missingItemIds"]),
+            "missingEffectEnchantIds":sorted({x.get("enchant",0) for x in gear}&coverage["missingEnchantIds"]),
+            "missingSetThresholds":batch.missing_set_coverage(gear,coverage,metadata)}
+
 def run(cli,root,site):
     site=Path(site).resolve();root=Path(root).resolve();cli=Path(cli).resolve()
     def read(name):return json.loads((site/name).read_text(encoding="utf-8"))
@@ -194,6 +217,8 @@ def run(cli,root,site):
     if admitted.get("format")!="tomb-acquisition-admitted/1" or admitted.get("build")!=catalog["meta"].get("client_build") or not isinstance(admitted.get("items"),list):raise ValueError("Current-phase admission snapshot missing or mismatched")
     allowed_ids={num(x.get("id")) for x in admitted["items"] if isinstance(x,dict)}
     if len(allowed_ids)!=len(admitted["items"]) or 0 in allowed_ids:raise ValueError("Invalid phase-admitted item IDs")
+    coverage=batch.load_effect_coverage(site/"engine-effect-coverage.json")
+    metadata=set_trial_metadata(site)
     results=[];jobs=[];seen=set();prepared=prepare_catalog(catalog["items"],admitted["items"]);ep_by_spec={}
     try:
         ep=read("ep-presets.json")
@@ -220,7 +245,7 @@ def run(cli,root,site):
     start=time.monotonic()
     def save(finished=False):
         dest=site/"set-trials.json";temp=dest.with_suffix(".tmp")
-        temp.write_text(json.dumps({"commit":mod.COMMIT,"release":mod.RELEASE,"catalogBuild":catalog["meta"].get("client_build"),"acquisitionAdmission":"tomb-acquisition-admitted/1","scope":"同部位原生套裝控制比較；有上游EP時依可核對的部分面板權重挑選合法跨甲散件，否則同護甲類型、接近物品等級；替換件須通過當前階段取得初審，未變更基準裝備仍可能未驗證；每專精遭遇最多3套候選，不代表全目錄最佳散件或完整BiS。","finished":finished,"elapsedSeconds":round(time.monotonic()-start,1),"trials":results},ensure_ascii=False,allow_nan=False),encoding="utf-8");temp.replace(dest)
+        temp.write_text(json.dumps({"commit":mod.COMMIT,"release":mod.RELEASE,"catalogBuild":catalog["meta"].get("client_build"),"acquisitionAdmission":"tomb-acquisition-admitted/1","effectCoverageCommit":mod.COMMIT if coverage is not None else None,"scope":"同部位原生套裝控制比較；有上游EP時依可核對的部分面板權重挑選合法跨甲散件，否則同護甲類型、接近物品等級；替換件須通過當前階段取得初審，未變更基準裝備仍可能未驗證；每專精遭遇最多3套候選，不代表全目錄最佳散件或完整BiS。","finished":finished,"elapsedSeconds":round(time.monotonic()-start,1),"trials":results},ensure_ascii=False,allow_nan=False),encoding="utf-8");temp.replace(dest)
     save()
     def execute(row,count,request):
         try:
@@ -233,7 +258,7 @@ def run(cli,root,site):
             file=mod.write_request_file(site,row["spec"],request)
             gear=player(request)["equipment"]["items"]
             unverified=sorted({num(x.get("id")) for x in gear if x.get("id") and num(x.get("id")) not in allowed_ids})
-            row["cases"].append({"pieces":count,"metrics":metrics,"duration":duration,"iterations":raw["iterationsDone"],"requestFile":file,"unverifiedItemIds":unverified})
+            row["cases"].append({"pieces":count,"metrics":metrics,"duration":duration,"iterations":raw["iterationsDone"],"requestFile":file,"unverifiedItemIds":unverified,**set_trial_effect_coverage(gear,coverage,metadata)})
             print("Set trial:",row["spec"],row["scenario"],row["setName"],count,flush=True)
         except (OSError,ValueError,KeyError,TypeError,mod.subprocess.SubprocessError) as e:
             row["failed"].append({"pieces":count,"reason":mod.failure_kind(e)})
