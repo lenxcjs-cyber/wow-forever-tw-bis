@@ -123,7 +123,7 @@ const restored=new Function("localStorage",section("const rogueProfiles=","funct
 for(const id of ["spec-26","spec-27"]){assert.equal(restored.buildFor(id),"feral_onehand");assert.equal(restored.skillGate(id,{slot:"主手",type:"單手錘"}),"");assert.ok(restored.skillGate(id,{slot:"主手",type:"雙手錘"}));}
 console.log("PASS: feral alternative builds persist after reload");
 
-const expansion=new Function(section("const rogueProfiles=","function syncWeaponCards")+section("const expandedGear=","let gearCatalogPromise=")+section("function catalogHitZeroEligible(","function catalogHitEquipment(")+";return {expandedGear,expandCandidateSlots,gearCatalogEligible,gearCatalogTags,gearClassIndex,gearType,catalogDiff,catalogWeightScore,catalogWeightCoverage,catalogSameSlot,catalogCandidateFilter,catalogSourceRecorded,normalizeGearCatalog,validGearCatalog,catalogSlotCheck,candidateCatalogPosition,catalogHasSpecial,catalogPlanSourceAllowed,catalogArmorPlan,catalogSetPools,catalogSetOptions,catalogSetAlternative,catalogSetCounts,catalogSetTradeoff,catalogPlanText,catalogWeaponPlan,catalogWeaponScore,catalogRankableWeights,catalogPositionRankScore,catalogPositionCompare,casterCatalogSlots,casterHealingGear,catalogPreRaidReason,catalogAcquisitionCoverage,catalogObservedIndex,catalogApplyAvailability,catalogAvailabilityReason,catalogRoleReason,referenceCatalogIndex,resolveReferenceItem,referenceCatalogAudit,catalogLegacyReview,catalogDefaultWeights,catalogEpWeights,catalogEpVariant,catalogOptimizerRows,catalogSupplementSlots,catalogEffectReview,catalogEffectCandidates,catalogWeaponEffectKind,catalogWeaponEffectRows,catalogVerifiedMace,catalogFactionReason,catalogBudgetReason,catalogProfileAllows,questChoiceGroup,questChoiceConflicts,effectiveGearWeights,omittedFeralWeights,feralDpsReady,weaponHandProfile,omittedRoleWeaponWeights,candidateCatalogCheck,acquisitionMatches,allowed,buildChoice};")();
+const expansion=new Function(section("const rogueProfiles=","function syncWeaponCards")+section("const expandedGear=","let gearCatalogPromise=")+section("function catalogHitZeroEligible(","function catalogHitEquipment(")+";return {expandedGear,expandCandidateSlots,gearCatalogEligible,gearCatalogTags,gearClassIndex,gearType,catalogDiff,catalogWeightScore,catalogWeightCoverage,catalogSameSlot,catalogCandidateFilter,catalogSourceRecorded,normalizeGearCatalog,validGearCatalog,catalogSlotCheck,candidateCatalogPosition,catalogHasSpecial,catalogPlanSourceAllowed,catalogArmorPlan,catalogSetPools,catalogSetOptions,catalogSetAlternative,catalogSetCounts,catalogSetTradeoff,catalogPlanText,catalogWeaponPlan,catalogWeaponScore,catalogRankableWeights,catalogPositionRankScore,catalogPositionCompare,casterCatalogSlots,casterHealingGear,catalogPreRaidReason,catalogAcquisitionCoverage,catalogObservedIndex,catalogApplyAvailability,catalogAvailabilityReason,catalogRoleReason,referenceCatalogIndex,resolveReferenceItem,referenceCatalogAudit,catalogLegacyReview,catalogDefaultWeights,catalogEpWeights,catalogEpVariant,catalogOptimizerRows,catalogRankWithHit,catalogSupplementSlots,catalogEffectReview,catalogEffectCandidates,catalogWeaponEffectKind,catalogWeaponEffectRows,catalogVerifiedMace,catalogFactionReason,catalogBudgetReason,catalogProfileAllows,questChoiceGroup,questChoiceConflicts,effectiveGearWeights,omittedFeralWeights,feralDpsReady,weaponHandProfile,omittedRoleWeaponWeights,candidateCatalogCheck,acquisitionMatches,allowed,buildChoice};")();
 const cat={id:"spec-26",slots:new Map([["主手 / 單手武器",[]],["雙手武器",[]],["戒指1",[]],["戒指2",[]],["胸部",[]]])};
 const catSlots=expansion.expandCandidateSlots(cat);
 assert.equal(catSlots.get("雙手武器").find(x=>x.id==="19323").wm["每秒傷害"],"56.5");
@@ -1625,4 +1625,21 @@ const coverageData={meta:{client_build:"fixture"},prof:planProf,items:[liveItem,
 const releaseCoverage=expansion.catalogAcquisitionCoverage(coverageData);
 assert.equal(releaseCoverage.theory,2);assert.equal(releaseCoverage.specs.length,28);assert.equal(releaseCoverage.kinds["everloot-observed"],2);
 console.log("PASS: observed source can resolve uncertainty but not future content; phase 10+ and hotfix-only restrictions; coverage report");
+}
+
+{
+const weights={"力量":1,"命中等級":2,"命中機率":999},a={id:99971,name:"Hit fixture",item_class:"Armor",slot:"Head",subclass:"Plate",strength:10,hit:20,source_summary:"Drop in dungeon"},b={...a,id:99972,name:"Strength fixture",strength:25,hit:0};
+const data={meta:{client_build:"fixture"},prof:planProf,items:[a,b]},hit={"頭部":{base:15,cap:20}};
+assert.equal(expansion.catalogRankWithHit(a,"頭部",weights,"spec-2",hit["頭部"]).total,20);
+assert.equal(expansion.catalogRankWithHit(b,"頭部",weights,"spec-2",hit["頭部"]).total,25);
+const rows=expansion.catalogSupplementSlots({id:"spec-2"},new Map(),data,weights,null,1,"theory",hit);
+assert.equal(rows.get("頭部")[0].id,"99972");
+const scorer=new Function("auditRoleReview","modelScore","catalogRankWithHit",section("function auditCandidateCard(","function auditCandidateModel(")+"return auditCandidateCard;")(()=>"",()=>{throw Error("must not use legacy scorer for raw catalog");},expansion.catalogRankWithHit);
+const card=expansion.catalogOptimizerRows({id:"spec-2"},data,"頭部",weights,"theory",hit["頭部"]).find(x=>x.id==="99971");
+const main=scorer("spec-2",card,{weights,hitRatingBySlot:hit,hitBySlot:{"頭部":{base:100,cap:0}}},"頭部",true);
+assert.equal(main.model.total,card.optimizerScore.total);
+assert.equal(main.model.parts["命中等級"],10);
+assert.equal(main.model.parts["命中機率"],undefined);
+assert.equal(scorer("spec-2",card,{weights,hitRatingBySlot:{"頭部":{base:25,cap:20}}},"頭部",true).model.total,10);
+console.log("PASS: shared raw-catalog scoring and pre-shortlist hit cap for BiS, optimizer and combat export");
 }
