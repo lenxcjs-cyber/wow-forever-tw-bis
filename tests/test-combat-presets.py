@@ -170,6 +170,29 @@ class PresetTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             mod.direct_metrics({**valid,"raidMetrics":{"parties":[{"players":[{"dps":{"avg":0}}]}]}})
 
+    def test_direct_role_metrics(self):
+        def raw(*players):
+            return {"iterationsDone":mod.ITERATIONS,"avgIterationDuration":60,"raidMetrics":{"parties":[{"players":list(players)}]}}
+        healer={"name":"Healer","dps":{"avg":0},"hps":{"avg":250,"stdev":15},"actions":[{"id":{"spellId":123},"targets":[{"healing":1000}]}]}
+        dummy={"name":"Target Dummy 1","dps":{"avg":0},"hps":{"avg":0}}
+        for spec in mod.HEALERS:
+            metrics,_,_=mod.direct_metrics(raw(healer,dummy),spec)
+            self.assertEqual(metrics["hps"],250)
+            self.assertEqual(metrics["hpsStdev"],15)
+            self.assertEqual(metrics["dps"],0)
+            with self.assertRaises(ValueError):mod.direct_metrics(raw({**healer,"hps":{"avg":0}}),spec)
+            self.assertEqual(mod.direct_metrics(raw({**healer,"hps":{"avg":0}}),spec,allow_zero=True)[0]["hps"],0)
+            with self.assertRaises(ValueError):mod.direct_metrics(raw({"dps":{"avg":100}}),spec,allow_zero=True)
+        self.assertEqual(mod.direct_action_rows(raw(healer,dummy))[0]["healing"],1)
+        self.assertEqual(mod.direct_metrics(raw({"hps":{"avg":250}}),"spec-13")[0],{"hps":250})
+        tank={"dps":{"avg":0},"threat":{"avg":200},"dtps":{"avg":50},"chanceOfDeath":0}
+        for spec in mod.TANKS:
+            self.assertEqual(mod.direct_metrics(raw(tank),spec)[0]["tps"],200)
+            with self.assertRaises(ValueError):mod.direct_metrics(raw({"dps":{"avg":100}}),spec)
+        with self.assertRaises(ValueError):mod.direct_metrics(raw(healer),"spec-1")
+        self.assertEqual(mod.direct_metrics(raw(healer),"spec-1",allow_zero=True)[0]["dps"],0)
+        with self.assertRaises(ValueError):mod.direct_metrics(raw(healer,healer),"spec-13")
+
     def test_set_trials_plan_preserves_control_conditions(self):
         import copy
         path=SCRIPT.with_name("run-set-trials.py")

@@ -253,7 +253,7 @@ def run(cli,root,site):
             with tempfile.TemporaryDirectory() as tmp:
                 path=Path(tmp)/"request.json";path.write_text(json.dumps(request),encoding="utf-8")
                 raw=mod.invoke(cli,root,["sim","--infile",str(path)])
-            metrics,duration,_=mod.direct_metrics(raw)
+            metrics,duration,_=mod.direct_metrics(raw,row["spec"],allow_zero=count>0)
             if row["spec"] in mod.TANKS and not all(mod.finite(metrics.get(k)) for k in ("tps","dtps","death")):raise ValueError("Tank metrics missing")
             file=mod.write_request_file(site,row["spec"],request)
             gear=player(request)["equipment"]["items"]

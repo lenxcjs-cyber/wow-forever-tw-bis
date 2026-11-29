@@ -39,6 +39,10 @@ for(const name of ["rogueTalentBuilds","plateTalentBuilds","hunterShamanTalentBu
 }
 const registry=new Function(section("const rogueProfiles=","function syncWeaponCards")+";return {skillGate,buildChoice,rogueProfiles,extraProfiles};")();
 assert.equal(Object.keys(registry.rogueProfiles).length,28);
+const registeredBuilds=Object.entries(registry.rogueProfiles).flatMap(([id,rows])=>rows.map(([key])=>id+":"+key)).sort();
+const independentBuilds=JSON.parse(fs.readFileSync(path.join(__dirname,"..","talent-builds.json"),"utf8")).profiles.map(p=>p.id+":"+p.key).sort();
+assert.deepEqual(registeredBuilds,independentBuilds,"Main and independent talent build catalogs must have identical identities before browser deployment");
+
 for(const [id,profiles] of Object.entries(registry.rogueProfiles))assert.equal(new Set(profiles.map(p=>p[0])).size,profiles.length,id);
 for(const entries of Object.values(registry.extraProfiles))for(const v of entries)assert.equal(v[2].split("/").reduce((a,b)=>a+Number(b),0),51,v[0]);
 registry.buildChoice["spec-10"]="mutilate_alt";assert.ok(registry.skillGate("spec-10",{slot:"主手",type:"單手劍"}));

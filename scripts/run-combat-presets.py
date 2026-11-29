@@ -370,15 +370,19 @@ def direct_request(data,duration=None,targets=None):
     raid={"parties":[{"players":[p],"buffs":data.get("partyBuffs",{})},{},{},{},{}],"buffs":data.get("raidBuffs",{}),"debuffs":data.get("debuffs",{}),"tanks":data.get("tanks",[]),"targetDummies":data.get("targetDummies",0)}
     return {"raid":raid,"encounter":encounter,"simOptions":{"iterations":ITERATIONS,"randomSeed":str(SEED),"debugFirstIteration":True},"type":"SimTypeIndividual"}
 
-def direct_metrics(result):
-    players=[p for party in result.get("raidMetrics",{}).get("parties",[]) for p in party.get("players",[]) if finite(p.get("dps",{}).get("avg"))]
+def direct_metric_players(result):
+    return [p for party in result.get("raidMetrics",{}).get("parties",[]) for p in party.get("players",[]) if isinstance(p,dict) and any(finite(p.get(k,{}).get("avg")) for k in ("dps","threat","hps")) and not re.match(r"^Target Dummy \d+",str(p.get("name","")))]
+
+def direct_metrics(result,spec=None,allow_zero=False):
+    players=direct_metric_players(result)
     duration=result.get("avgIterationDuration")
     if len(players)!=1 or result.get("iterationsDone")!=ITERATIONS or not finite(duration) or duration<=0:
         raise ValueError("Incomplete native RaidSimResult")
     p=players[0]
     metrics={k:p[field]["avg"] for k,field in (("dps","dps"),("tps","threat"),("dtps","dtps"),("hps","hps")) if finite(p.get(field,{}).get("avg")) and p[field]["avg"]>=0}
-    if "dps" not in metrics or metrics["dps"]<=0:
-        raise ValueError("No positive DPS; rotation may be incomplete")
+    primary="hps" if spec in HEALERS else "tps" if spec in TANKS else "dps"
+    if primary not in metrics or not allow_zero and metrics[primary]<=0:
+        raise ValueError("Missing valid role metric: "+primary+"; baseline must be positive")
     for k,field in (("dps","dps"),("tps","threat"),("dtps","dtps"),("hps","hps")):
         deviation=p.get(field,{}).get("stdev")
         if finite(deviation) and deviation>=0:
@@ -417,7 +421,7 @@ def direct_action_rows(result):
     iterations=result.get("iterationsDone")
     if not isinstance(iterations,int) or iterations<=0:
         return []
-    players=[p for party in result.get("raidMetrics",{}).get("parties",[]) for p in party.get("players",[]) if finite(p.get("dps",{}).get("avg"))]
+    players=direct_metric_players(result)
     if len(players)!=1:
         return []
     rows=[]
@@ -485,7 +489,9 @@ def direct_case(cli,root,job,duration=None,output_dir=None,targets=None,scenario
         path=Path(tmp)/"request.json"
         path.write_text(json.dumps(request),encoding="utf-8")
         result=invoke(cli,root,["sim","--infile",str(path)])
-    metrics,actual,logs=direct_metrics(result)
+    metrics,actual,logs=direct_metrics(result,spec)
+    # Legacy snapshot schema requires an observed DPS value even for tanks.
+    if "dps" not in metrics:raise ValueError("Snapshot DPS metric missing")
     if spec in TANKS and (not finite(metrics.get("tps")) or not finite(metrics.get("dtps")) or not request["raid"].get("tanks")):
         raise ValueError("Tank threat, incoming damage or assignment missing")
     p=request["raid"]["parties"][0]["players"][0]
