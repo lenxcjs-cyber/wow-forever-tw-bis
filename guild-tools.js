@@ -1475,6 +1475,8 @@ function catalogPositionCompare(a,b){
 }
 function catalogWeaponPlan(spec,records,prof,weights,options={}){
  weights=catalogRoleWeights(spec.id,weights);
+ const baselineWeights=options.hitBaselineWeights?catalogRoleWeights(spec.id,options.hitBaselineWeights):null;
+ const baselineScore=(item,position)=>{if(!baselineWeights)return 0;const s=catalogWeaponScore(item,position,baselineWeights);return s.incomplete||!Number.isFinite(s.total)?0:s.total;};
  const pools=new Map(["主手","副手","雙手武器","遠程","聖物"].map(k=>[k,[]])),seen=new Set();
  const kind=variantFor(spec.id)?.[4]||buildFor(spec.id),rogue=gearClassIndex(spec.id)===3,feral=feralWeaponMode(spec.id),requirePair=rogue||["dual","shield","mutilate","backstab","hemo"].includes(kind)||feral==="onehand",requireTwo=feral==="twohand"||["twohand","weaving"].includes(kind),allowTwo=!requirePair&&options.weaponMode!=="one",allowOne=!requireTwo&&options.weaponMode!=="two";
  for(const x of records){
@@ -1485,10 +1487,11 @@ function catalogWeaponPlan(spec,records,prof,weights,options={}){
    if(position==="副手"&&rogue&&x.item_class!=="Weapon")continue;
    const score=catalogWeaponScore(x,position,weights);
    if(score.incomplete||!Number.isFinite(score.total)||casterDpsSpec(spec.id)&&casterHealingGear(x))continue;
-   seen.add(id);pool.push({item:x,position,score,...(catalogHitZeroEligible(x,position,score,options.hitBaselineWeights)?{hitZeroEligible:true}:{})});
+   seen.add(id);pool.push({item:x,position,score,baselineScore:baselineScore(x,position),...(catalogHitZeroEligible(x,position,score,baselineWeights)?{hitZeroEligible:true}:{})});
   }
  }
- for(const pool of pools.values())pool.sort((a,b)=>b.score.total-a.score.total||Number(a.item.id)-Number(b.item.id));
+ const comparePick=(a,b)=>b.score.total-a.score.total||b.baselineScore-a.baselineScore||Number(a.item.id)-Number(b.item.id);
+ for(const pool of pools.values())pool.sort(comparePick);
  const choices=[],push=(kind,picks)=>{const total=picks.reduce((n,p)=>n+p.score.total,0);if(options.hitMeleeCoverage!=null&&catalogHitCoverage(picks)!==options.hitMeleeCoverage)return;if(total>0||total===0&&picks.some(p=>p.hitZeroEligible)&&options.hitMeleeCoverage!=null)choices.push({kind,picks,total});};
  if(allowTwo&&pools.get("雙手武器").length)push("雙手武器",[pools.get("雙手武器")[0]]);
  if(allowOne){
@@ -1500,8 +1503,9 @@ function catalogWeaponPlan(spec,records,prof,weights,options={}){
    if(o)push(o.item.slot==="Shield"?"主手＋盾牌":"主手＋副手",[m,o]);
   }
  }
- choices.sort((a,b)=>b.total-a.total||b.picks.length-a.picks.length);
- const melee=feralDpsReady(spec.id,weights)?choices[0]||null:null,extra=options.hitExtraCoverage===false?[]:["遠程","聖物"].map(k=>pools.get(k).find(x=>x.score.total>0||options.hitExtraCoverage===true&&x.hitZeroEligible)).filter(Boolean).sort((a,b)=>b.score.total-a.score.total).slice(0,1); // Shared ranged/relic equipment slot.
+ const originalTotal=c=>c.picks.reduce((n,p)=>n+p.baselineScore,0);
+ choices.sort((a,b)=>b.total-a.total||originalTotal(b)-originalTotal(a)||b.picks.length-a.picks.length);
+ const melee=feralDpsReady(spec.id,weights)?choices[0]||null:null,extra=options.hitExtraCoverage===false?[]:["遠程","聖物"].map(k=>pools.get(k).find(x=>x.score.total>0||options.hitExtraCoverage===true&&x.hitZeroEligible)).filter(Boolean).sort(comparePick).slice(0,1); // Shared ranged/relic equipment slot.
  return {melee,extra,total:(melee?.total||0)+extra.reduce((n,p)=>n+p.score.total,0),requirePair,requireTwo,missingFeralDps:!feralDpsReady(spec.id,weights)};
 }
 function candidateCatalogCheck(candidate,record){

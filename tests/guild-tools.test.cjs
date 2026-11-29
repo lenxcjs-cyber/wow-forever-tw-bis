@@ -1532,6 +1532,13 @@ assert.equal(expansion.catalogArmorPlan(hitSpec,hitItems,planProf,hitTrial).fill
 const onlyHitWeapons=[weaponForPlan(9911,"Main Hand","One-Handed Sword",40,{hit:8}),weaponForPlan(9912,"Off Hand","One-Handed Sword",30,{hit:4})];
 const zeroHitWeapons=expansion.catalogWeaponPlan(hitSpec,onlyHitWeapons,wp,{"命中等級":0},{hitBaselineWeights:{"命中等級":1},hitMeleeCoverage:"主手|副手"});
 assert.deepEqual(zeroHitWeapons.melee.picks.map(p=>p.item.id),[9911,9912]);assert.equal(zeroHitWeapons.total,0);
+const hitTieOptions={hitBaselineWeights:{"命中等級":1},hitMeleeCoverage:"主手|副手"};
+const hitTieDual=expansion.catalogWeaponPlan(hitSpec,[weaponForPlan(9909,"Main Hand","One-Handed Sword",40),weaponForPlan(9910,"Off Hand","One-Handed Sword",30),...onlyHitWeapons],wp,{"命中等級":0},hitTieOptions);
+assert.deepEqual(hitTieDual.melee.picks.map(p=>p.item.id),[9911,9912]);
+const hitTieTwo=expansion.catalogWeaponPlan({id:"spec-1"},[weaponForPlan(9913,"Two-Hand","Two-Handed Sword",50),weaponForPlan(9914,"Two-Hand","Two-Handed Sword",40,{hit:12})],wp,{"命中等級":0},hitTieOptions);
+assert.deepEqual(hitTieTwo.melee.picks.map(p=>p.item.id),[9914]);
+assert.equal(hitTieTwo.total,0);
+
 const hitScenario=new Function(section("function catalogHitScenarioScore(","function catalogHitCoverage(")+";return catalogHitScenarioScore;")();
 const hitPick=(hit,total)=>({item:{hit},score:{total}});
 assert.deepEqual(hitScenario([hitPick(20,100)],15,5,2,0),{hit:20,needed:10,shortfall:0,excess:10,total:80});
