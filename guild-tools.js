@@ -841,7 +841,29 @@ const catalogPhaseCutoff="2026-11-29",catalogPhaseOfficial="https://news.blizzar
 const catalogCurrentGuideRefs=["https://onlyfarms.gg/guides/wow-forever-pre-raid-bis/","https://fullboosts.com/blog/wow-forever/articles/wow-forever-pre-raid-bis-gear-every-class"];
 function catalogCurrentKey(s){return String(s||"").trim().toLowerCase().replace(/[’‘]/g,"'").replace(/\s+/g," ");}
 function catalogAvailabilityReason(x){return x?.releaseReview||"";}
-function catalogCurrentEvidenceFor(x,uniqueName){
+function catalogObservedIndex(snapshot,now=Date.now()){
+ const out=new Map(),stamp=Date.parse(snapshot?.dataAsOf||"");
+ if(snapshot?.format!=="tomb-everloot-acquisition/1"||snapshot.scope!=="global-not-tw-specific"||snapshot.source!=="https://everloot.app/api/edges"||snapshot.license!=="https://creativecommons.org/licenses/by-sa/4.0/"||!Array.isArray(snapshot.rows)||snapshot.rows.length>8000||!Number.isFinite(stamp)||stamp<Date.parse("2026-11-04")||stamp>now+300000||now-stamp>7*86400000)return out;
+ const positive=v=>Number.isSafeInteger(v)&&v>0&&v<=999999999;
+ for(const r of snapshot.rows){
+  const last=Date.parse(r?.lastSeen||"");
+  if(!r||!positive(r.id)||!positive(r.sourceId)||!positive(r.installs)||r.installs<3||!Number.isFinite(last)||last<Date.parse("2026-11-04")||last>stamp)continue;
+  if(!(r.rel==="dropped_by"&&["npc","object"].includes(r.kind)||r.rel==="sold_by"&&r.kind==="npc"||r.rel==="reward_from"&&r.kind==="quest"))continue;
+  const rows=out.get(String(r.id))||[];if(!rows.some(v=>v.rel===r.rel&&v.sourceId===r.sourceId&&v.kind===r.kind))rows.push(r);out.set(String(r.id),rows);
+ }
+ return out;
+}
+function catalogObservedAcquisition(x,rows=[]){
+ const tags=gearCatalogTags(x),source=[x.source_summary,x.required_reputation,x.faction,x.required_faction].filter(Boolean).join(" ");
+ const allianceOrNeutral=/\b(?:Alliance|neutral|both factions|Stormpike Guard|Silverwing Sentinels|League of Arathor)\b|聯盟|中立|雙方|雷矛衛隊|銀翼哨兵|阿拉索聯軍/i.test(source);
+ // A global vendor or quest observation does not establish Alliance access by itself.
+ const valid=rows.filter(r=>String(r.id)===String(x.id)&&(r.rel==="dropped_by"||allianceOrNeutral&&(r.rel==="sold_by"&&tags.includes("商人")||r.rel==="reward_from"&&tags.includes("任務"))));
+ if(!valid.length)return null;
+ const lines=valid.slice(0,4).map(r=>(r.rel==="dropped_by"?"掉落":r.rel==="sold_by"?"商人販售":"任務獎勵")+" "+(r.kind==="npc"?"NPC":r.kind==="object"?"物件":"任務")+" ID "+r.sourceId+"（"+r.installs+" 個回報；"+r.lastSeen.slice(0,10)+"）");
+ return {kind:"everloot-observed",text:"Everloot 正式服玩家觀測（全球，非台服獨立確認）｜"+lines.join("；")+"｜Data from Everloot, CC BY-SA 4.0",refs:["https://everloot.app/database/items/"+x.id,"https://creativecommons.org/licenses/by-sa/4.0/"],source:lines.join("；"),types:[...new Set(valid.map(r=>r.rel==="dropped_by"?(r.kind==="object"?"object":"drop"):r.rel==="sold_by"?"vendor":"quest"))]};
+}
+function catalogCurrentEvidenceFor(x,uniqueName,observed=[]){
+ const live=catalogObservedAcquisition(x,observed);if(live)return live;
  const name=catalogCurrentKey(x.name);
  const entry=catalogCurrentEvidence.find(e=>String(e[0])===String(x.id)&&catalogCurrentKey(e[1])===name);
  if(entry)return {kind:entry[2],text:entry[3],refs:[entry[4]]};
@@ -853,12 +875,12 @@ function catalogCurrentEvidenceFor(x,uniqueName){
  if(ok)return {kind:"corroborated",text:"11/12 與 11/28 永恆團本前攻略同時記載取得途徑；非台服實際掉落證明",refs:catalogCurrentGuideRefs};}}
  return null;
 }
-function catalogApplyAvailability(x,uniqueName){
+function catalogApplyAvailability(x,uniqueName,observed=[]){
  const phase=catalogPreRaidReason(x);
- const e=phase?null:catalogCurrentEvidenceFor(x,uniqueName);
- return {...x,releaseEvidence:e?.kind||"",releaseReview:phase||(!e?"當前永恆取得證據不足（資料庫存在或經典來源不等於已開放），不列 BiS 首選":""),availability:[x.availability,e?.text||""].filter(Boolean).join("｜"),verifiedSources:[...new Set([...(Array.isArray(x.verifiedSources)?x.verifiedSources:[]),...(e?.refs||[])])]};
+ const e=phase?null:catalogCurrentEvidenceFor(x,uniqueName,observed);
+ return {...x,...(e?.source?{source_summary:[e.source,x.source_summary?"原目錄來源（另核）："+x.source_summary:""].filter(Boolean).join("｜"),source_types:[...new Set([...catalogSourceTypes(x),...e.types])]}:{}),releaseEvidence:e?.kind||"",releaseReview:phase||(!e?"當前永恆取得證據不足（資料庫存在或經典來源不等於已開放），不列 BiS 首選":""),availability:[x.availability,e?.text||""].filter(Boolean).join("｜"),verifiedSources:[...new Set([...(Array.isArray(x.verifiedSources)?x.verifiedSources:[]),...(e?.refs||[])])]};
 }
-function normalizeGearCatalog(d){
+function normalizeGearCatalog(d,snapshot=null){
  const map=new Map();let invalid=0,duplicates=0,conflicts=0;
  for(const row of d.items){
   if(!row||typeof row!=="object"||Array.isArray(row)||!(typeof row.id==="number"||typeof row.id==="string")||!/^[1-9]\d{0,8}$/.test(String(row.id))){invalid++;continue;}
@@ -870,7 +892,7 @@ function normalizeGearCatalog(d){
   
   map.set(id,{...old,catalogConflict:!!old.catalogConflict||conflict,source_summary:[...new Set([old.source_summary,row.source_summary].filter(v=>typeof v==="string"&&v.trim()))].join("；"),source_types:[...new Set([...catalogSourceTypes(old),...catalogSourceTypes(row)])]});
  }
- if(!map.size)throw Error("裝備目錄沒有有效物品ID");const mace=map.get("19323");if(mace)map.set("19323",catalogVerifiedMace(mace));let items=[...map.values()];if(d.meta?.client_build){const counts=new Map();for(const x of items){const k=catalogCurrentKey(x.name);counts.set(k,(counts.get(k)||0)+1);}items=items.map(x=>catalogApplyAvailability(x,counts.get(catalogCurrentKey(x.name))===1));}conflicts=items.filter(x=>x.catalogConflict).length;return {...d,items,catalogAudit:{invalid,duplicates,conflicts}};
+ if(!map.size)throw Error("裝備目錄沒有有效物品ID");const mace=map.get("19323");if(mace)map.set("19323",catalogVerifiedMace(mace));let items=[...map.values()];if(d.meta?.client_build){const counts=new Map();for(const x of items){const k=catalogCurrentKey(x.name);counts.set(k,(counts.get(k)||0)+1);}const observed=catalogObservedIndex(snapshot);items=items.map(x=>catalogApplyAvailability(x,counts.get(catalogCurrentKey(x.name))===1,observed.get(String(x.id))||[]));}conflicts=items.filter(x=>x.catalogConflict).length;return {...d,items,catalogAudit:{invalid,duplicates,conflicts}};
 }
 function validGearCatalog(d){return !!d&&Array.isArray(d.items)&&d.items.length>0&&!!d.prof&&typeof d.prof==="object"&&!Array.isArray(d.prof)&&gearCatalogClasses.every(cls=>!!(d.prof[cls]||d.prof[cls.toLowerCase()]))&&typeof d.meta?.client_build==="string"&&!!d.meta.client_build.trim();}
 function catalogSlotCheck(candidate,record){
@@ -1451,7 +1473,7 @@ let gearCatalogPromise=null;
 function loadGearCatalog(){
  if(!gearCatalogPromise)gearCatalogPromise=(async()=>{const read=async url=>{const c=new AbortController(),t=setTimeout(()=>c.abort(),18000);try{const r=await fetch(url,{signal:c.signal});if(!r.ok)throw Error("HTTP "+r.status);return await r.json();}finally{clearTimeout(t);}};
  let d;try{d=await read("gear-catalog.json");if(!validGearCatalog(d))throw Error("本地目錄格式不符");}catch(e){const base="https://gblaku.github.io/wow-forever-kb/api/";const [items,prof,meta]=await Promise.all([read(base+"items.json"),read(base+"proficiency.json"),read(base+"meta.json")]);d={items,prof,meta};}
- if(!validGearCatalog(d))throw Error("資料格式不符");casterCatalogData=normalizeGearCatalog(d);return casterCatalogData;
+ if(!validGearCatalog(d))throw Error("資料格式不符");let snapshot=null;try{snapshot=await read("everloot-acquisition.json");}catch(e){}casterCatalogData=normalizeGearCatalog(d,snapshot);return casterCatalogData;
  })().catch(e=>{gearCatalogPromise=null;throw e;});return gearCatalogPromise;
 }
 function candidateAuditView(spec,slots){
@@ -1461,12 +1483,12 @@ function candidateAuditView(spec,slots){
  try{const data=await loadGearCatalog();if(!d.isConnected)return;const index=new Map(data.items.map(x=>[String(x.id),x]));
  const rows=slots.flatMap(s=>s.items.map(x=>{const rec=index.get(String(x.id)),check=candidateCatalogCheck(x,rec),slotOK=catalogSlotCheck(x,rec),position=candidateCatalogPosition(x,rec);return {x,rec,check,slotOK,eligible:rec?gearCatalogEligible(spec,rec,data.prof,position):null};}));
  const mode=select([["issues","只顯示待核對"],["all","全部候選"]]),list=node("div");
- const issue=r=>r.check.state!=="已比對（有限欄位）"||r.eligible!==true||r.slotOK!==true||!catalogSourceRecorded(r.rec);
+ const issue=r=>r.check.state!=="已比對（有限欄位）"||r.eligible!==true||r.slotOK!==true||!catalogSourceRecorded(r.rec)||!!catalogAvailabilityReason(r.rec);
  add(out,node("p","資料版本："+data.meta.client_build+"｜"+rows.length+" 筆部位候選｜"+rows.filter(r=>!issue(r)).length+" 筆有限欄位相符且有可辨識來源｜"+rows.filter(issue).length+" 筆待核對","gt-muted"),field("核對範圍",mode),list);
  function draw(){list.replaceChildren();const visible=rows.filter(r=>mode.value==="all"||issue(r));for(const {x,rec,check,eligible,slotOK} of visible){
  const c=node("article",undefined,"gt-card");add(c,link(zhItem(x)+"（"+x.slot+"）",x.url),node("p",check.state+(check.compared?"｜"+check.compared+" 個可比欄位":"")+(eligible===false?"｜資料目錄初步資格不符":"")+(slotOK===false?"｜裝備部位與目錄不符":rec&&slotOK===null?"｜裝備部位待核":"")+(rec&&!catalogSourceRecorded(rec)?"｜目錄來源或數值待核":""),"gt-muted"));
  for(const v of check.differences)add(c,node("p",v.label+"：本站 "+v.old+" ／ 目錄 "+v.current));
- if(rec)add(c,node("p","目錄來源："+(rec.source_summary||"待查")+"；掉落及階段須另核","gt-muted"),link("依物品ID查閱繁中遊戲資料","https://www.wowhead.com/forever/tw/item="+rec.id));
+ if(rec)add(c,node("p","目錄來源："+(rec.source_summary||"待查")+"；"+(catalogAvailabilityReason(rec)||rec.availability||"掉落及階段須另核"),"gt-muted"),link("依物品ID查閱繁中遊戲資料","https://www.wowhead.com/forever/tw/item="+rec.id));
  list.append(c);}
  if(!visible.length)list.append(node("p","這個篩選範圍沒有待核對候選。"));
  }
@@ -2034,7 +2056,7 @@ function audit(){
   for(const [label,url] of why.refs)add(c,link(label,url),node("span"," "));
   return c;
  }
- function evidenceView(x){const d=node("details");add(d,node("summary","來源與備註"),node("p",x.evidence||"未提供證據文字","gt-muted"));if(x.externalCandidate)add(d,node("p",[x.acquisition,x.bond,x.availability].filter(Boolean).join("｜"),"gt-muted"));const ref=communityMatch(spec.id,buildFor(spec.id),x);if(ref)add(d,node("p","外部同ID／手位推薦："+(ref.known?"來源有記錄":"取得待查")+"（11/25；非本站已驗證BiS）","gt-muted"));if(x.note)add(d,node("p",x.note,"gt-muted"));for(const [i,url] of (x.sourceRefs||[]).entries())add(d,link("外部查證來源 "+(i+1),url),node("p",""));return d;}
+ function evidenceView(x){const d=node("details");add(d,node("summary","來源與備註"),node("p",x.evidence||"未提供證據文字","gt-muted"));if(x.externalCandidate||x.availability)add(d,node("p",[x.acquisition,x.bond,x.availability].filter(Boolean).join("｜"),"gt-muted"));const ref=communityMatch(spec.id,buildFor(spec.id),x);if(ref)add(d,node("p","外部同ID／手位推薦："+(ref.known?"來源有記錄":"取得待查")+"（11/25；非本站已驗證BiS）","gt-muted"));if(x.note)add(d,node("p",x.note,"gt-muted"));for(const [i,url] of (x.sourceRefs||[]).entries())add(d,link("外部查證來源 "+(i+1),url),node("p",""));return d;}
  function draw(){out.replaceChildren();const term=q.value.trim().toLowerCase(),terms=term.split(/\s+/).filter(Boolean),grid=node("div",undefined,"gt-bis-grid");let count=0;
  const match=(x,slot)=>(mode.value!=="missing"||missing(x))&&acquisitionMatches(x,acq.value)&&auditMatches(x,slot,terms);
  const visibleSlots=auditEquipmentChoices(auditEquipmentSlots(partition,weaponMode.value,compare)),filtered=!!(term||acq.value||mode.value==="missing");

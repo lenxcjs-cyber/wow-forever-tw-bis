@@ -123,7 +123,7 @@ const restored=new Function("localStorage",section("const rogueProfiles=","funct
 for(const id of ["spec-26","spec-27"]){assert.equal(restored.buildFor(id),"feral_onehand");assert.equal(restored.skillGate(id,{slot:"主手",type:"單手錘"}),"");assert.ok(restored.skillGate(id,{slot:"主手",type:"雙手錘"}));}
 console.log("PASS: feral alternative builds persist after reload");
 
-const expansion=new Function(section("const rogueProfiles=","function syncWeaponCards")+section("const expandedGear=","let gearCatalogPromise=")+section("function catalogHitZeroEligible(","function catalogHitEquipment(")+";return {expandedGear,expandCandidateSlots,gearCatalogEligible,gearCatalogTags,gearClassIndex,gearType,catalogDiff,catalogWeightScore,catalogWeightCoverage,catalogSameSlot,catalogCandidateFilter,catalogSourceRecorded,normalizeGearCatalog,validGearCatalog,catalogSlotCheck,candidateCatalogPosition,catalogHasSpecial,catalogPlanSourceAllowed,catalogArmorPlan,catalogSetPools,catalogSetOptions,catalogSetAlternative,catalogSetCounts,catalogSetTradeoff,catalogPlanText,catalogWeaponPlan,catalogWeaponScore,catalogRankableWeights,catalogPositionRankScore,catalogPositionCompare,casterCatalogSlots,casterHealingGear,catalogPreRaidReason,catalogApplyAvailability,catalogAvailabilityReason,catalogRoleReason,referenceCatalogIndex,resolveReferenceItem,referenceCatalogAudit,catalogLegacyReview,catalogDefaultWeights,catalogEpWeights,catalogEpVariant,catalogOptimizerRows,catalogSupplementSlots,catalogEffectReview,catalogEffectCandidates,catalogWeaponEffectKind,catalogWeaponEffectRows,catalogVerifiedMace,catalogFactionReason,catalogBudgetReason,catalogProfileAllows,questChoiceGroup,questChoiceConflicts,effectiveGearWeights,omittedFeralWeights,feralDpsReady,weaponHandProfile,omittedRoleWeaponWeights,candidateCatalogCheck,acquisitionMatches,allowed,buildChoice};")();
+const expansion=new Function(section("const rogueProfiles=","function syncWeaponCards")+section("const expandedGear=","let gearCatalogPromise=")+section("function catalogHitZeroEligible(","function catalogHitEquipment(")+";return {expandedGear,expandCandidateSlots,gearCatalogEligible,gearCatalogTags,gearClassIndex,gearType,catalogDiff,catalogWeightScore,catalogWeightCoverage,catalogSameSlot,catalogCandidateFilter,catalogSourceRecorded,normalizeGearCatalog,validGearCatalog,catalogSlotCheck,candidateCatalogPosition,catalogHasSpecial,catalogPlanSourceAllowed,catalogArmorPlan,catalogSetPools,catalogSetOptions,catalogSetAlternative,catalogSetCounts,catalogSetTradeoff,catalogPlanText,catalogWeaponPlan,catalogWeaponScore,catalogRankableWeights,catalogPositionRankScore,catalogPositionCompare,casterCatalogSlots,casterHealingGear,catalogPreRaidReason,catalogObservedIndex,catalogApplyAvailability,catalogAvailabilityReason,catalogRoleReason,referenceCatalogIndex,resolveReferenceItem,referenceCatalogAudit,catalogLegacyReview,catalogDefaultWeights,catalogEpWeights,catalogEpVariant,catalogOptimizerRows,catalogSupplementSlots,catalogEffectReview,catalogEffectCandidates,catalogWeaponEffectKind,catalogWeaponEffectRows,catalogVerifiedMace,catalogFactionReason,catalogBudgetReason,catalogProfileAllows,questChoiceGroup,questChoiceConflicts,effectiveGearWeights,omittedFeralWeights,feralDpsReady,weaponHandProfile,omittedRoleWeaponWeights,candidateCatalogCheck,acquisitionMatches,allowed,buildChoice};")();
 const cat={id:"spec-26",slots:new Map([["主手 / 單手武器",[]],["雙手武器",[]],["戒指1",[]],["戒指2",[]],["胸部",[]]])};
 const catSlots=expansion.expandCandidateSlots(cat);
 assert.equal(catSlots.get("雙手武器").find(x=>x.id==="19323").wm["每秒傷害"],"56.5");
@@ -1586,3 +1586,21 @@ const craftedEvidence=expansion.catalogApplyAvailability({...phaseFixture,name:"
 assert.equal(expansion.catalogAvailabilityReason(craftedEvidence),"");
 assert.ok(expansion.catalogPlanSourceAllowed(craftedEvidence));
 console.log("PASS: phase exclusions, exact live item evidence, source corroboration, budget and duplicate-name safety");
+
+const obsNow=Date.parse("2026-11-29T00:00:00Z"),obsRow={id:99001,rel:"dropped_by",kind:"npc",sourceId:9019,installs:3,lastSeen:"2026-11-28T00:00:00.000Z"},obsSnapshot={format:"tomb-everloot-acquisition/1",scope:"global-not-tw-specific",source:"https://everloot.app/api/edges",license:"https://creativecommons.org/licenses/by-sa/4.0/",dataAsOf:new Date(obsNow).toISOString(),rows:[obsRow]};
+const obs=expansion.catalogObservedIndex(obsSnapshot,obsNow);
+assert.equal(obs.size,1);
+for(const bad of [{installs:2},{id:"99001"},{lastSeen:"2026-10-01T00:00:00Z"},{kind:"quest"},{sourceId:0}])assert.equal(expansion.catalogObservedIndex({...obsSnapshot,rows:[{...obsRow,...bad}]},obsNow).size,0);
+assert.equal(expansion.catalogObservedIndex(obsSnapshot,obsNow+8*86400000).size,0);
+const liveItem=expansion.catalogApplyAvailability(phaseFixture,true,obs.get("99001"));
+assert.equal(liveItem.releaseEvidence,"everloot-observed");
+assert.ok(liveItem.source_summary.includes("NPC ID 9019"));
+assert.ok(liveItem.availability.includes("非台服獨立確認"));
+assert.ok(expansion.catalogPlanSourceAllowed(liveItem));
+assert.equal(expansion.catalogPlanSourceAllowed(expansion.catalogApplyAvailability({...phaseFixture,estimated:1},true,[obsRow])),false);
+assert.equal(expansion.catalogPlanSourceAllowed(expansion.catalogApplyAvailability({...phaseFixture,release_phase:2},true,[obsRow])),false);
+assert.equal(expansion.catalogPlanSourceAllowed(expansion.catalogApplyAvailability({...phaseFixture,faction:"Horde"},true,[obsRow])),false);
+assert.equal(expansion.catalogPlanSourceAllowed(expansion.catalogApplyAvailability({...phaseFixture,id:99002},true,[obsRow])),false);
+assert.equal(expansion.catalogPlanSourceAllowed(expansion.catalogApplyAvailability({...phaseFixture,source_summary:"Vendor"},true,[{...obsRow,rel:"sold_by"}])),false);
+assert.ok(expansion.catalogPlanSourceAllowed(expansion.catalogApplyAvailability({...phaseFixture,source_summary:"Alliance vendor"},true,[{...obsRow,rel:"sold_by"}])));
+console.log("PASS: observed acquisition exact ID, age, phase, faction and vendor restrictions");

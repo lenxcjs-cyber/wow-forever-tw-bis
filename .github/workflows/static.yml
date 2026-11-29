@@ -118,6 +118,13 @@ jobs:
           else
             echo "::warning::Equipment catalog unavailable at publish time; page can retry the public API."
           fi
+      - name: Check and import Everloot live acquisition observations (optional)
+        run: |
+          node tests/everloot-import.test.cjs
+          if ! node scripts/import-everloot.cjs everloot-acquisition.json; then
+            rm -f everloot-acquisition.json
+            echo "::warning::Everloot snapshot unavailable; existing acquisition evidence remains in force."
+          fi
       - name: Import official zhTW client names
         run: |
           dir="$RUNNER_TEMP/zh-tw-client"
