@@ -1319,7 +1319,7 @@ console.log("PASS: equal-slot coverage for set wins, duplicate bonus rejection, 
 
 // Forever addon exports can be compact and carry signed random_suffix IDs.
 // Use the pinned native item types rather than guessing positional slots.
-const nativeImport=new Function(section("function nativeSetUncertainty(","function nativeSetComparison(")+"const gearClassIndex=id=>Math.min(8,Math.floor((Number(id.split('-')[1])-1)/3));"+section("function questChoiceGroup(","function questSourceText(")+section("const combatPaths=","function nativeBrowserView(")+";return {nativeImportGear,nativeCharacterRequest,nativeBrowserRequest,nativeBrowserResult,nativeBrowserBatchJobs,nativeBatchEvidence,nativeCanonicalJSON,combatEquipmentSpec,combatModifierValid,combatCandidateReplacement,combatProcVariants,nativeProcBatchPlan,combatBrowserActionRows,nativeWeaponVariants,combatActionDelta,combatActionCoverage,combatActionOnly,combatActionRateUnit,combatEffectCoverage,combatEffectCoverageText,combatMissingEnchants,combatMissingSetThresholds,combatMissingSetCoverage,combatMissingSetCoverageText,nativeValidateEquipmentHands};")();
+const nativeImport=new Function(section("function nativeSetUncertainty(","function nativeSetComparison(")+"const gearClassIndex=id=>Math.min(8,Math.floor((Number(id.split('-')[1])-1)/3));"+section("function questChoiceGroup(","function questSourceText(")+section("const combatPaths=","function nativeBrowserView(")+";return {nativeImportGear,nativeCharacterRequest,nativeBrowserRequest,nativeBrowserResult,nativeBrowserBatchJobs,nativeBatchEvidence,nativeEvidenceReplay,nativeCanonicalJSON,combatEquipmentSpec,combatModifierValid,combatCandidateReplacement,combatProcVariants,nativeProcBatchPlan,combatBrowserActionRows,nativeWeaponVariants,combatActionDelta,combatActionCoverage,combatActionOnly,combatActionRateUnit,combatEffectCoverage,combatEffectCoverageText,combatMissingEnchants,combatMissingSetThresholds,combatMissingSetCoverage,combatMissingSetCoverageText,nativeValidateEquipmentHands};")();
 const metadata={items:{1:[1,0,0,4],2:[11,0,0,0],3:[11,0,0,0],4:[12,0,0,0],5:[12,0,0,0],6:[13,4,9,0],7:[14,0,0,0],8:[13,3,7,0],9:[13,2,9,0]},enchants:{99:true},suffixes:{"-15":true}};
 const compactGear={items:[{id:1,random_suffix:-15},{id:2},{id:3},{id:4},{id:5},{id:6,enchant:99},{id:7}]};
 const nativeGear=nativeImport.nativeImportGear(compactGear,metadata);
@@ -1598,6 +1598,22 @@ assert.equal(partialEvidence.finished,false);assert.equal(partialEvidence.reques
 const failedEvidence=nativeImport.nativeBatchEvidence(evidenceJobs,{...evidenceResults,cases:[evidenceResults.cases[0],{scenario:"guild-50k",variant:1,name:evidenceJobs[1].name,error:"engine"}]},"spec-1","twohand");
 assert.equal(failedEvidence.requests[1].status,"failed");assert.equal(failedEvidence.comparisons.length,0);
 assert.throws(()=>nativeImport.nativeBatchEvidence(evidenceJobs,{...evidenceResults,cases:evidenceResults.cases.map(x=>({...x,iterations:100}))},"spec-1","twohand"),/請求不符/);
+const replayResults={...evidenceResults,effectCoverageCommit:combat.combatPresetCommit,cases:evidenceResults.cases.map((x,i)=>({...x,missingEffectItemIds:evidenceJobs[i].missingEffectItemIds,missingEffectEnchantIds:evidenceJobs[i].missingEffectEnchantIds,missingSetThresholds:evidenceJobs[i].missingSetThresholds}))};
+const replaySource=nativeImport.nativeBatchEvidence(evidenceJobs,replayResults,"spec-1","twohand");
+const replayBefore=JSON.stringify(replaySource),replay=nativeImport.nativeEvidenceReplay(replaySource,"spec-1","twohand",weaponMeta);
+assert.equal(replay.iterations,200);assert.equal(replay.batch.weaponComparison,true);
+assert.deepEqual(nativeImport.nativeBrowserBatchJobs(replay.batch,"spec-1",weaponMeta,200),evidenceJobs);
+assert.equal(JSON.stringify(replaySource),replayBefore);
+assert.throws(()=>nativeImport.nativeEvidenceReplay(replaySource,"spec-1","other",weaponMeta),/構築/);
+for(const [edit,pattern] of [
+ [x=>x.requests[1].request.simOptions.randomSeed="2",/固定模擬條件/],
+ [x=>x.requests[1].request.encounter.duration=30,/固定模擬條件/],
+ [x=>x.requests[1].status="pending",/狀態/],
+ [x=>x.comparisons[0].delta=999,/摘要/],
+ [x=>x.results.cases[1].missingEffectItemIds=[19323],/缺失效果標記/],
+ [x=>x.requests[1].request.raid.parties[0].players[0].talentsString="tampered",/條件不一致/]
+]){const bad=JSON.parse(replayBefore);edit(bad);assert.throws(()=>nativeImport.nativeEvidenceReplay(bad,"spec-1","twohand",weaponMeta),pattern);}
+
 
 const preflight=nativeImport.nativeProcBatchPlan(genuineProc.cases[0].request,"spec-1","雙手武器",[13,99999999,9,6],"guild-50k",weaponMeta);
 assert.equal(preflight.variants.length,1);assert.equal(preflight.variants[0].equipment.items[14].id,13);assert.equal(preflight.skipped.length,3);

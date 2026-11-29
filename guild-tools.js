@@ -3660,6 +3660,27 @@ function nativeBatchEvidence(jobs,payload,id,build){
  }));
  return {format:"tomb-native-evidence/1",commit:combatPresetCommit,spec:id,build,finished:summary.finished,requests,results:JSON.parse(JSON.stringify(payload)),comparisons};
 }
+// Imported results are claims, not authenticated measurements. Check the
+// exact normalized requests and regenerate all derived comparisons locally.
+function nativeEvidenceReplay(data,id,build,meta){
+ if(!data||data.format!=="tomb-native-evidence/1"||data.commit!==combatPresetCommit||data.spec!==id||data.build!==build||!Array.isArray(data.requests)||data.requests.length<2||data.requests.length>18)throw Error("研究證據版本、專精、構築或請求數不符");
+ const payload=data.results,summary=combatGuildBatchResults(payload,id);
+ const n=data.requests[0]?.request?.simOptions?.iterations;
+ if(![50,200,1000].includes(n)||payload.expectedCases!==data.requests.length||payload.effectCoverageCommit!==combatPresetCommit)throw Error("研究證據迭代數、案例數或效果版本不符");
+ const cases=data.requests.map(x=>({scenario:x.scenario,variant:x.variant,name:x.name,request:x.request}));
+ const batch={format:"tomb-guild-batch/1",commit:combatPresetCommit,spec:id,scenarios:summary.scenarios,cases,...(summary.procComparison?{procComparison:summary.procComparison}:{})};
+ const jobs=nativeBrowserBatchJobs(batch,id,meta,n),canonical=nativeCanonicalJSON;
+ for(const job of jobs){
+  const src=data.requests.find(x=>x.scenario===job.scenario&&x.variant===job.variant);
+  if(canonical(src.request)!==canonical(job.request))throw Error("研究證據的原始請求與固定模擬條件不符");
+  const row=payload.cases.find(x=>x.scenario===job.scenario&&x.variant===job.variant);
+  if(row&&!row.error&&["missingEffectItemIds","missingEffectEnchantIds","missingSetThresholds"].some(k=>canonical(row[k])!==canonical(job[k])))throw Error("研究證據的缺失效果標記與裝備不符");
+ }
+ const rebuilt=nativeBatchEvidence(jobs,payload,id,build);
+ if(data.finished!==rebuilt.finished||canonical(data.comparisons)!==canonical(rebuilt.comparisons)||rebuilt.requests.some(x=>data.requests.find(y=>y.scenario===x.scenario&&y.variant===x.variant)?.status!==x.status))throw Error("研究證據的比較摘要或案例狀態不一致");
+ batch.weaponComparison=jobs.filter(x=>x.variant>0).every(x=>{const base=jobs.find(y=>y.scenario===x.scenario&&y.variant===0);return combatEquipmentDiff(combatRequestPlayer(base.request,id).equipment,combatRequestPlayer(x.request,id).equipment).every(d=>d.index>=14);});
+ return {batch,iterations:n,evidence:rebuilt};
+}
 function nativeBrowserBatchJobs(batch,id,meta,n){
  if(batch?.format!=="tomb-guild-batch/1"||batch.commit!==combatPresetCommit||batch.spec!==id||!Array.isArray(batch.cases))throw Error("無效配裝批次");
  const procComparison=combatProcComparisonPolicy(batch.procComparison),keys=combatBatchScenarios(batch.scenarios),expected=batch.cases.length/keys.length,seen=new Set(),jobs=[];
@@ -3727,8 +3748,27 @@ function nativeBrowserView(parent,id){
  area.rows=6;area.placeholder='貼上 WoWSims Exporter /wse export 的完整 JSON，或個人 RaidSimRequest';area.setAttribute("aria-label","角色匯入 JSON");
  let manifest=null,metadata=null,templates=[],character=null,worker=null,active=0,ready=false,timer=null,partialReport=null;
  const upload=combatFileInput(area,status,"上傳角色 JSON");
+ const evidencePanel=node("details"),evidenceArea=node("textarea"),evidenceStatus=node("p","","gt-muted"),evidenceOut=node("div");
+ evidenceArea.rows=4;evidenceArea.setAttribute("aria-label","實戰研究證據 JSON");
+ const evidenceUpload=combatFileInput(evidenceArea,evidenceStatus,"上傳實戰研究證據 JSON");
+ const verifyEvidence=button("核對實戰研究證據",()=>{evidenceOut.replaceChildren();try{
+  if(!ready||worker)throw Error("請先確認引擎已載入且無運算中");
+  const v=nativeEvidenceReplay(combatReadJSON(evidenceArea.value),id,buildFor(id),metadata);
+  evidenceStatus.textContent="請求、裝備差異及效果標記一致；匯入分數尚未重新運算，不能證明真實性。";
+  evidenceOut.append(node("p","原始迭代 "+v.iterations+"｜"+v.evidence.requests.length+" 個請求｜"+(v.evidence.finished?"已記錄全部案例":"部分快照")+"；重跑將執行全部規劃案例。"));
+  for(const x of v.evidence.comparisons)evidenceOut.append(node("p",guildScenarios[x.scenario].label+"｜"+x.name+"｜"+x.metric.toUpperCase()+" 差異 "+x.delta.toFixed(2)+"｜換裝 "+x.changes.length+" 格（匯入自述）","gt-muted"));
+ }catch(e){evidenceStatus.textContent="核對失敗："+e.message;}});
+ const replayEvidence=button("依原條件重新執行完整批次",()=>{try{
+  if(!ready||worker)throw Error("請先確認引擎已載入且無運算中");
+  const v=nativeEvidenceReplay(combatReadJSON(evidenceArea.value),id,buildFor(id),metadata);
+  iterations.value=String(v.iterations);scenario.value=v.batch.scenarios.length===1?v.batch.scenarios[0]:"all";
+  if(run(v.batch)!==true)throw Error("重跑未啟動："+status.textContent);
+  evidenceStatus.textContent="已依原始請求及迭代數重跑全部案例；請查看新結果。";
+ }catch(e){evidenceStatus.textContent=e.message;}});
+ evidenceArea.addEventListener("input",()=>{evidenceOut.replaceChildren();evidenceStatus.textContent="證據已變更，請重新核對。";});
+ add(evidencePanel,node("summary","匯入與重現實戰研究證據"),node("p","僅接受目前專精及頁面構築、固定引擎版本的研究證據。核對請求不代表驗證匯入數值；需重新執行才能取得本站新結果。角色資料不自動上傳。","gt-muted"),evidenceArea,evidenceUpload,verifyEvidence,replayEvidence,evidenceStatus,evidenceOut);
  const runBtn=button("在本站開始模擬",()=>run()),stopBtn=button("停止模擬",()=>stop("已停止，保留完成的結果。")),importBtn=button("匯入並核對角色",()=>importCharacter(false)),defaultBtn=button("直接載入範本角色",()=>importCharacter(true)),sendBtn=button("帶入目前原生配裝編輯器",()=>{if(character)c.dispatchEvent(new CustomEvent("gt-native-request",{bubbles:true,detail:{request:character.request,mode:metadata.items[combatRequestPlayer(character.request,id).equipment.items[14]?.id]?.[1]===4?"two":"one"}}));}),downloadBtn=button("下載已核對角色請求",()=>{if(character)combatDownloadJSON(character.request,"tomb-"+id+"-character.json");});
- function sync(){runBtn.disabled=!ready||!character||!!worker;stopBtn.disabled=!worker;importBtn.disabled=!ready||!!worker;defaultBtn.disabled=!ready||!templatePick.value||!!worker;downloadBtn.disabled=!character;sendBtn.disabled=!character;templatePick.disabled=!!worker;area.disabled=!!worker;scenario.disabled=!!worker;iterations.disabled=!!worker;upload.disabled=!!worker;}
+ function sync(){runBtn.disabled=!ready||!character||!!worker;stopBtn.disabled=!worker;importBtn.disabled=!ready||!!worker;defaultBtn.disabled=!ready||!templatePick.value||!!worker;downloadBtn.disabled=!character;sendBtn.disabled=!character;templatePick.disabled=!!worker;area.disabled=!!worker;scenario.disabled=!!worker;iterations.disabled=!!worker;upload.disabled=!!worker;evidenceArea.disabled=!!worker;evidenceUpload.disabled=!!worker;verifyEvidence.disabled=!ready||!!worker;replayEvidence.disabled=!ready||!!worker;}
  function stop(message){
   active++;clearTimeout(timer);timer=null;if(worker)worker.terminate();worker=null;
   const report=partialReport;partialReport=null;
@@ -3856,7 +3896,7 @@ function nativeBrowserView(parent,id){
   resetTimer();return true;
  }
  const help=node("details");help.open=true;add(help,node("summary","如何匯入遊戲角色？"),node("p","1. 安裝支援永恆版的 WoWSims Exporter 插件並在遊戲啟用。"),link("下載 WoWSims Exporter 插件","https://www.curseforge.com/wow/addons/wowsimsexporter"),node("p","2. 登入60級角色，穿好要測的裝備，在聊天欄輸入 /wse export，複製產生的完整 JSON。"),node("p","3. 本站切換相符職業專精，選擇對應技能構築範本，貼上 JSON 或上傳檔案，按「匯入並核對角色」。"),node("p","4. 核對種族、天賦、裝備、附魔、消耗品與 APL；選擇公會遭遇及迭代數，按「在本站開始模擬」。"),node("p","插件資料通常不含團隊增益、消耗品及戰鬥循環，這些沿用範本。也可直接匯入完整原生 RaidSimRequest，不需要外部網站。","gt-muted"));
- add(c,help,readyText,field("原生構築範本",templatePick),defaultBtn,field("角色 JSON",area),upload,importBtn,preview,downloadBtn,sendBtn,field("實戰目標",scenario),field("原生迭代數",iterations),runBtn,stopBtn,status,results,link("原生引擎來源 WoWSims Forever（MIT）","https://github.com/wowsims/forever"));
+ add(c,help,readyText,field("原生構築範本",templatePick),defaultBtn,field("角色 JSON",area),upload,importBtn,preview,downloadBtn,sendBtn,field("實戰目標",scenario),field("原生迭代數",iterations),runBtn,stopBtn,status,evidencePanel,results,link("原生引擎來源 WoWSims Forever（MIT）","https://github.com/wowsims/forever"));
  sync();Promise.all([read("native-engine/manifest.json"),read("native-engine/items.json"),read("combat-templates.json").catch(()=>null)]).then(([m,meta,t])=>{
   if(!c.isConnected)return;
   if(m?.format!=="tomb-wasm/1"||m.commit!==combatPresetCommit||m.verified!==true||m.browserVerified!==true||!meta?.items||typeof meta.items!=="object"||Array.isArray(meta.items)||Object.keys(meta.items).length<1000||meta.metadataVersion!=null&&meta.metadataVersion!==2)throw Error("引擎或物品資料版本不符");
