@@ -5,6 +5,11 @@ const assert=require("node:assert/strict"),fs=require("node:fs"),path=require("n
 const {chromium}=require("playwright");
 const root=path.join(__dirname,"..");
 const catalog=JSON.parse(fs.readFileSync(path.join(root,"talent-builds.json"),"utf8")).profiles;
+const js=fs.readFileSync(path.join(root,"guild-tools.js"),"utf8"),section=(a,b)=>js.slice(js.indexOf(a),js.indexOf(b,js.indexOf(a)+a.length));
+const admission=new Function(section("const rogueProfiles=","function syncWeaponCards")+section("const expandedGear=","let gearCatalogPromise=")+section("function catalogHitZeroEligible(","function catalogHitEquipment(")+";return {normalizeGearCatalog,catalogPlanSourceAllowed};")();
+const rawGear=fs.existsSync(path.join(root,"gear-catalog.json"))?JSON.parse(fs.readFileSync(path.join(root,"gear-catalog.json"),"utf8")):null;
+const rawObserved=fs.existsSync(path.join(root,"everloot-acquisition.json"))?JSON.parse(fs.readFileSync(path.join(root,"everloot-acquisition.json"),"utf8")):null;
+const allowedIds=rawGear?new Set(admission.normalizeGearCatalog(rawGear,rawObserved).items.filter(x=>admission.catalogPlanSourceAllowed(x)).map(x=>String(x.id))):null;
 const mime={".html":"text/html; charset=utf-8",".js":"text/javascript; charset=utf-8",".css":"text/css; charset=utf-8",".json":"application/json; charset=utf-8"};
 const server=http.createServer((req,res)=>{
  let file;
@@ -109,8 +114,9 @@ const server=http.createServer((req,res)=>{
       const actual=JSON.parse(fs.readFileSync(path.join(root,"gear-catalog.json"),"utf8"));
       const byId=new Map(actual.items.map(x=>[String(x.id),x]));
       for(const h of cards){const item=byId.get(h.split("item=")[1]);assert.ok(item,id+" recommendation must exist in catalog");assert.ok(!(Number(item.healing)>0),id+" dedicated healing item "+item.id);}
-      const featured=await page.locator(".gt-bis-slot[data-featured-id]").count();
-      assert.ok(featured>0,id+" no output replacements from available catalog");
+      const featured=await page.locator(".gt-bis-slot[data-featured-id]").evaluateAll(nodes=>nodes.map(n=>n.dataset.featuredId));
+      assert.ok(featured.every(itemId=>allowedIds.has(itemId)),id+" unverified or future caster recommendation");
+      if(!featured.length)assert.ok((await state.innerText()).includes("缺取得證據"),id+" zero candidates must explain evidence gap");
      }
     }
     assert.ok(await page.locator(".gt-bis-slot").count()>0,"missing candidate cards "+id);
@@ -120,6 +126,7 @@ const server=http.createServer((req,res)=>{
      for(const label of ["戒指 1","戒指 2","飾品 1","飾品 2","遠程／聖物"])assert.equal(names.filter(n=>n===label).length,1,id+" missing or duplicate "+label);
      const featured=await page.locator(".gt-bis-slot[data-featured-id]").evaluateAll(nodes=>nodes.map(n=>n.dataset.featuredId));
      assert.equal(new Set(featured).size,featured.length,id+" repeated featured equipment");
+     if(allowedIds)assert.ok(featured.every(itemId=>allowedIds.has(itemId)),id+" featured item lacks current-phase evidence");
     };
     await verifyWeaponView();
     if(await weaponMode.isVisible()){
@@ -155,6 +162,27 @@ const server=http.createServer((req,res)=>{
   assert.equal(buildCount,catalog.length,"all profile options accessible");
   assert.equal(await page.title(),"墓鐘資料庫");
   console.log("PASS: actual homepage class/spec/build selection",seen.size,buildCount);
+  // Deterministic real-browser regression: a lower scoring observed item must
+  // beat an unverified item, and an explicitly future item must not appear.
+  if(rawGear){
+   const fixturePage=await browser.newPage({viewport:{width:1366,height:900}});
+   try{
+    await fixturePage.route("**/*",route=>route.request().url().startsWith(origin+"/")?route.continue():route.abort());
+    const now=new Date().toISOString(),base={item_class:"Armor",slot:"Head",subclass:"Cloth",source_summary:"Drop in dungeon",source_types:["drop"],required_level:60,quality:3,spell_damage:12};
+    const fixture={...rawGear,items:[{...base,id:99881,name:"Observed caster fixture"},{...base,id:99882,name:"Unverified caster fixture",spell_damage:999},{...base,id:99883,name:"Future caster fixture",spell_damage:9999,release_phase:2}]};
+    await fixturePage.route("**/gear-catalog.json",route=>route.fulfill({json:fixture}));
+    await fixturePage.route("**/everloot-acquisition.json",route=>route.fulfill({json:{format:"tomb-everloot-acquisition/1",scope:"global-not-tw-specific",source:"https://everloot.app/api/edges",license:"https://creativecommons.org/licenses/by-sa/4.0/",dataAsOf:now,rows:[{id:99881,rel:"dropped_by",kind:"npc",sourceId:9019,installs:3,lastSeen:now}]}}));
+    await fixturePage.goto(origin+"/index.html");
+    await fixturePage.locator("#class-select").selectOption(classFor["spec-19"]);await fixturePage.locator("#spec-select").selectOption("spec-19");
+    await fixturePage.locator('#guild-tools button[data-tab="audit"]').click();
+    await fixturePage.waitForFunction(()=>document.querySelector(".gt-caster-catalog-status")?.dataset.state==="ready",null,{timeout:45000});
+    const head=fixturePage.locator('.gt-bis-slot[data-slot="頭部"]');
+    assert.equal(await head.getAttribute("data-featured-id"),"99881");
+    assert.ok(await head.getByText("Unverified caster fixture",{exact:false}).count());
+    assert.equal(await head.getByText("Future caster fixture",{exact:false}).count(),0);
+    console.log("PASS: real browser verified acquisition beats unverified score; future gear excluded");
+   }finally{await fixturePage.close();}
+  }
   if(fs.existsSync(path.join(root,"gear-catalog.json"))){
     await classes.selectOption(classFor["spec-28"]);await spec.selectOption("spec-28");
     await page.locator('#guild-tools button[data-tab="audit"]').click();

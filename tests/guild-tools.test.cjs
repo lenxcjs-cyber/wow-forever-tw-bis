@@ -1604,3 +1604,11 @@ assert.equal(expansion.catalogPlanSourceAllowed(expansion.catalogApplyAvailabili
 assert.equal(expansion.catalogPlanSourceAllowed(expansion.catalogApplyAvailability({...phaseFixture,source_summary:"Vendor"},true,[{...obsRow,rel:"sold_by"}])),false);
 assert.ok(expansion.catalogPlanSourceAllowed(expansion.catalogApplyAvailability({...phaseFixture,source_summary:"Alliance vendor"},true,[{...obsRow,rel:"sold_by"}])));
 console.log("PASS: observed acquisition exact ID, age, phase, faction and vendor restrictions");
+
+const liveCasterProf={Mage:{armor:{Cloth:1},weapons:["Staff"]}},liveCasterSpec={id:"spec-19"},knownCaster={id:99881,name:"Observed caster fixture",item_class:"Armor",slot:"Head",subclass:"Cloth",source_summary:"Drop in dungeon",spell_damage:12},unknownCaster={...knownCaster,id:99882,name:"Unverified caster fixture",spell_damage:999},futureCaster={...knownCaster,id:99883,name:"Future caster fixture",spell_damage:9999,release_phase:2};
+const casterRows=expansion.casterCatalogSlots(liveCasterSpec,{prof:liveCasterProf,meta:{client_build:"fixture"},items:[expansion.catalogApplyAvailability(knownCaster,true,[{...obsRow,id:99881}]),expansion.catalogApplyAvailability(unknownCaster,true),expansion.catalogApplyAvailability(futureCaster,true)]},{"法術傷害":1}).get("頭部");
+assert.deepEqual(casterRows.map(x=>x.id),["99881","99882"]);
+assert.equal(casterRows[0].review,"");
+assert.ok(casterRows[1].review);
+assert.equal(expansion.catalogPlanSourceAllowed(expansion.catalogApplyAvailability({id:272411,name:"Arcanoweave Cloak",source_summary:"Vendor: Pix Xizzix"},true)),false);
+console.log("PASS: caster confirmed candidates stay ahead of high-scoring research and future items; vendor faction uncertainty");
