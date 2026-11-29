@@ -608,8 +608,8 @@ const server=http.createServer((req,res)=>{
   await lab.getByRole("button",{name:"執行 A／B 優先序試算"}).click();
   assert.ok(await lab.getByRole("heading",{name:"A：原優先序",exact:true}).isVisible());
   await lab.getByText("逐次施放時間軸",{exact:true}).first().click();
-  assert.ok((await lab.locator(".gt-card").filter({has:lab.getByRole("heading",{name:"A：原優先序",exact:true})}).locator(".gt-combat-log").last().textContent()).includes("0.00s"));
-  const localCard=lab.locator(".gt-card").filter({has:lab.getByRole("heading",{name:"A：原優先序",exact:true})}).last();
+  assert.ok((await lab.locator(".gt-card").filter({has:page.getByRole("heading",{name:"A：原優先序",exact:true})}).locator(".gt-combat-log").last().textContent()).includes("0.00s"));
+  const localCard=lab.locator(".gt-card").filter({has:page.getByRole("heading",{name:"A：原優先序",exact:true})}).last();
   await localCard.getByText("分段輸出／仇恨與資源效率",{exact:true}).click();
   assert.ok(await localCard.getByText(/資源溢出/).isVisible());
   await lab.getByRole("button",{name:"搜尋最佳固定優先序（最多5技能）"}).click();
