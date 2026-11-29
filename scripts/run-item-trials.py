@@ -6,28 +6,36 @@ sets=importlib.util.module_from_spec(loader);loader.loader.exec_module(sets)
 mod=sets.mod
 SLOT_TYPES=[1,2,3,4,5,6,7,8,9,10,11,11,12,12]
 
-def candidate_plans(request,sid,formal,research,metadata,limit=2):
-    """Only same-slot, non-set alternatives. Keep all other equipment and APL fixed."""
-    if not isinstance(metadata,dict):return []
+def candidate_plans(request,sid,formal,research,metadata,limit=2,allow_set_loss=False,diagnostics=None):
+    """Keep all other equipment/APL fixed; optionally study removal of one worn set piece."""
+    def note(key):
+        if diagnostics is not None:diagnostics[key]=diagnostics.get(key,0)+1
+    if not isinstance(metadata,dict):note("missing_metadata");return []
     p=sets.player(request)
     gear=p.get("equipment",{}).get("items",[])
-    if len(gear)!=17 or any(not isinstance(x,dict) for x in gear) or sets.batch.has_item_swap(p):return []
+    if len(gear)!=17 or any(not isinstance(x,dict) for x in gear):note("invalid_slot_count");return []
+    if sets.batch.has_item_swap(p):note("active_or_configured_item_swap");return []
     ids=[sets.num(x.get("id")) for x in gear if x.get("id")]
-    if not sets.compatible_gear_ids(ids):return []
+    if not sets.compatible_gear_ids(ids):note("duplicate_or_exclusive_baseline");return []
     index=metadata.get("items",{});setids=metadata.get("setIds",{});details=metadata.get("baselineItems",{})
-    if any(str(i) not in index for i in ids):return []
+    if any(str(i) not in index for i in ids):note("missing_baseline_item");return []
     cls=sets.CLASSES[int(sid.split("-")[1])-1]
     clsid=sets.CLASS_IDS[cls]
-    def row(i,slot):
-        a=index.get(str(i));d=details.get(str(i))
+    def row(i,slot,baseline=False):
+        a=index.get(str(i));d=details.get(str(i));setid=setids.get(str(i))
         if not isinstance(a,list) or len(a)<6 or any(type(v) is not int for v in a) or a[0]!=SLOT_TYPES[slot] or not 0<=a[3]<=sets.ARMOR[cls]+1 or not 0<=a[5]<=60 or a[6:] and clsid not in a[6:]:return None
-        if setids.get(str(i))!=0 or not isinstance(d,list) or len(d)!=4 or d[3] or type(d[1]) is not int or d[1]<=0:return None
+        if not isinstance(d,list) or len(d)!=4 or not isinstance(d[3],str) or type(d[1]) is not int or d[1]<=0 or type(setid) is not int or setid<0:return None
+        if setid or d[3]:
+            if not (baseline and allow_set_loss and setid>0 and d[3].strip()):return None
         return d
     plans=[]
     for pos,slot in enumerate(sets.SLOTS):
         old=sets.num(gear[pos].get("id"))
-        base=row(old,pos)
-        if not base:continue
+        base=row(old,pos,baseline=True)
+        if not base:
+            if old:note("set_or_unverified_baseline_slot")
+            continue
+        set_loss=bool(setids.get(str(old)))
         blocked=set(ids)-{old}
         pool=[]
         for tier,items in enumerate((formal,research)):
@@ -40,14 +48,14 @@ def candidate_plans(request,sid,formal,research,metadata,limit=2):
                 # No guessed EP: closest ilvl, then highest quality, deterministic ID.
                 key=(tier,abs(d[1]-base[1]),-sets.num(x.get("quality")),i)
                 pool.append((key,x,d))
-        if not pool:continue
+        if not pool:note("no_eligible_same_slot_scatter");continue
         key,x,d=min(pool,key=lambda a:a[0]);i=sets.num(x["id"])
         control=copy.deepcopy(request);variant=copy.deepcopy(request)
         sets.player(control)["equipment"]["items"][pos]={"id":old}
         sets.player(variant)["equipment"]["items"][pos]={"id":i}
-        record={"spec":sid,"slot":slot,"position":pos,"baseId":old,"baseName":base[0],"itemId":i,"itemName":d[0],"researchCandidate":bool(key[0]),"baseIlvl":base[1],"itemIlvl":d[1]}
+        record={"spec":sid,"slot":slot,"position":pos,"baseId":old,"baseName":base[0],"itemId":i,"itemName":d[0],"researchCandidate":bool(key[0]),"baseIlvl":base[1],"itemIlvl":d[1],"setLoss":set_loss,"removedSet":base[3] if set_loss else None,"removedSetId":setids.get(str(old)) if set_loss else None}
         # Include trinkets early because their effects are not captured by panel stats.
-        plans.append(((key[0],0 if slot=="Trinket" else 1,key[1],pos),record,control,variant))
+        plans.append(((set_loss,key[0],0 if slot=="Trinket" else 1,key[1],pos),record,control,variant))
     return [(r,a,b) for _,r,a,b in sorted(plans,key=lambda x:x[0])[:limit]]
 
 def weapon_plans(request,sid,formal,metadata,limit=3,research=()):
@@ -119,22 +127,26 @@ def run(cli,root,site):
             research=[x for x in r.get("items",[]) if x.get("nativeResearchOnly") is True and sets.num(x["id"]) not in allowed]
     except (OSError,ValueError,TypeError,KeyError):pass
     coverage=sets.batch.load_effect_coverage(site/"engine-effect-coverage.json")
-    jobs=[]
+    jobs=[];planning=[]
     for n in range(1,29):
         sid="spec-"+str(n)
         if sid in mod.HEALERS:continue
-        best=[];best_weapons=[]
+        best=[];best_weapons=[];fallback=[];diagnostic={};requests=0
         for c in snapshot.get("cases",[]):
             file=c.get("requestFile")
             if c.get("spec")!=sid or c.get("scenario")!="guild-boss" or not isinstance(file,str) or not file.startswith("combat-requests/"+sid+"-") or ".." in file:continue
             try:
-                request=read(file)
-                plans=candidate_plans(request,sid,formal,research,metadata)
+                request=read(file);requests+=1
+                plans=candidate_plans(request,sid,formal,research,metadata,diagnostics=diagnostic)
+                reserve=candidate_plans(request,sid,formal,research,metadata,allow_set_loss=True) if not plans else []
                 weapons=weapon_plans(request,sid,formal,metadata,research=[x for x in research if x.get("nativeResearchOnly") is True])
-                for row,a,b in plans+weapons:row.update(scenario="guild-boss",baseLabel=c.get("label"),researchOnly=True)
+                for row,a,b in plans+weapons+reserve:row.update(scenario="guild-boss",baseLabel=c.get("label"),researchOnly=True)
+                if len(reserve)>len(fallback):fallback=reserve
                 if len(plans)>len(best) or len(plans)==len(best) and sum(not x[0]["researchCandidate"] for x in plans)>sum(not x[0]["researchCandidate"] for x in best):best=plans
                 if len(weapons)>len(best_weapons) or len(weapons)==len(best_weapons) and sum(x[0]["specialCandidate"] for x in weapons)>sum(x[0]["specialCandidate"] for x in best_weapons):best_weapons=weapons
             except (ValueError,TypeError,KeyError,OSError):continue
+        if not best:best=fallback
+        planning.append({"spec":sid,"requests":requests,"armorPlans":len(best),"weaponPlans":len(best_weapons),"setLossPlans":sum(x[0].get("setLoss") is True for x in best),"rejections":diagnostic})
         # Interleave weapon and armor comparisons rather than crowding out either family.
         for j in range(max(len(best),len(best_weapons))):
             if j<len(best):jobs.append(best[j])
@@ -143,10 +155,11 @@ def run(cli,root,site):
     groups={}
     for job in jobs:groups.setdefault(job[0]["spec"],[]).append(job)
     jobs=[group[i] for i in range(5) for group in groups.values() if i<len(group)]
+    print("Item trial planning:",json.dumps(planning,ensure_ascii=False),flush=True)
     rows=[];start=time.monotonic()
     def save(finished):
         out=site/"item-trials.json";temp=out.with_suffix(".tmp")
-        temp.write_text(json.dumps({"format":"tomb-item-trials/1","commit":mod.COMMIT,"build":build,"finished":finished,"planned":len(jobs),"trials":rows},ensure_ascii=False,allow_nan=False),encoding="utf-8");temp.replace(out)
+        temp.write_text(json.dumps({"format":"tomb-item-trials/1","commit":mod.COMMIT,"build":build,"finished":finished,"planned":len(jobs),"planning":planning,"trials":rows},ensure_ascii=False,allow_nan=False),encoding="utf-8");temp.replace(out)
     def measure(req,sid,variant):
         with tempfile.TemporaryDirectory() as tmp:
             f=Path(tmp)/"request.json";f.write_text(json.dumps(req),encoding="utf-8")

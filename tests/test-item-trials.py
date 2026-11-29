@@ -24,6 +24,20 @@ class Trials(unittest.TestCase):
         m.sets.player(req)["enableItemSwap"]=True
         self.assertEqual(m.candidate_plans(req,"spec-1",[item(2)],[],meta),[])
 
+    def test_set_loss_fallback_is_separate(self):
+        gear=[{} for _ in range(17)];gear[0]={"id":1,"enchant":7};gear[2]={"id":3}
+        req={"raid":{"parties":[{"players":[{"equipment":{"items":gear},"rotation":{"type":"TypeAPL"}}]}]}}
+        meta={"items":{"1":[1,0,0,4,0,60],"2":[1,0,0,2,0,60],"3":[3,0,0,4,0,60]},"setIds":{"1":9,"2":0,"3":9},"baselineItems":{"1":["Set Head",60,3,"Fixture"],"2":["Scatter",59,3,""],"3":["Set Shoulder",60,3,"Fixture"]}}
+        item={"id":2,"item_class":"Armor","slot":"Head","subclass":"Leather","source_summary":"fixture","allowedSpecs":["spec-1"],"quality":3}
+        diag={}
+        self.assertEqual(m.candidate_plans(req,"spec-1",[item],[],meta,diagnostics=diag),[])
+        self.assertEqual(diag["set_or_unverified_baseline_slot"],2)
+        r,a,b=m.candidate_plans(req,"spec-1",[item],[],meta,allow_set_loss=True)[0]
+        self.assertTrue(r["setLoss"]);self.assertEqual(r["removedSetId"],9)
+        self.assertEqual(m.sets.player(a)["equipment"]["items"][2],gear[2])
+        self.assertEqual(m.sets.player(b)["equipment"]["items"][2],gear[2])
+        self.assertEqual(m.sets.player(b)["equipment"]["items"][0],{"id":2})
+
     def test_weapon_same_family_and_position(self):
         gear=[{} for _ in range(17)];gear[14]={"id":1,"enchant":7};gear[15]={"id":2,"enchant":9};gear[16]={"id":3}
         req={"raid":{"parties":[{"players":[{"equipment":{"items":gear},"rotation":{"type":"TypeAPL"}}]}]}}

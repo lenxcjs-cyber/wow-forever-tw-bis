@@ -1546,7 +1546,7 @@ function nativeSetCaseCoverage(row,commit){
 let nativeSetTrialsPromise=null;
 let nativeItemTrialsPromise=null;
 function nativeItemTrialView(parent,id){
- const c=box(parent,"單件裝備原生比較","同一首領遭遇、天賦與技能循環，僅更換一件非套裝防具、飾品或同類型武器；兩邊移除該欄附魔及詞綴。主副手固定原有配置，原生引擎計入已實作技能及觸發效果。研究對照，非完整 BiS。");
+ const c=box(parent,"單件裝備原生比較","同一首領遭遇、天賦與技能循環，優先比較非套裝防具、飾品或同類型武器；若缺少純散件對照，另外標示拆下套裝的總收益；兩邊移除該欄附魔及詞綴。主副手固定原有配置，原生引擎計入已實作技能及觸發效果。研究對照，非完整 BiS。");
  if(!nativeItemTrialsPromise)nativeItemTrialsPromise=fetch("item-trials.json",{cache:"no-cache"}).then(r=>{if(!r.ok)throw Error("HTTP "+r.status);return r.json();}).then(d=>d?.format==="tomb-item-trials/1"&&d.commit===combatPresetCommit&&Array.isArray(d.trials)?d:null).catch(()=>null);
  nativeItemTrialsPromise.then(data=>{
   if(!c.isConnected)return;
@@ -1556,6 +1556,7 @@ function nativeItemTrialView(parent,id){
    if(![r.baseId,r.itemId].every(v=>Number.isSafeInteger(v)&&v>0))continue;
    const d=node("details");d.append(node("summary",(gearSlotNames[r.slot]||r.slot)+"｜"+zhDisplay(r.itemName||String(r.itemId))));
    d.append(node("p","基準 "+zhDisplay(r.baseName||String(r.baseId))+" → "+zhDisplay(r.itemName||String(r.itemId))+"；"+(r.researchCandidate?"候選台服數值待核":"候選通過取得初審")+"；基準未必可取得。"+(r.weaponTrial?" 同武器類型、同手別；"+(r.specialCandidate?"特殊效果候選優先。":"一般武器對照。"):""),"gt-muted"));
+   if(r.setLoss===true)d.append(node("p","拆套研究："+zhDisplay(r.removedSet||"未知套裝")+" 減少1件；差值包含屬性及可能失去的套裝效果，不可當作純散件屬性收益。","gt-stat-warning"));
    const a=r.control,b=r.variant,x=a?.metrics?.[metric],y=b?.metrics?.[metric];
    if(r.error||!Number.isFinite(x)||x<=0||!Number.isFinite(y)||y<0||!Number.isSafeInteger(a.iterations)||a.iterations<=0||a.iterations!==b.iterations||a.duration!==b.duration){d.append(node("p","無有效可比結果。","gt-stat-warning"));c.append(d);continue;}
    const delta=y-x,sa=a.metrics[metric+"Stdev"],sb=b.metrics[metric+"Stdev"],u=Number.isFinite(sa)&&sa>=0&&Number.isFinite(sb)&&sb>=0?1.96*(sa+sb)/Math.sqrt(a.iterations):null;
