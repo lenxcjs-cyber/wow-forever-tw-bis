@@ -83,7 +83,7 @@ const rogueProfiles={
  "spec-11":[["general","邪惡攻擊／通用武器"],["backstab","背刺：主手匕首"]],
  "spec-12":[["backstab","背刺／伏擊：主手匕首"],["hemo","出血：非匕首亦可"]]
 };
-const extraProfiles={"spec-1":[["arms_raid","武器：團本不受擊變體","32/17/2","雙手武器；改配怒氣天賦","twohand"]],"spec-2":[["fury_dungeon","狂怒：五人副本","17/34/0","雙持；怒氣與範圍戰鬥","dual"],["fury_spear","狂怒：Spearing Strike 變體","18/33/0","雙持；依敵人類型","dual"]],"spec-3":[["prot_dungeon","防護：五人副本雷霆一擊","4/15/32","盾牌；多目標仇恨","shield"],["prot_defensive","防護：防禦變體","5/15/31","盾牌；生存與仇恨","shield"]],"spec-4":[["holy_defensive","神聖：防禦／命中變體","32/11/8","治療；法術命中不可通用","general"]],"spec-5":[["pal_dungeon","防護：五人副本","0/32/19","盾牌；多目標與控制","shield"]],"spec-6":[["ret_shock","懲戒：Holy Shock 混合流","23/0/28","混合傷害；獨立武器與法傷分析待補","general"],["ret_vindication","懲戒：Vindication 變體","10/8/33","雙手武器；團隊減益","twohand"]],"spec-7":[["pet_aura","獸王：已有強擊光環變體","31/20/0","寵物與遠程；Mortal Shots 調整","general"]],"spec-8":[["mm_pet","射擊：帶寵物","16/35/0","遠程與寵物；不套獨行者權重","general"],["mm_surv","射擊：生存混合","5/33/13","遠程輸出；額外生存系天賦","general"]],"spec-9":[["melee","生存：純近戰","16/10/25","以近戰技能為主；武器配置待查","general"],["weave_alt","生存：另一近遠穿插構築","15/10/26","穿插近戰與遠程；具體武器配置待查","general"]],"spec-10":[["mutilate_alt","刺殺：另一截肢構築","33/18/0","雙匕首；毒藥及連擊點","mutilate"]],"spec-11":[["venom","戰鬥：Venom 毒藥流","21/30/0","毒藥收益與武器速度；不同於深戰鬥","general"]],"spec-12":[["hemo_alt","敏銳：流血變體","14/6/31","出血與流血；精準點數不同","hemo"],["hemo_alt2","敏銳：另一流血變體","15/5/31","出血與流血；逐項待查","hemo"]],"spec-13":[["disc_renew","戒律：恢復術變體","31/20/0","護盾與恢復術；治療及吸收獨立","general"],["disc_threat","戒律：降低仇恨變體","34/17/0","護盾及治療仇恨管理","general"]],"spec-14":[["holy_17","神聖：17/34 治療變體","17/34/0","直接治療與範圍治療","general"],["holy_20","神聖：20/31 治療變體","20/31/0","治療與續航","general"]],"spec-15":[["shadow_alt","暗影：團本變體","14/3/34","暗影傷害與技能頻率","general"]],"spec-16":[["ele_raid","元素：團本智力／圖騰流","31/9/11","智力及圖騰耗魔","general"],["ele_dungeon","元素：五人副本","32/11/8","副本輸出與續航","general"],["ele_mana","元素：恢復混合","31/0/20","法力及治療支援","general"]],"spec-17":[["enh_standard","增強：標準混合流","12/35/4","雙手武器；火焰／法術比例","twohand"],["enh_aoe","增強：範圍輸出流","17/34/0","雙手武器；多目標法術","twohand"]],"spec-18":[["resto_dungeon","恢復：五人副本","0/17/34","智力轉換及機動性","general"]],"spec-19":[["arc_pure","秘法：純秘法流","38/10/3","秘法技能與法力管理","general"]],"spec-20":[["fire_frost","火法：冰火混合流","0/29/22","火焰與冰霜比例分開","general"],["fire_alt","火法：Burning Soul 變體","14/34/3","火焰施法穩定性","general"]],"spec-21":[["frost_aoe","冰法：五人副本範圍流","9/5/37","暴風雪與群體傷害","general"],["frost_single","冰法：另一單體流","14/5/32","單體技能與觸發","general"]],"spec-22":[["aff_dungeon","痛苦：五人副本暗影箭流","30/0/21","移動戰、暗影箭；非 Wrack 團本流","general"],["aff_raid_alt","痛苦：團本續航變體","37/11/3","持續傷害與生命分流","general"]],"spec-23":[["demo_shadow","惡魔：暗影流","2/31/18","犧牲小鬼、保留魅魔；暗影收益","general"]],"spec-24":[["dest_sayaad","毀滅：魅魔流","14/4/33","保留魅魔；本體與寵物分開","general"],["dest_imp","毀滅：小鬼流","14/6/31","保留小鬼；寵物收益","general"],["dest_sac_alt","毀滅：犧牲續航變體","7/11/33","犧牲惡魔；生命分流","general"]],"spec-25":[["balance_mana","平衡：法力充足變體","41/0/10","11/23 舊點法；11/25 日月蝕更新待重驗","general"]],"spec-26":[["cat_no_lotp","野性貓：隊伍已有獸群領袖","9/32/10","純貓輸出；Rend and Tear 變體","general"]],"spec-27":[["bear_deep","野性熊：深野性坦克","0/41/10","純熊生存及仇恨","general"],["bear_cat","野性熊：貓熊混合","8/33/10","同場坦克與輸出；權重獨立","general"]],"spec-28":[["tree_dungeon","恢復：五人副本","11/0/40","降低仇恨而非強化寧靜","general"]]};
+const extraProfiles={"spec-1":[["arms_raid","武器：團本不受擊變體","32/17/2","雙手武器；改配怒氣天賦","twohand"]],"spec-2":[["fury_twohand","狂怒：雙手武器（上游原生參考）","20/31/0","固定版 prebis_fury_2h 構築；獨立雙手EP，逐項天賦待核","twohand"],["fury_dungeon","狂怒：五人副本","17/34/0","雙持；怒氣與範圍戰鬥","dual"],["fury_spear","狂怒：Spearing Strike 變體","18/33/0","雙持；依敵人類型","dual"]],"spec-3":[["prot_dungeon","防護：五人副本雷霆一擊","4/15/32","盾牌；多目標仇恨","shield"],["prot_defensive","防護：防禦變體","5/15/31","盾牌；生存與仇恨","shield"]],"spec-4":[["holy_defensive","神聖：防禦／命中變體","32/11/8","治療；法術命中不可通用","general"]],"spec-5":[["pal_dungeon","防護：五人副本","0/32/19","盾牌；多目標與控制","shield"]],"spec-6":[["ret_shock","懲戒：Holy Shock 混合流","23/0/28","混合傷害；獨立武器與法傷分析待補","general"],["ret_vindication","懲戒：Vindication 變體","10/8/33","雙手武器；團隊減益","twohand"]],"spec-7":[["pet_aura","獸王：已有強擊光環變體","31/20/0","寵物與遠程；Mortal Shots 調整","general"]],"spec-8":[["mm_pet","射擊：帶寵物","16/35/0","遠程與寵物；不套獨行者權重","general"],["mm_surv","射擊：生存混合","5/33/13","遠程輸出；額外生存系天賦","general"]],"spec-9":[["melee","生存：純近戰","16/10/25","以近戰技能為主；武器配置待查","general"],["weave_alt","生存：另一近遠穿插構築","15/10/26","穿插近戰與遠程；具體武器配置待查","general"]],"spec-10":[["mutilate_alt","刺殺：另一截肢構築","33/18/0","雙匕首；毒藥及連擊點","mutilate"]],"spec-11":[["venom","戰鬥：Venom 毒藥流","21/30/0","毒藥收益與武器速度；不同於深戰鬥","general"]],"spec-12":[["hemo_alt","敏銳：流血變體","14/6/31","出血與流血；精準點數不同","hemo"],["hemo_alt2","敏銳：另一流血變體","15/5/31","出血與流血；逐項待查","hemo"]],"spec-13":[["disc_renew","戒律：恢復術變體","31/20/0","護盾與恢復術；治療及吸收獨立","general"],["disc_threat","戒律：降低仇恨變體","34/17/0","護盾及治療仇恨管理","general"]],"spec-14":[["holy_17","神聖：17/34 治療變體","17/34/0","直接治療與範圍治療","general"],["holy_20","神聖：20/31 治療變體","20/31/0","治療與續航","general"]],"spec-15":[["shadow_alt","暗影：團本變體","14/3/34","暗影傷害與技能頻率","general"]],"spec-16":[["ele_raid","元素：團本智力／圖騰流","31/9/11","智力及圖騰耗魔","general"],["ele_dungeon","元素：五人副本","32/11/8","副本輸出與續航","general"],["ele_mana","元素：恢復混合","31/0/20","法力及治療支援","general"]],"spec-17":[["enh_standard","增強：標準混合流","12/35/4","雙手武器；火焰／法術比例","twohand"],["enh_aoe","增強：範圍輸出流","17/34/0","雙手武器；多目標法術","twohand"]],"spec-18":[["resto_dungeon","恢復：五人副本","0/17/34","智力轉換及機動性","general"]],"spec-19":[["arc_pure","秘法：純秘法流","38/10/3","秘法技能與法力管理","general"]],"spec-20":[["fire_frost","火法：冰火混合流","0/29/22","火焰與冰霜比例分開","general"],["fire_alt","火法：Burning Soul 變體","14/34/3","火焰施法穩定性","general"]],"spec-21":[["frost_aoe","冰法：五人副本範圍流","9/5/37","暴風雪與群體傷害","general"],["frost_single","冰法：另一單體流","14/5/32","單體技能與觸發","general"]],"spec-22":[["aff_dungeon","痛苦：五人副本暗影箭流","30/0/21","移動戰、暗影箭；非 Wrack 團本流","general"],["aff_raid_alt","痛苦：團本續航變體","37/11/3","持續傷害與生命分流","general"]],"spec-23":[["demo_shadow","惡魔：暗影流","2/31/18","犧牲小鬼、保留魅魔；暗影收益","general"]],"spec-24":[["dest_sayaad","毀滅：魅魔流","14/4/33","保留魅魔；本體與寵物分開","general"],["dest_imp","毀滅：小鬼流","14/6/31","保留小鬼；寵物收益","general"],["dest_sac_alt","毀滅：犧牲續航變體","7/11/33","犧牲惡魔；生命分流","general"]],"spec-25":[["balance_mana","平衡：法力充足變體","41/0/10","11/23 舊點法；11/25 日月蝕更新待重驗","general"]],"spec-26":[["cat_no_lotp","野性貓：隊伍已有獸群領袖","9/32/10","純貓輸出；Rend and Tear 變體","general"]],"spec-27":[["bear_deep","野性熊：深野性坦克","0/41/10","純熊生存及仇恨","general"],["bear_cat","野性熊：貓熊混合","8/33/10","同場坦克與輸出；權重獨立","general"]],"spec-28":[["tree_dungeon","恢復：五人副本","11/0/40","降低仇恨而非強化寧靜","general"]]};
 const primaryExtraSplits={"spec-13":"31/20/0","spec-14":"18/33/0","spec-15":"15/3/33","spec-19":"32/16/3","spec-20":"16/32/3","spec-21":"18/0/33","spec-22":"35/11/5","spec-23":"2/31/18","spec-24":"5/11/35","spec-25":"38/0/13","spec-26":"9/32/10","spec-27":"9/32/10","spec-28":"11/0/40"};
 Object.assign(rogueProfiles,{"spec-13":[["general","戒律：護盾團隊治療"]],"spec-14":[["general","神聖：團隊治療"]],"spec-15":[["general","暗影：團本輸出"]],"spec-19":[["general","秘法：秘火混合"]],"spec-20":[["general","火法：團本火焰"]],"spec-21":[["general","冰法：團本單體"]],"spec-22":[["general","痛苦：團本 Wrack 引導流"]],"spec-23":[["general","惡魔：火焰流"]],"spec-24":[["general","毀滅：犧牲惡魔"]],"spec-25":[["general","平衡：團本法力續航"]],"spec-26":[["general","野性貓：純貓輸出"]],"spec-27":[["general","野性熊：純熊坦克"]],"spec-28":[["general","恢復：團本治療"]]});
 for(const [id,entries] of Object.entries(extraProfiles)){for(const [key,label] of entries){const at=rogueProfiles[id].findIndex(x=>x[0]===key);if(at>=0)rogueProfiles[id][at]=[key,label];else rogueProfiles[id].push([key,label]);}}
@@ -117,20 +117,20 @@ function casterHealingEffect(value){
  });
 }
 function casterHealingGear(x){return Number(x?.healing)>0||casterHealingReview(x?.stats)||casterHealingEffect(x?.effects)||casterHealingEffect(x?.other_stats)||/\b(?:of healing|of the healer|healing|healer(?:\x27s)?)\b|治療|治癒|治愈/i.test(String(x?.name||""));}
-function effectiveGearWeights(id,weights){
+function effectiveGearWeights(id,weights,build=buildFor(id)){
  const n=Number(String(id).split("-")[1]),w={...(weights||{})};
  if(casterDpsSpec(id))for(const k of Object.keys(w))if(healingStatKey(k))delete w[k];
  if(feralSpec(id))return Object.fromEntries(Object.entries(w).filter(([k])=>!["副手DPS","遠程DPS"].includes(k)));
  if(weaponSpellOnlySpecs.has(n)){for(const k of rawWeaponWeightKeys)delete w[k];return w;}
- const allowed=n===7||n===8?["遠程DPS"]:n===9?["主手DPS","副手DPS","雙手DPS","遠程DPS"]:n===2||n>=10&&n<=12?["主手DPS","副手DPS"]:n===1||n===17?["雙手DPS"]:n===3||n===5?["主手DPS"]:n===6?["主手DPS","雙手DPS"]:null;
+ const allowed=n===7||n===8?["遠程DPS"]:n===9?["主手DPS","副手DPS","雙手DPS","遠程DPS"]:n===2&&build==="fury_twohand"?["雙手DPS"]:n===2||n>=10&&n<=12?["主手DPS","副手DPS"]:n===1||n===17?["雙手DPS"]:n===3||n===5?["主手DPS"]:n===6?["主手DPS","雙手DPS"]:null;
  if(!allowed)return w;
  const specific=rawWeaponWeightKeys.slice(1).some(k=>Number(w[k])>0),generic=w["武器DPS"];
  for(const k of rawWeaponWeightKeys)if(!allowed.includes(k))delete w[k];
  if(!specific&&Number(generic)>0)for(const k of allowed)w[k]=generic;
  return w;
 }
-function catalogRoleWeights(id,weights){
- const w=effectiveGearWeights(id,weights);
+function catalogRoleWeights(id,weights,build=buildFor(id)){
+ const w=effectiveGearWeights(id,weights,build);
  // Shared spell power contributes to the active role, including hybrid damage and healers.
  const n=Number(String(id).split("-")[1]),heal=[4,13,14,18,28].includes(n);
  if(heal){if(Number(w["治療加成"])>0&&!Number(w["法術能量"]))w["法術能量"]=w["治療加成"];delete w["命中等級"];delete w["命中機率"];}
@@ -1356,7 +1356,7 @@ function catalogLegacyReview(spec,slots,data,profile="theory"){
 // Use only explicitly matched upstream profile weights; other builds are not silently assigned them.
 function catalogEpVariant(id,build){
  const n=Number(String(id).split("-")[1]);return {
-  1:{twohand:"arms"},2:{dual:"fury"},3:{shield:"balanced",prot_defensive:"balanced"},
+  1:{twohand:"arms"},2:{dual:"fury",fury_twohand:"fury2h"},3:{shield:"balanced",prot_defensive:"balanced"},
   6:{twohand:"unsealed",ret_shock:"holyshock"},7:{pet:"turret"},8:{lonewolf:"turret"},
   9:{weaving:"weave",melee:"melee"},10:{mutilate:"assassination"},11:{general:"sinister",backstab:"daggers"},12:{backstab:"subtlety"},
   13:{general:"raid"},14:{general:"raid"},15:{general:"shadow"},16:{general:"elemental"},17:{twohand:"enhancement"},
@@ -1369,12 +1369,12 @@ function catalogEpWeights(id,build,row){
  const w={};for(const [k,v] of Object.entries(row.panelWeights||{}))if(Object.values(catalogWeightFields).includes(k)&&Number.isFinite(v)&&v>0)w[k]=v;
  const ratings={HitRating:"命中等級",CritRating:"致命一擊等級",HasteRating:"急速等級",DefenseRating:"防禦等級",DodgeRating:"閃躲等級",ParryRating:"招架等級",BlockRating:"格擋等級"};
  for(const [k,label] of Object.entries(ratings)){const v=row.rawStats?.[k];if(Number.isFinite(v)&&v>0)w[label]=v;}
- const raw=row.rawPseudo||{},two=[1,6,17,26,27].includes(n)&&build!=="ret_shock"||n===9&&build==="weaving";
+ const raw=row.rawPseudo||{},two=[1,6,17,26,27].includes(n)&&build!=="ret_shock"||n===9&&build==="weaving"||n===2&&build==="fury_twohand";
  if(Number.isFinite(raw.MainHandDps)&&raw.MainHandDps>0)w[two?"雙手DPS":"主手DPS"]=raw.MainHandDps;
  if(Number.isFinite(raw.OffHandDps)&&raw.OffHandDps>0)w["副手DPS"]=raw.OffHandDps;
  if(Number.isFinite(raw.RangedDps)&&raw.RangedDps>0)w["遠程DPS"]=raw.RangedDps;
  if([4,13,14,18,28].includes(n)){if(w["治療加成"]>0)w["法術能量"]=w["治療加成"];delete w["命中等級"];}
- return catalogRoleWeights(id,w);
+ return catalogRoleWeights(id,w,build);
 }
 function catalogDefaultWeights(id,build,ep){
  const n=Number(String(id).split("-")[1]),profile=catalogEpVariant(id,build);

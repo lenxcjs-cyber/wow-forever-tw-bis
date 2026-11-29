@@ -477,6 +477,28 @@ assert.equal(expansion.weaponHandProfile("spec-29"),null);
 for(const i of [4,13,14,15,16,18,19,20,21,22,23,24,25,28])assert.deepEqual(expansion.effectiveGearWeights("spec-"+i,{"法術能量":2,"武器DPS":1,"主手DPS":2,"副手DPS":3,"雙手DPS":4,"遠程DPS":5}),{"法術能量":2});
 for(const i of [7,8]){assert.deepEqual(expansion.effectiveGearWeights("spec-"+i,{"武器DPS":2,"敏捷":1}),{"敏捷":1,"遠程DPS":2});assert.deepEqual(expansion.effectiveGearWeights("spec-"+i,{"主手DPS":3,"遠程DPS":2}),{"遠程DPS":2});}
 assert.deepEqual(expansion.effectiveGearWeights("spec-2",{"武器DPS":2}),{"主手DPS":2,"副手DPS":2});
+// Explicit build EP mapping cannot depend on the currently selected UI build.
+const furyDualEP={spec:"spec-2",variant:"fury",panelWeights:{"力量":2},rawStats:{HitRating:1},rawPseudo:{MainHandDps:3,OffHandDps:1.5}};
+const furyTwoEP={spec:"spec-2",variant:"fury2h",panelWeights:{"力量":2},rawStats:{HitRating:1},rawPseudo:{MainHandDps:5,OffHandDps:9}};
+assert.deepEqual(expansion.catalogEpWeights("spec-2","fury_twohand",furyTwoEP),{"力量":2,"命中等級":1,"雙手DPS":5});
+assert.equal(expansion.catalogEpWeights("spec-2","dual",furyTwoEP),null);
+assert.equal(expansion.catalogEpWeights("spec-2","fury_twohand",furyDualEP),null);
+const furyProf={Warrior:{armor:{Plate:40,Shield:1},weapons:["One-Handed Sword","Two-Handed Sword"]}};
+const furyItems=[{id:99101,slot:"Main Hand",subclass:"One-Handed Sword",dps:100,item_class:"Weapon",quality:3,source_summary:"World drop"},{id:99102,slot:"Off Hand",subclass:"One-Handed Sword",dps:100,item_class:"Weapon",quality:3,source_summary:"World drop"},{id:99103,slot:"Two-Hand",subclass:"Two-Handed Sword",dps:30,item_class:"Weapon",quality:3,source_summary:"World drop"},{id:99104,slot:"Two-Hand",subclass:"Two-Handed Sword",dps:45,item_class:"Weapon",quality:3,source_summary:"World drop"}];
+try{
+ expansion.buildChoice["spec-2"]="fury_twohand";
+ assert.deepEqual(expansion.effectiveGearWeights("spec-2",{"武器DPS":2}),{"雙手DPS":2});
+ assert.deepEqual(expansion.effectiveGearWeights("spec-2",{"雙手DPS":5,"主手DPS":9,"副手DPS":9}),{"雙手DPS":5});
+ assert.deepEqual(expansion.catalogEpWeights("spec-2","dual",furyDualEP),{"力量":2,"命中等級":1,"主手DPS":3,"副手DPS":1.5});
+ assert.equal(expansion.gearCatalogEligible({id:"spec-2"},furyItems[0],furyProf,"主手"),false);
+ assert.equal(expansion.gearCatalogEligible({id:"spec-2"},furyItems[1],furyProf,"副手"),false);
+ const twoPlan=expansion.catalogWeaponPlan({id:"spec-2"},furyItems,furyProf,{"雙手DPS":5});
+ assert.equal(twoPlan.melee.kind,"雙手武器");assert.equal(twoPlan.melee.picks[0].item.id,99104);assert.equal(twoPlan.total,225);
+ assert.equal(expansion.catalogWeaponPlan({id:"spec-2"},furyItems.slice(0,2),furyProf,{"雙手DPS":5}).melee,null);
+}finally{delete expansion.buildChoice["spec-2"];}
+assert.deepEqual(expansion.catalogWeaponPlan({id:"spec-2"},furyItems,furyProf,{"主手DPS":3,"副手DPS":1.5}).melee.picks.map(p=>p.item.id),[99101,99102]);
+console.log("PASS: separate two-handed Fury EP, build restrictions and independent ranking");
+
 assert.deepEqual(expansion.effectiveGearWeights("spec-17",{"武器DPS":2,"副手DPS":3}),{});
 assert.deepEqual(expansion.effectiveGearWeights("spec-3",{"武器DPS":1}),{"主手DPS":1});
 assert.ok(expansion.omittedRoleWeaponWeights("spec-15",{"武器DPS":2}).includes("武器DPS"));
