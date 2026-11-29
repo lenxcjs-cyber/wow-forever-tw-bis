@@ -1402,6 +1402,45 @@ function candidateAuditView(spec,slots){
  }catch(e){started=false;out.replaceChildren(node("p","目錄無法載入，收合後可重試。"));}
  });return d;
 }
+// Hit rating scenario screen: never mix percentages and rating or infer a cap.
+function catalogHitScenarioScore(picks,cap,other,weight,after){
+ if(![cap,other,weight,after].every(Number.isFinite)||cap<0||other<0||weight<0||after<0||after>weight)return null;
+ let hit=0,total=0;
+ for(const p of picks){
+  const raw=p.item.hit??0,v=Number(raw),score=p.score.total;
+  if(!Number.isFinite(v)||v<0||!Number.isFinite(score))return null;
+  hit+=v;total+=score;
+ }
+ const needed=Math.max(0,cap-other),effective=Math.min(hit,needed),excess=Math.max(0,hit-needed);
+ return {hit,needed,shortfall:Math.max(0,needed-hit),excess,total:total-hit*weight+effective*weight+excess*after};
+}
+function catalogHitScenarioView(spec,data,weights,options){
+ const d=node("details",undefined,"gt-card"),cap=inp("必填：命中等級","number"),other=inp("其他來源命中等級","number"),after=inp("0 至 100","number"),out=node("div");
+ for(const input of [cap,other,after]){input.min="0";input.step="any";}other.value="0";after.value="0";after.max="100";
+ add(d,node("summary","整套命中門檻比較（試驗功能）"),node("p","使用同一種命中等級單位。請自行輸入此目標、技能及構築的門檻；天賦、種族、附魔等額外命中須先換算成等級。雙持普攻可設定門檻後仍保有部分收益。非百分比；不預設永恆換算率。"),field("總命中等級門檻",cap),field("裝備以外的命中等級",other),field("達標後命中權重保留百分比",after),button("比較命中情境",()=>{
+  out.replaceChildren();
+  const c=cap.valueAsNumber,o=other.valueAsNumber,a=after.valueAsNumber,w=Number(weights["命中等級"]||0);
+  if(![c,o,a,w].every(Number.isFinite)||c<0||o<0||a<0||a>100||w<=0){out.append(node("p","請輸入有效命中等級，並先在配裝試算設定正的命中等級權重。"));return;}
+  const results=[],seen=new Set();
+  for(const factor of [...new Set([1,0,a/100,0.25,0.5,0.75,1.5,2,4])]){
+   const trial={...weights,"命中等級":w*factor},armor=catalogArmorPlan(spec,data.items,data.prof,trial,options),weapon=catalogWeaponPlan(spec,data.items,data.prof,trial,options);
+   const picks=[...armor.groups.flatMap(g=>g.picks.map(p=>({...p,position:g.slot}))),...(weapon.melee?.picks||[]),...weapon.extra];
+   const key=picks.map(p=>p.position+":"+p.item.id).join("|");if(seen.has(key))continue;seen.add(key);
+   const base=picks.map(p=>({...p,score:catalogWeaponScore(p.item,p.position,weights)}));if(base.some(p=>p.score.incomplete))continue;
+   const score=catalogHitScenarioScore(base,c,o,w,w*a/100);if(score)results.push({factor,picks,score,coverage:picks.length});
+  }
+  const original=results.find(x=>x.factor===1),comparable=results.filter(x=>original&&x.coverage===original.coverage).sort((a,b)=>b.score.total-a.score.total);
+  if(!comparable.length){out.append(node("p","缺少可比較的面板方案。"));return;}
+  add(out,node("p","已比較 "+comparable.length+" 套同件數候選；僅為有限權重情境搜尋，非全域最優。未計套裝、觸發、命中百分比或實戰循環；不替換原配裝。","gt-muted"));
+  for(const [i,x] of comparable.entries()){
+   const row=node("details");row.open=i===0;
+   add(row,node("summary",(i===0?"情境最高分｜":"候選｜")+(x.factor===1?"原始權重｜":"")+"裝備命中 "+x.score.hit+"｜缺 "+x.score.shortfall+"｜超 "+x.score.excess+"｜修正分 "+x.score.total.toFixed(2)),node("p","候選搜尋命中權重倍率："+x.factor+"；裝備件數："+x.coverage));
+   for(const p of x.picks)add(row,node("p",p.position+"｜"+zhItem(p.item)+"｜命中等級 "+Number(p.item.hit??0)));
+   out.append(row);
+  }
+ }),out);
+ return d;
+}
 function catalogArmorPlanView(spec,displayMode=()=> "auto",profile="theory"){
  const d=node("details",undefined,"gt-card gt-armor-plan");add(d,node("summary","整套裝備 · 面板權重試算（含合法跨甲）"),node("p","從全來源裝備目錄逐部位選擇適用面板權重的最高分；法術輸出若缺少可用法傷權重，暫用實際法傷單項比較（非BiS）；含十個單件部位及兩個戒指、兩個飾品，另比較合法武器組合、遠程與聖物。只列有客戶端資料及來源文字的正分候選，取得階段仍待核對。同一物品ID不重複；已核對守望者戒指群組、Undermine Trinkets 飾品群組與黑石塔任務三選一，其他不同ID唯一群組仍待確認。","gt-muted"));
  const out=node("div");d.append(out);let started=false;
@@ -1428,7 +1467,7 @@ function catalogArmorPlanView(spec,displayMode=()=> "auto",profile="theory"){
     }
     const w=node("section",undefined,"gt-card gt-catalog-weapon-plan");add(w,node("h4","武器與遠程／聖物"),node("p",weapon.melee?weapon.melee.kind+"｜"+weapon.melee.total.toFixed(2) :weapon.missingFeralDps?"缺少本形態武器DPS權重；不產生可能誤導的武器首選":"沒有可計分的合法近戰武器組合；保留空位","gt-muted"),node("p","武器DPS採用已儲存的對應手位權重；缺少或僅有估算DPS的武器在需要DPS權重時排除。盾牌、持有型副手、聖物不計武器DPS；貓／熊形態採裝備武器DPS；形態攻速固定，觸發和套裝仍需原生模擬。","gt-muted"));
     for(const {item:x,position,score} of [...(weapon.melee?.picks||[]),...weapon.extra])add(w,node("p",position+"｜"+score.total.toFixed(2)),link(zhItem(x)+"（"+gearType(x)+"）","https://www.wowhead.com/forever/tw/item="+x.id),node("p",score.parts.map(v=>v.label+" "+v.value+" × "+v.weight).join("；")||"無已計分屬性","gt-muted"),node("p",x.source_summary||"來源待查"));
-    rows.append(w);
+    rows.append(w,catalogHitScenarioView(spec,data,weights,options));
     const setPanel=node("section",undefined,"gt-card gt-catalog-set-plan"),baseline=plan.groups.flatMap(g=>g.picks.map(p=>({...p,slot:g.slot}))),setCounts=catalogSetCounts(baseline);
     add(setPanel,node("h4","套裝件數與散件取捨"),node("p",setCounts.length?"目前防具方案："+setCounts.map(([n,c])=>zhDisplay(n)+" "+c+" 件").join("；"):"目前防具方案未包含已標記套裝。","gt-muted"),node("p","僅依客戶端套裝名稱辨識，名稱相同不保證套裝ID一致。可同時指定一至兩套裝的最低件數，搜尋符合條件的最高面板防具方案；套裝效果須使用版本相符的啟動門檻與收益，下面另有逐件比較。","gt-muted"));
     const pools=catalogSetPools(spec,data.items,data.prof,weights,options),sets=catalogSetOptions(pools);
