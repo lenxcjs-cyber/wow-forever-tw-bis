@@ -339,17 +339,19 @@ const navLabel=node("p","功能","gt-section-label");navLabel.hidden=true;add(ro
 const releaseStatus=node("details",undefined,"gt-card gt-site-status"),releaseBody=node("div");
 add(releaseStatus,node("summary","網站版本與資料可用性"),releaseBody);root.append(releaseStatus);
 let releaseLoaded=false;
-releaseStatus.addEventListener("toggle",async()=>{
- if(!releaseStatus.open||releaseLoaded)return;releaseLoaded=true;releaseBody.replaceChildren(node("p","讀取本站發布紀錄…","gt-muted"));
+async function loadReleaseStatus(){
+ if(releaseLoaded)return;releaseLoaded=true;releaseBody.replaceChildren(node("p","讀取本站發布紀錄…","gt-muted"));
  try{
   const response=await fetch("site-status.json",{cache:"no-cache",credentials:"same-origin"});if(!response.ok)throw Error("HTTP "+response.status);
   const d=await response.json();if(d?.format!=="tomb-site-status/1"||typeof d.commit!=="string"||!/^[0-9a-f]{40}$/.test(d.commit)||typeof d.runId!=="string"||!/^[0-9]+$/.test(d.runId)||!Number.isFinite(Date.parse(d.builtAt)))throw Error("版本紀錄格式不符");
   if(!releaseStatus.isConnected)return;
+  const marker=$("#gt-release-marker");if(marker)marker.textContent="R4｜已發布 "+d.commit.slice(0,12)+"｜裝備目錄 "+(Number.isSafeInteger(d.catalogRecords)?d.catalogRecords:0)+" 筆";
   releaseBody.replaceChildren(node("p","網站版本："+d.commit.slice(0,12)+"｜建置時間："+new Date(d.builtAt).toLocaleString("zh-TW",{timeZone:"Asia/Taipei"})+"（台灣時間）"),node("p","此紀錄由部署工作產生；不代表所有 BiS 已實測或所有資料仍為最新。","gt-muted"));
   for(const [label,value] of [["瀏覽器介面測試",d.browserSmokePassed===true?"已通過":"未確認"],["原生模擬引擎",d.engineVerified===true?"建置時已通過雙重驗證":"未發布或驗證不足"],["裝備索引",d.engineVerified===true&&d.equipmentMetadataVersion===2?"新版物品資格索引":"未確認新版索引"],["全來源裝備目錄",Number.isSafeInteger(d.catalogRecords)&&d.catalogRecords>0?d.catalogRecords+" 筆｜"+String(d.catalogBuild||"版本不明"):"本次未內建，可嘗試公開目錄"],["客戶端天賦",typeof d.talentClientBuild==="string"?d.talentClientBuild:"未內建"],["社群天賦",d.communityTalentPresent===true?"已內建":"未內建"],["原生案例／套裝效果",(d.nativePresetsPresent===true?"有案例檔":"無案例檔")+"／"+(d.setEffectsPresent===true?"有效果檔":"無效果檔")]])releaseBody.append(node("p",label+"："+value));
   add(releaseBody,link("查看此版提交","https://github.com/lenxcjs-cyber/wow-forever-tw-bis/commit/"+d.commit),node("p",""),link("查看此版建置與部署結果","https://github.com/lenxcjs-cyber/wow-forever-tw-bis/actions/runs/"+d.runId));
  }catch(e){releaseLoaded=false;releaseBody.replaceChildren(node("p","未取得可驗證的發布紀錄；收合後可重試。","gt-muted"),link("查看 GitHub 部署紀錄","https://github.com/lenxcjs-cyber/wow-forever-tw-bis/actions"));}
-});
+}
+releaseStatus.addEventListener("toggle",()=>{if(releaseStatus.open)loadReleaseStatus();});
 
 let active="";
 const specPairs=[...bySpec.values()].map(s=>[s.id,s.name]);
@@ -1946,12 +1948,12 @@ function audit(){
  function draw(){out.replaceChildren();const term=q.value.trim().toLowerCase(),terms=term.split(/\s+/).filter(Boolean),grid=node("div",undefined,"gt-bis-grid");let count=0;
  const match=(x,slot)=>(mode.value!=="missing"||missing(x))&&acquisitionMatches(x,acq.value)&&auditMatches(x,slot,terms);
  const visibleSlots=auditEquipmentChoices(auditEquipmentSlots(partition,weaponMode.value,compare)),filtered=!!(term||acq.value||mode.value==="missing");
- const chosen=new Set(visibleSlots.filter(x=>x.featured).map(x=>String(x.featured.id)));
- for(const slot of visibleSlots){const featured=slot.featured&&match(slot.featured,slot.name)?slot.featured:null,matches=slot.matches.filter(x=>match(x,slot.name));if(filtered&&!matches.length&&!["戒指 1","戒指 2","飾品 1","飾品 2"].includes(slot.name))continue;count++;
+ let matchedCount=0;
+ for(const slot of visibleSlots){const featured=slot.featured&&match(slot.featured,slot.name)?slot.featured:null,matches=slot.matches.filter(x=>match(x,slot.name));if(filtered&&!matches.length&&!["戒指 1","戒指 2","飾品 1","飾品 2"].includes(slot.name))continue;count++;matchedCount+=matches.length;
  const c=node("article",undefined,"gt-bis-slot");c.dataset.slot=slot.name;c.append(node("h4",slot.name));
- if(featured){c.dataset.featuredId=String(featured.id);add(c,itemView(featured),evidenceView(featured));}else c.append(node("span",filtered&&slot.featured?"原首選不符合目前篩選；不重新指定首選":slot.items.length?"沒有通過適用性／資料檢查的候選；請展開其他候選或全來源裝備目錄":"尚無候選／職業不適用","gt-bis-status gt-bis-missing"));
- const alternatives=matches.filter(x=>String(x.id)!==String(featured?.id??""));if(alternatives.length){const d=node("details");d.append(node("summary","展開其他候選（"+alternatives.length+"）"));for(const x of alternatives)add(d,itemView(x),evidenceView(x));c.append(d);}grid.append(c);}
- add(out,node("p","顯示 "+count+" / "+visibleSlots.length+" 個戰鬥裝備位置｜候選首列 "+visibleSlots.filter(x=>x.featured&&match(x.featured,x.name)).length+" 件不同物品；篩選只隱藏結果，不變更首選；襯衣與外袍不列入BiS。","gt-muted"));if(term||acq.value||mode.value==="missing"){const other=auditOtherWeaponMatches(partition,weaponMode.value,match);if(other.count){const hint=node("div",undefined,"gt-other-weapon-matches");add(hint,node("span","另一種武器配置另有 "+other.count+" 件符合條件。"),button(other.mode==="two"?"查看雙手武器":"查看單手＋副手",()=>chooseWeaponMode(other.mode)));out.append(hint);}}out.append(grid);if(!count)out.append(node("p","沒有符合條件的候選。"));jump.replaceChildren(new Option("跳至裝備部位",""),...Array.from(grid.children).map(c=>new Option(c.dataset.slot,c.dataset.slot)));gearScroll.scrollTop=0;}
+ if(featured){c.dataset.featuredId=String(featured.id);add(c,itemView(featured),evidenceView(featured));}else c.append(node("span",filtered&&!matches.length?"此欄位無符合篩選的裝備":filtered&&slot.featured?"原首選不符合目前篩選；不重新指定首選":slot.items.length?"沒有通過適用性／資料檢查的候選；請展開其他候選或全來源裝備目錄":"尚無候選／職業不適用","gt-bis-status gt-bis-missing"));
+ const alternatives=matches.filter(x=>String(x.id)!==String(featured?.id??""));if(alternatives.length){const d=node("details");d.open=filtered||!featured;d.append(node("summary",(featured?"展開其他候選":"未列首選的研究候選")+"（"+alternatives.length+"）"));for(const x of alternatives)add(d,itemView(x),evidenceView(x));c.append(d);}grid.append(c);}
+ add(out,node("p","顯示 "+count+" / "+visibleSlots.length+" 個戰鬥裝備位置｜候選首列 "+visibleSlots.filter(x=>x.featured&&match(x.featured,x.name)).length+" 件不同物品；篩選只隱藏結果，不變更首選；襯衣與外袍不列入BiS。","gt-muted"));if(term||acq.value||mode.value==="missing"){const other=auditOtherWeaponMatches(partition,weaponMode.value,match);if(other.count){const hint=node("div",undefined,"gt-other-weapon-matches");add(hint,node("span","另一種武器配置另有 "+other.count+" 件符合條件。"),button(other.mode==="two"?"查看雙手武器":"查看單手＋副手",()=>chooseWeaponMode(other.mode)));out.append(hint);}}out.append(grid);if(filtered&&!matchedCount)out.prepend(node("p","沒有符合條件的候選；戒指與飾品欄位保留以供辨識。","gt-muted"));jump.replaceChildren(new Option("跳至裝備部位",""),...Array.from(grid.children).map(c=>new Option(c.dataset.slot,c.dataset.slot)));gearScroll.scrollTop=0;}
  const excludedDetails=node("details");excludedDetails.append(node("summary","檢視構築排除清單（"+excluded.length+"）"));for(const x of excluded)add(excludedDetails,node("p",x.slot+" · "+x.name+" — "+skillGate(spec.id,x),"gt-muted"),link("原物品資料",x.url));q.addEventListener("input",draw);mode.addEventListener("change",draw);acq.addEventListener("change",draw);weaponMode.addEventListener("change",()=>chooseWeaponMode(weaponMode.value));
  const frame=node("iframe",undefined,"gt-build-talent-frame");frame.title="並排天賦流派";frame.src=talentPageURL(true)+"&layout=workspace&v=22.2";frame.loading="lazy";
  const leftHead=node("div",undefined,"gt-build-column-head"),rightHead=node("div",undefined,"gt-build-column-head");
@@ -3206,7 +3208,7 @@ for(const b of [classMode,blueMode])b.style.cssText="padding:6px 12px;border:1px
 let wideLayout=true;try{wideLayout=localStorage.getItem("gt-desktop-width-v2")!=="standard";}catch(e){}
 const widthToggle=button("",()=>{wideLayout=!wideLayout;applyWidth();try{localStorage.setItem("gt-desktop-width-v2",wideLayout?"wide":"standard");}catch(e){}});widthToggle.classList.add("gt-width-toggle");widthToggle.setAttribute("aria-label","寬版版面");
 function applyWidth(){document.documentElement.classList.toggle("gt-standard-width",!wideLayout);widthToggle.textContent=wideLayout?"全寬版（切換標準版）":"標準版（切換全寬版）";widthToggle.setAttribute("aria-pressed",String(wideLayout));}
-applyWidth();const releaseMarker=node("small","介面修正 2026-11-29 · R3","gt-muted");releaseMarker.id="gt-release-marker";add(modeBar,classMode,blueMode,widthToggle,releaseMarker);
+applyWidth();const releaseMarker=node("small","介面修正 2026-11-29 · R4","gt-muted");releaseMarker.id="gt-release-marker";add(modeBar,classMode,blueMode,widthToggle,releaseMarker);loadReleaseStatus();
 if(pickerArea)pickerArea.before(modeBar);else root.prepend(modeBar);
 const fallbackControls=[];
 if(!pickerArea&&mainSpec){let p=mainSpec.parentElement;while(p&&p!==root&&!p.contains(root)&&p.querySelectorAll("select").length<2)p=p.parentElement;if(p&&p!==root&&!p.contains(root))fallbackControls.push(p);else for(const e of [$("#class-select"),mainSpec])if(e)fallbackControls.push(e.closest("label")||e);}
