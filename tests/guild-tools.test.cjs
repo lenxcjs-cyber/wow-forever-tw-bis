@@ -1680,6 +1680,16 @@ assert.equal(exactPairResult.score.total,24);assert.deepEqual(exactPairResult.pi
 // Same-hit highest score may be incompatible with main; use the next legal one.
 const pairConflictPools=new Map([["主手",[exactPairMain]],["副手",[hitRow(11000,"副手",5,50),exactPairOff]],["雙手武器",[exactPairTwo]]]);
 assert.deepEqual(refineArmor([exactPairTwo],new Map(),10,0,1,0,"",0,pairConflictPools,{allowOne:true,allowTwo:true}).picks.map(p=>p.item.id),[11000,11002]);
+const exactArmorHead=hitRow(12000,"頭部",0,20),exactArmorChest=hitRow(12001,"胸部",10,20),exactArmorHeadAlt=hitRow(12002,"頭部",5,24),exactArmorChestAlt=hitRow(12003,"胸部",5,19);
+const armorDistractors=[...Array.from({length:8},(_,i)=>hitRow(12100+i,"胸部",10,20)),...Array.from({length:8},(_,i)=>hitRow(12200+i,"胸部",0,15))];
+const exactArmorPools=new Map([["頭部",[exactArmorHead,exactArmorHeadAlt]],["胸部",[exactArmorChest,...armorDistractors,exactArmorChestAlt]]]);
+const exactArmorResult=refineArmor([exactArmorHead,exactArmorChest],exactArmorPools,10,0,1,0);
+assert.equal(exactArmorResult.score.total,43);assert.deepEqual(exactArmorResult.picks.map(p=>p.item.id),[12002,12003]);
+const mixedWeapon=hitRow(12004,"雙手武器",10,20),mixedWeaponAlt=hitRow(12005,"雙手武器",0,19,"Joint"),mixedHead=hitRow(12006,"頭部",0,20,"Joint"),mixedHeadAlt=hitRow(12007,"頭部",10,25);
+const mixedPools=new Map([["頭部",[mixedHead,mixedHeadAlt]]]),mixedWeapons=new Map([["雙手武器",[mixedWeapon,mixedWeaponAlt]]]);
+const mixedResult=refineArmor([mixedHead,mixedWeapon],mixedPools,10,0,1,0,"",0,mixedWeapons);
+assert.equal(mixedResult.score.total,44);assert.deepEqual(mixedResult.picks.map(p=>p.item.id),[12007,12005]);
+assert.equal(refineArmor([mixedHead,mixedWeapon],mixedPools,10,0,1,0,"Joint",1,mixedWeapons).changes,0);
 const exclusivePair=refineArmor([hitRow(10005,"戒指",0,10),hitRow(10006,"戒指",0,10)],new Map([["戒指",[hitRow(10005,"戒指",0,10),hitRow(10006,"戒指",0,10),hitRow(275968,"戒指",0,100),hitRow(275969,"戒指",0,99)]]]),10,0,1,0);
 assert.equal(exclusivePair.score.total,110);
 assert.equal(new Set(exclusivePair.picks.map(p=>p.item.id)).size,2);
