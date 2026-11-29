@@ -1944,7 +1944,25 @@ for(const cap of [0,5,10,15,20])for(const after of [0,.5,1]){
  assert.equal(result.score.total,brute);assert.equal(result.picks[3].item.id,14007);
 }
 const conflictBlock=new Map(blockPools);conflictBlock.set("胸部",[...blockPools.get("胸部"),hitRow(14004,"胸部",0,99)]);
-assert.equal(blockFn.catalogHitArmorBlock(blockOld,conflictBlock,10,0,1,0),null);
+const groupBlock=new Map(conflictBlock);
+groupBlock.set("頭部",[...groupBlock.get("頭部"),hitRow(13965,"頭部",0,60)]);
+groupBlock.set("腿部",[...groupBlock.get("腿部"),hitRow(13966,"腿部",5,70),hitRow(13968,"腿部",5,69)]);
+// Compare against exhaustive legal search, keeping distinct conflict states.
+for(const cap of [0,5,10,15,20])for(const after of [0,.5,1])for(const [name,required] of [["",0],["A",2]]){
+ let brute=-Infinity;
+ for(const h of groupBlock.get("頭部"))for(const c of groupBlock.get("胸部"))for(const l of groupBlock.get("腿部")){
+  const picks=[h,c,l],ids=picks.map(p=>p.item.id);
+  if(new Set(ids).size!==3||ids.filter(id=>[13965,13966,13968].includes(id)).length>1)continue;
+  if(name&&picks.filter(p=>p.item.item_set===name).length<required)continue;
+  brute=Math.max(brute,blockFn.catalogHitScenarioScore(picks,cap,2,1,after).total);
+ }
+ const best=blockFn.catalogHitArmorBlock(blockOld,groupBlock,cap,2,1,after,name,required);
+ assert.equal(best.score.total,brute);
+ assert.equal(new Set(best.picks.map(p=>p.item.id)).size,3);
+ assert.ok(best.picks.filter(p=>[13965,13966,13968].includes(p.item.id)).length<=1);
+}
+assert.equal(blockFn.catalogHitArmorBlock(blockOld,groupBlock,10,0,1,0,"",0,1),null);
+console.log("PASS: cross-slot duplicate and exclusive-group states match exhaustive legal search");
 console.log("PASS: bounded multi-slot armor hit-cap optimization matches exhaustive search, preserves gear and set minimum");
 // A two-handed weapon, an occupied ranged/relic slot and armor can
 // jointly improve the capped score when every individual/pair swap loses.
