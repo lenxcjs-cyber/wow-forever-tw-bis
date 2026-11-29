@@ -2465,6 +2465,17 @@ assert.equal(expansion.catalogPlanSourceAllowed(noRate),true);
 assert.equal(expansion.catalogPlanSourceAllowed(noRate,{profile:"budget"}),false);
 const stamp=new Date().toISOString(),contradiction={id:11631,sourceId:1,installs:3,rel:"dropped_by",kind:"npc",lastSeen:stamp,sourceHint:{name:"Lord Roccor",zone:"Blackrock Depths",classicChance:25},liveRate:{windows:100,drops:2,reporters:3,dataAsOf:stamp}};
 assert.equal(expansion.catalogPlanSourceAllowed(expansion.catalogApplyAvailability(curatedBase,true,[contradiction]),{profile:"budget"}),false);
+// A plain dungeon-drop tag must not bypass the curated rate gate.
+const plainDungeon={...curatedBase,source_summary:"Drop in dungeon",source_types:["drop"]};
+const plainNoRate=expansion.catalogApplyAvailability({...plainDungeon,id:11765,name:"Pyremail Wristguards"},true);
+assert.equal(expansion.catalogPlanSourceAllowed(plainNoRate),true);
+assert.equal(expansion.catalogPlanSourceAllowed(plainNoRate,{profile:"budget"}),false);
+assert.equal(expansion.catalogPlanSourceAllowed(expansion.catalogApplyAvailability(plainDungeon,true,[contradiction])),true);
+assert.equal(expansion.catalogPlanSourceAllowed(expansion.catalogApplyAvailability(plainDungeon,true,[contradiction]),{profile:"budget"}),false);
+assert.equal(expansion.catalogPlanSourceAllowed(expansion.catalogApplyAvailability(plainDungeon,true),{profile:"budget"}),true);
+const measuredPlain=expansion.catalogApplyAvailability({...plainDungeon,id:99001,name:"Measured plain drop"},true,[{...contradiction,id:99001}]);
+assert.equal(expansion.catalogPlanSourceAllowed(measuredPlain),true);
+assert.equal(expansion.catalogPlanSourceAllowed(measuredPlain,{profile:"budget"}),false);
 const curatedCoverage=expansion.catalogAcquisitionCoverage({meta:{client_build:"fixture"},prof:planProf,items:[curated,noRate]});
 assert.equal(curatedCoverage.curatedDungeonObserved,2);assert.equal(curatedCoverage.dungeonRoutes,1);
 const justice=expansion.catalogApplyAvailability({id:11815,name:"Hand of Justice",item_class:"Armor",slot:"Trinket",subclass:"Miscellaneous",source_summary:"World drop",effects:"Chance on hit: extra attack"},true);

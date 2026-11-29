@@ -780,6 +780,9 @@ function catalogBudgetReason(x){
  const source=[x?.source_summary,x?.source,x?.required_reputation,x?.rep_rank].filter(v=>typeof v==="string").join(" ");
  const tags=gearCatalogTags({...x,source_summary:x.source_summary||x.source||"",bonding:x.bonding||x.bond||""});
  const targeted=catalogCuratedDungeonBudget(x)||!!x.releaseEvidence&&Array.isArray(x.observedRoutes)&&x.observedRoutes.some(r=>catalogQuestRouteHint(r)||catalogDungeonRouteHint(r)||catalogMeasuredRoute(r)?.qualified);
+ // An observed boss drop is not automatically an affordable farming route.
+ // Do not let generic drop tags bypass a missing or contradicted rate.
+ if(!targeted&&(catalogCuratedDungeon(x)||x.observedRoutes?.some(r=>r.rel==="dropped_by"&&(r.liveRate||r.liveRateConflict))))return "副本刷取機率不足或待核；不列平民首選";
  if(tags.includes("世界掉落")&&!targeted)return "世界掉落／拍賣價格不確定";
  if(/(?:\bexalted\b|\brevered\b|崇拜|崇敬|\brank\s*(?:[7-9]|1[0-4])\b|高階軍階)/i.test(source))return "高階聲望或軍階";
  if(tags.includes("聲望")&&!/\b(?:friendly|honored)\b|友善|尊敬/i.test(source))return "聲望門檻未明";
