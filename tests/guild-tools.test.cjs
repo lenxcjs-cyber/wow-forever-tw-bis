@@ -1703,6 +1703,26 @@ const modeReverse=refineArmor([modeHead,modeTwoOld],modeArmor,10,0,1,0,"",0,reve
 assert.equal(modeReverse.score.total,44);assert.deepEqual(modeReverse.picks.map(p=>p.item.id),[13002,13007,13008]);assert.equal(modeReverse.changes,1);
 assert.equal(refineArmor([modeHead,modeTwoOld],modeArmor,10,0,1,0,"",0,reverseModeWeapons,{allowOne:false,allowTwo:true}).changes,0);
 console.log("PASS: atomic weapon-mode plus other-slot swaps, compatibility and set threshold");
+// Mandatory dual wield: each individual and each two-slot swap loses,
+// but redistributing ten hit across all three occupied positions wins.
+const tripleMain=hitRow(13101,"主手",10,20),tripleOff=hitRow(13102,"副手",0,20),tripleHead=hitRow(13103,"頭部",0,20,"Keep");
+const tripleMainAlt=hitRow(13104,"主手",0,16),tripleOffAlt=hitRow(13105,"副手",5,23),tripleHeadAlt=hitRow(13106,"頭部",5,23);
+const tripleArmor=new Map([["頭部",[tripleHead,tripleHeadAlt]]]),tripleWeapons=new Map([["主手",[tripleMain,tripleMainAlt]],["副手",[tripleOff,tripleOffAlt]],["雙手武器",[hitRow(13107,"雙手武器",0,100)]]]);
+const tripleSeed=[tripleHead,tripleMain,tripleOff],mandatoryPair={allowOne:true,allowTwo:false};
+for(const modes of [mandatoryPair,null]){
+ const triple=refineArmor(tripleSeed,tripleArmor,10,0,1,0,"",0,tripleWeapons,modes);
+ assert.equal(triple.score.total,62);
+ assert.deepEqual(triple.picks.map(p=>p.item.id),[13106,13104,13105]);
+ assert.equal(triple.changes,1);
+}
+assert.equal(refineArmor(tripleSeed,tripleArmor,10,0,1,0,"Keep",1,tripleWeapons,mandatoryPair).changes,0);
+assert.deepEqual(tripleSeed.map(p=>p.item.id),[13103,13101,13102]);
+// A higher raw-score offhand sharing the new main ID must be skipped.
+const tripleConflict=new Map([...tripleWeapons,["副手",[tripleOff,hitRow(13104,"副手",5,100),tripleOffAlt]]]);
+const tripleLegal=refineArmor(tripleSeed,tripleArmor,10,0,1,0,"",0,tripleConflict,mandatoryPair);
+// The conflicting offhand is legal with the OLD main, so ensure the resulting gear stays legal.
+assert.equal(new Set(tripleLegal.picks.map(p=>p.item.id)).size,3);
+console.log("PASS: mandatory pair three-position hit-cap swaps preserve constraints");
 const exclusivePair=refineArmor([hitRow(10005,"戒指",0,10),hitRow(10006,"戒指",0,10)],new Map([["戒指",[hitRow(10005,"戒指",0,10),hitRow(10006,"戒指",0,10),hitRow(275968,"戒指",0,100),hitRow(275969,"戒指",0,99)]]]),10,0,1,0);
 assert.equal(exclusivePair.score.total,110);
 assert.equal(new Set(exclusivePair.picks.map(p=>p.item.id)).size,2);
