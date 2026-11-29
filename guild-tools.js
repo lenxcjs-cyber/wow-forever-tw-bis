@@ -906,7 +906,7 @@ function catalogApplyAvailability(x,uniqueName,observed=[]){
  const phase=catalogPreRaidReason(x,resolved),e=phase?null:candidate;
  return {...x,...(e?.source?{source_summary:[e.source,x.source_summary?"原目錄來源（另核）："+x.source_summary:""].filter(Boolean).join("｜"),source_types:[...new Set([...catalogSourceTypes(x),...e.types])]}:{}),observedRoutes:e?.routes||[],releaseEvidence:e?.kind||"",releaseReview:phase||(!e?"當前永恆取得證據不足（資料庫存在或經典來源不等於已開放），不列 BiS 首選":""),availability:[x.availability,e?.text||""].filter(Boolean).join("｜"),verifiedSources:[...new Set([...(Array.isArray(x.verifiedSources)?x.verifiedSources:[]),...(e?.refs||[])])]};
 }
-function normalizeGearCatalog(d,snapshot=null){
+function normalizeGearCatalog(d,snapshot=null,missingEffects=null){
  const map=new Map();let invalid=0,duplicates=0,conflicts=0;
  for(const row of d.items){
   if(!row||typeof row!=="object"||Array.isArray(row)||!(typeof row.id==="number"||typeof row.id==="string")||!/^[1-9]\d{0,8}$/.test(String(row.id))){invalid++;continue;}
@@ -918,7 +918,9 @@ function normalizeGearCatalog(d,snapshot=null){
   
   map.set(id,{...old,catalogConflict:!!old.catalogConflict||conflict,source_summary:[...new Set([old.source_summary,row.source_summary].filter(v=>typeof v==="string"&&v.trim()))].join("；"),source_types:[...new Set([...catalogSourceTypes(old),...catalogSourceTypes(row)])]});
  }
- if(!map.size)throw Error("裝備目錄沒有有效物品ID");const mace=map.get("19323");if(mace)map.set("19323",catalogVerifiedMace(mace));let items=[...map.values()];if(d.meta?.client_build){const counts=new Map();for(const x of items){const k=catalogCurrentKey(x.name);counts.set(k,(counts.get(k)||0)+1);}const observed=catalogObservedIndex(snapshot);items=items.map(x=>{const rows=observed.get(String(x.id))||[];return {...catalogApplyAvailability(x,counts.get(catalogCurrentKey(x.name))===1,rows),observedAcquisition:rows};});}conflicts=items.filter(x=>x.catalogConflict).length;return {...d,items,catalogAudit:{invalid,duplicates,conflicts}};
+ if(!map.size)throw Error("裝備目錄沒有有效物品ID");const mace=map.get("19323");if(mace)map.set("19323",catalogVerifiedMace(mace));let items=[...map.values()];if(d.meta?.client_build){const counts=new Map();for(const x of items){const k=catalogCurrentKey(x.name);counts.set(k,(counts.get(k)||0)+1);}const observed=catalogObservedIndex(snapshot);items=items.map(x=>{const rows=observed.get(String(x.id))||[];return {...catalogApplyAvailability(x,counts.get(catalogCurrentKey(x.name))===1,rows),observedAcquisition:rows};});}// Derive this marker from the pinned engine list, never trust catalog input.
+ items=items.map(x=>({...x,engineMissingEffect:missingEffects?.has(Number(x.id))===true}));
+ conflicts=items.filter(x=>x.catalogConflict).length;return {...d,items,catalogAudit:{invalid,duplicates,conflicts}};
 }
 function validGearCatalog(d){return !!d&&Array.isArray(d.items)&&d.items.length>0&&!!d.prof&&typeof d.prof==="object"&&!Array.isArray(d.prof)&&gearCatalogClasses.every(cls=>!!(d.prof[cls]||d.prof[cls.toLowerCase()]))&&typeof d.meta?.client_build==="string"&&!!d.meta.client_build.trim();}
 function catalogObservedExclusion(x){
@@ -971,7 +973,7 @@ function catalogHasEffect(value){
  if(typeof value==="object")return Object.values(value).some(catalogHasEffect);
  return !["","0","[]","{}","null","false","none","n/a","unknown","待查","無"].includes(String(value).trim().toLowerCase());
 }
-function catalogHasSpecial(x){return !!catalogSetName(x)||catalogHasEffect(x.effects)||catalogHasEffect(x.other_stats);}
+function catalogHasSpecial(x){return x.engineMissingEffect===true||!!catalogSetName(x)||catalogHasEffect(x.effects)||catalogHasEffect(x.other_stats);}
 // Explicit raid-only or unavailable source text is not an obtainable pre-raid candidate.
 function catalogPreRaidReason(x,observedSource=["everloot-observed","observed","market","guild"].includes(x?.releaseEvidence)){
  if(!x)return "";
@@ -1472,7 +1474,7 @@ function catalogWeaponEffectRows(spec,data,profile="theory",missingEffects=null,
  const rows=[];
  for(const item of data.items){
   if(item.item_class!=="Weapon")continue;
-  const missing=missingEffects?.has(Number(item.id))===true,kind=catalogWeaponEffectKind(item);
+  const missing=missingEffects?.has(Number(item.id))===true||item.engineMissingEffect===true,kind=catalogWeaponEffectKind(item);
   if(!kind&&!missing&&!includePlain||!catalogPlanSourceAllowed(item,{profile})||catalogRoleReason(spec.id,item))continue;
   for(const position of ["主手","副手","雙手武器","遠程"]){
    if(!gearCatalogEligible(spec,item,data.prof,position))continue;
@@ -1490,6 +1492,7 @@ function catalogProcVisibleRows(rows,position,filter,query,selected=[]){
 function catalogEffectReview(spec,item){
  const n=Number(String(spec.id).split("-")[1]),key=String(item.name||"").toLowerCase().trim(),id=String(item.id);
  const relics={5:["libram of law"],16:["totem of the storm"],18:["tidal totem"],25:["swarming idol"],26:["howling idol"],28:["idol of synthesis"]};
+ if(item.engineMissingEffect===true)return "固定版引擎已列缺失效果；即使目錄未列效果文字，也保留研究，不以面板分判定完整實戰BiS。";
  if(catalogWeaponEffectKind(item))return "武器特殊效果候選；須以原生模擬及觸發資料核對，不以面板分數排除。";
  if(item.slot==="Relic"&&relics[n]?.includes(key))return "外部攻略或上游配裝列入技能型聖物，效果須獨立模擬，不以零面板分數剔除。";
  if(item.slot==="Trinket"&&(casterDpsSpec(spec.id)&&id==="272438"||[4,13,14,18,28].includes(n)&&id==="272439"||[3,5,27].includes(n)&&["272437","272440"].includes(id)))return "外部資料列入職責相關飾品，主動效果與觸發收益待實戰核對。";
@@ -1504,7 +1507,7 @@ function catalogEffectCandidates(spec,slots,data,profile="theory"){
   for(const position of item.slot==="One-Hand"?[first,"副手"]:[first]){
    if(!gearCatalogEligible(spec,item,data.prof,position))continue;
    const rows=out.get(position)||[],index=rows.findIndex(x=>String(x.id)===String(item.id));
-   if(index>=0){out.set(position,rows.map((x,i)=>i===index?{...x,effectReview:true,effectNote:why}:x));continue;}
+   if(index>=0){out.set(position,rows.map((x,i)=>i===index?{...x,effectReview:true,effectNote:why,...(item.engineMissingEffect===true?{review:x.review||why}: {})}:x));continue;}
    out.set(position,[...rows,{...catalogRecordCard(item,position,data,why),review:why,effectReview:true,effectNote:why}]);
   }
  }
@@ -1634,7 +1637,7 @@ let gearCatalogPromise=null;
 function loadGearCatalog(){
  if(!gearCatalogPromise)gearCatalogPromise=(async()=>{const read=async url=>{const c=new AbortController(),t=setTimeout(()=>c.abort(),18000);try{const r=await fetch(url,{signal:c.signal});if(!r.ok)throw Error("HTTP "+r.status);return await r.json();}finally{clearTimeout(t);}};
  let d;try{d=await read("gear-catalog.json");if(!validGearCatalog(d))throw Error("本地目錄格式不符");}catch(e){const base="https://gblaku.github.io/wow-forever-kb/api/";const [items,prof,meta]=await Promise.all([read(base+"items.json"),read(base+"proficiency.json"),read(base+"meta.json")]);d={items,prof,meta};}
- if(!validGearCatalog(d))throw Error("資料格式不符");let snapshot=null;try{snapshot=await read("everloot-acquisition.json");}catch(e){}casterCatalogData=normalizeGearCatalog(d,snapshot);return casterCatalogData;
+ if(!validGearCatalog(d))throw Error("資料格式不符");let snapshot=null;try{snapshot=await read("everloot-acquisition.json");}catch(e){}casterCatalogData=normalizeGearCatalog(d,snapshot,combatMissingItemEffects);return casterCatalogData;
  })().catch(e=>{gearCatalogPromise=null;throw e;});return gearCatalogPromise;
 }
 function candidateAuditView(spec,slots){
@@ -2002,7 +2005,7 @@ function catalogArmorPlanView(spec,displayMode=()=> "auto",profile="theory"){
   started=true;out.replaceChildren(node("p","正在讀取全來源裝備目錄…"));
   try{
    const [data,effectRows]=await Promise.all([loadGearCatalog(),loadSetEffects()]);if(!d.isConnected)return;
-   const quality=select([["0","不限品質"],["2","優良以上"],["3","精良以上"],["4","史詩以上"]]),effect=select([["all","保留特殊效果與套裝（不計效果）"],["plain","排除有特殊效果或套裝文字的物品"]]),sourceFilter=select([["all","所有已記載來源"],["no-rep","排除已標記聲望裝備"],["boe","只看已標記裝備綁定"],["quest","只看已標記任務獎勵"]]),planWeapon=select([["follow","沿用上方武器配置"],["auto","比較所有合法配置"],["two","僅雙手武器"],["one","僅單手／副手"]]),rows=node("div");
+   const quality=select([["0","不限品質"],["2","優良以上"],["3","精良以上"],["4","史詩以上"]]),effect=select([["all","保留特殊效果與套裝（不計效果）"],["plain","排除已知特殊效果、套裝及引擎缺失效果"]]),sourceFilter=select([["all","所有已記載來源"],["no-rep","排除已標記聲望裝備"],["boe","只看已標記裝備綁定"],["quest","只看已標記任務獎勵"]]),planWeapon=select([["follow","沿用上方武器配置"],["auto","比較所有合法配置"],["two","僅雙手武器"],["one","僅單手／副手"]]),rows=node("div");
    const omitted=[...catalogWeightCoverage(weights).filter(k=>!Object.values(catalogDpsKeys).includes(k)&&k!=="武器DPS"),...omittedRoleWeaponWeights(spec.id,model?.weights).map(k=>k+"（非本職責武器傷害）")];out.replaceChildren(node("p","權重來源："+(model.source||"使用者設定")+"｜資料版本："+data.meta.client_build,"gt-muted"),node("p",(damageOnly?"缺少已核對的專精輸出權重，僅以法傷／法術能量比較，命中、爆擊、學派傷害、觸發及套裝不計入；不能視為最終BiS。":"未計入權重："+(omitted.join("、")||"無其他已設定欄位")+"；命中及爆擊以明列等級欄位計分，不將百分比混算；下方可獨立比較命中門檻情境。原面板分未計套裝、特殊效果及完整戰鬥環境；已知陣營與職業限制另行篩選。"),"gt-muted"),field("品質",quality),field("取得條件（依來源標記，非開放驗證）",sourceFilter),field("特殊效果範圍",effect),field("武器配置",planWeapon),rows);
    function draw(){
     const options={profile,setAliases:catalogSetAliasIndex(effectRows),minQuality:Number(quality.value),excludeEffects:effect.value==="plain",excludeReputation:sourceFilter.value==="no-rep",boeOnly:sourceFilter.value==="boe",questOnly:sourceFilter.value==="quest",weaponMode:planWeapon.value==="follow"?displayMode():planWeapon.value},plan=catalogArmorPlan(spec,data.items,data.prof,weights,options),weapon=catalogWeaponPlan(spec,data.items,data.prof,weights,options);
@@ -2457,7 +2460,7 @@ function auditRoleReview(id,x){
 }
 // Share the same candidate review and score model between visible BiS and combat export.
 function auditCandidateCard(id,x,model,slot,catalogReady){
- const review=x.review||auditRoleReview(id,x)||(!catalogReady?"客戶端目錄尚未載入，暫不列首選":!x.catalogVerified?"尚未核對客戶端資料，暫不列首選":!model?"缺少此構築計分權重，暫不列首選":"");
+ const review=x.review||auditRoleReview(id,x)||(x.catalogRecord?.engineMissingEffect===true?"固定版引擎已列缺失效果，保留研究，不列已核對首選":"")||(!catalogReady?"客戶端目錄尚未載入，暫不列首選":!x.catalogVerified?"尚未核對客戶端資料，暫不列首選":!model?"缺少此構築計分權重，暫不列首選":"");
  const score=model?(x.catalogRecord&&x.catalogPosition?catalogRankWithHit(x.catalogRecord,x.catalogPosition,model.weights,id,model.hitRatingBySlot?.[x.catalogPosition]):modelScore(x,model.weights,model.hitBySlot?.[slot],id)):null;
  return {...x,review,...(score?{model:score}:{})};
 }

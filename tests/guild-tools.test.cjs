@@ -1840,6 +1840,22 @@ assert.deepEqual(visible("missing",""),[9803]);
 assert.deepEqual(visible("all","9802"),[9802]);
 assert.deepEqual(visible("missing","9803",["9801"]),[9801,9803]);
 assert.equal(expansion.catalogWeaponEffectRows({id:"spec-2"},compareData,"theory",new Set([9803])).some(x=>x.item.id===9803),true);
+
+const missingCatalog=expansion.normalizeGearCatalog({items:[{...plainWeapon,engineMissingEffect:true},{...missingTextWeapon,engineMissingEffect:false}],prof:wp,meta:{client_build:"fixture"}},null,new Set([9803]));
+const ordinary=missingCatalog.items.find(x=>x.id===9802),missing=missingCatalog.items.find(x=>x.id===9803);
+assert.equal(ordinary.engineMissingEffect,false);
+assert.equal(missing.engineMissingEffect,true);
+assert.equal(expansion.catalogHasSpecial(ordinary),false);
+assert.equal(expansion.catalogHasSpecial(missing),true);
+assert.ok(expansion.catalogEffectReview({id:"spec-2"},missing).includes("缺失效果"));
+assert.equal(expansion.catalogWeaponEffectRows({id:"spec-2"},missingCatalog).some(x=>x.item.id===9803&&x.missing),true);
+const missingCards=expansion.catalogEffectCandidates({id:"spec-2"},new Map([["主手",[{id:"9803",review:""}]]]),missingCatalog);
+assert.ok(missingCards.get("主手").find(x=>x.id==="9803").review.includes("缺失效果"));
+assert.ok(missingCards.get("副手").find(x=>x.id==="9803").review.includes("缺失效果"));
+assert.equal(expansion.catalogEffectCandidates({id:"spec-20"},new Map(),missingCatalog).size,0);
+const missingOnlyArmor={id:9804,slot:"Trinket",item_class:"Armor",subclass:"Miscellaneous",engineMissingEffect:true};
+assert.equal(expansion.catalogHasSpecial(missingOnlyArmor),true);
+assert.ok(expansion.catalogEffectReview({id:"spec-2"},missingOnlyArmor).includes("缺失效果"));
 console.log("PASS: verified AV mace and complete proc candidate enumeration for both hands");
 
 
