@@ -2761,3 +2761,28 @@ const onlyFixed=setScreen.catalogSetTierComparison(pools,"A",1,[{pieces:1,value:
 assert.equal(onlyFixed.rows[0].bonus,0);assert.equal(onlyFixed.firstActiveWin,null);assert.equal(onlyFixed.rows[0].net,-1);
 console.log("PASS: fixed weapon set contributions lower required armor counts and never double count baseline bonuses");
 }
+
+const jointSet=new Function(section("function questChoiceGroup(","function questSourceText(")+section("const catalogArmorGroups=","function catalogPlanText(")+";return {catalogWeaponSetShortlist};")();
+
+{
+const p=(id,name,total,position)=>({item:{id,item_set:name},score:{total},slot:position,position});
+const armor=new Map([["頭部",[p(98001,"",10,"頭部"),p(98002,"A",8,"頭部")]],["胸部",[p(98003,"Old",10,"胸部"),p(98004,"A",7,"胸部")]]]);
+const base=[armor.get("頭部")[0],armor.get("胸部")[0]],fixed=[p(98005,"Old",20,"主手"),p(98006,"",15,"副手")];
+const candidates=new Map([["主手",[p(98007,"A alias",19,"主手"),p(98008,"A",18,"主手"),p(98006,"A",99,"主手")]],["副手",[p(98009,"B",14,"副手")]],["雙手武器",[p(98010,"A",100,"雙手武器")]]]);
+const effects=[{name:"A",alternativeName:"A alias",bonuses:[{pieces:2},{pieces:3}]},{name:"Old",bonuses:[{pieces:2}]},{name:"B",bonuses:[{pieces:1}]}];
+const original=JSON.stringify({base,fixed,armor:[...armor],candidates:[...candidates]});
+const rows=jointSet.catalogWeaponSetShortlist(armor,candidates,effects,base,fixed);
+const a=rows.find(x=>x.name==="A"&&x.threshold===2),a3=rows.find(x=>x.name==="A"&&x.threshold===3),b=rows.find(x=>x.name==="B");
+assert.equal(rows.length,3);
+assert.equal(a.candidate.item.id,98007);assert.equal(a.required,3);assert.equal(a.total,52);
+assert.deepEqual(a.armor.map(p=>p.item.id),[98002,98003]);
+assert.deepEqual(a.weapons.map(p=>p.item.id),[98007,98006]);
+assert.deepEqual(a.activation,{gained:[{name:"A",pieces:2}],lost:[{name:"Old",pieces:2}]});
+assert.equal(a3.required,6);assert.equal(b.required,1);
+assert.deepEqual(b.armor,base);assert.equal(b.weapons[0].item.id,98005);
+assert.equal(rows.every(x=>x.weapons.length===2&&new Set([...x.armor,...x.weapons].map(p=>p.item.id)).size===4),true);
+assert.equal(rows.some(x=>x.candidate.item.id===98010),false);
+assert.equal(jointSet.catalogWeaponSetShortlist(armor,candidates,[...effects,{name:"Conflict",alternativeName:"A alias",bonuses:[{pieces:2}]}],base,fixed).some(x=>x.name==="A"),false);
+assert.equal(JSON.stringify({base,fixed,armor:[...armor],candidates:[...candidates]}),original);
+console.log("PASS: joint weapon and armor threshold research, alias resolution, duplicate rejection, and lost bonuses");
+}
