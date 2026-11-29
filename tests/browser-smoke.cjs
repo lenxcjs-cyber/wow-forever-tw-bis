@@ -410,7 +410,21 @@ const server=http.createServer((req,res)=>{
   assert.equal(await shop.locator("input").first().inputValue(),"1");
   assert.equal(Number(await shop.locator(".gt-shopping-remaining").first().textContent()),before-1);
   console.log("PASS: actual recipe selection, material shortage calculation and persisted inventory");
+  // A known-weight build must export exactly the same ranked cards as the main view.
+  await build.selectOption("general");await openTab("audit");
+  const mainRanked=await page.locator(".gt-bis-slot[data-featured-id]").evaluateAll(nodes=>Object.fromEntries(nodes.map(n=>[n.dataset.slot,Number(n.dataset.featuredId)])));
+  if(fs.existsSync(path.join(root,"gear-catalog.json"))&&fs.existsSync(path.join(root,"ep-presets.json")))assert.ok(Object.keys(mainRanked).length>0,"standard cat build with catalog and EP must have ranked candidates");
   await openTab("combat");
+  const mainExport=page.locator(".gt-panel");
+  await mainExport.getByText("選擇配裝與匯出（17 格）",{exact:true}).click();
+  await mainExport.getByRole("button",{name:"載入本站首列候選（非已驗證 BiS）"}).click();
+  const rankedExport=JSON.parse(await mainExport.getByRole("textbox",{name:"模擬配裝 JSON"}).inputValue());
+  const engineSlots=["頭部","頸部","肩部","背部","胸部","手腕","手部","腰部","腿部","腳部","戒指 1","戒指 2","飾品 1","飾品 2","雙手武器","副手物品","遠程／聖物"];
+  for(const [index,label] of engineSlots.entries())assert.equal(rankedExport.items[index]?.id,mainRanked[label],label+" main/export ranked ID mismatch");
+  assert.equal(new Set(rankedExport.items.filter(x=>x.id).map(x=>x.id)).size,rankedExport.items.filter(x=>x.id).length);
+  console.log("PASS: verified main ranked candidates equal combat export for standard cat");
+  // Continue the original alternative-build scenario; it has no dedicated EP.
+  await build.selectOption("feral_onehand");await openTab("combat");
   const lab=page.locator(".gt-panel");
   assert.ok(await lab.getByRole("heading",{name:"實戰模擬",exact:true}).isVisible());
   assert.ok(await lab.getByRole("heading",{name:"站內原生實戰模擬",exact:true}).isVisible());
@@ -514,11 +528,14 @@ const server=http.createServer((req,res)=>{
   const gearArea=lab.getByRole("textbox",{name:"原生模擬請求"});
   await gearArea.waitFor({state:"visible"});
   assert.equal(JSON.parse(await gearArea.inputValue()).raid.parties[0].players[0].talentsString,"fixture");
+  const unrankedBefore=JSON.parse(await lab.getByRole("textbox",{name:"模擬配裝 JSON"}).inputValue());
   await lab.getByRole("button",{name:"載入本站首列候選（非已驗證 BiS）"}).click();
   const gear=JSON.parse(await lab.getByRole("textbox",{name:"模擬配裝 JSON"}).inputValue());
   assert.equal(gear.items.length,17);
-  assert.ok(gear.items[12].id&&gear.items[13].id&&gear.items[12].id!==gear.items[13].id);
+  assert.deepEqual(gear,unrankedBefore,"alternative build without dedicated weights must preserve the imported equipment");
+  assert.ok(await lab.getByText(/目前沒有已核對且可計分的首列候選/).isVisible());
   assert.equal(gear.items[15].id,undefined);
+  assert.equal(gear.items[14].id,19106);
   await lab.getByRole("button",{name:"儲存此構築配裝"}).click();
   assert.ok(await lab.getByText(/已儲存本專精／構築的/).isVisible());
   const gearDownload=page.waitForEvent("download");
@@ -577,10 +594,11 @@ const server=http.createServer((req,res)=>{
 
   await lab.getByText("匯入外部或整套面板配裝",{exact:true}).click();
   await lab.getByLabel("匯入武器模式").selectOption("two");
-  const importedGear={items:Array.from({length:17},(_,i)=>i===0?{id:123456789,enchant:22,randomSuffix:-15}:i===14?{id:19323}:{})};
+  const importedGear={items:Array.from({length:17},(_,i)=>i===0?{id:123456789,enchant:22,randomSuffix:-15}:i===12?{id:13965}:i===13?{id:11815}:i===14?{id:19323}:{})};
   await lab.getByRole("textbox",{name:"匯入配裝 JSON"}).fill(JSON.stringify(importedGear));
   await lab.getByRole("button",{name:"載入17格配裝"}).click();
   assert.deepEqual(JSON.parse(await lab.getByRole("textbox",{name:"模擬配裝 JSON"}).inputValue()).items[0],{id:123456789,enchant:22,randomSuffix:-15});
+  assert.deepEqual(JSON.parse(await lab.getByRole("textbox",{name:"模擬配裝 JSON"}).inputValue()).items.slice(12,14),[{id:13965},{id:11815}],"both explicitly imported trinkets must survive export");
 
 
   await lab.locator(".gt-combat-presets").getByText("第一輪技能時間軸（最多400個事件）",{exact:true}).click();
