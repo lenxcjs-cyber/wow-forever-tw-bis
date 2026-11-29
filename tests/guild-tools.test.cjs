@@ -1595,6 +1595,25 @@ const ringPool=new Map([["戒指",[...ringSeed,hitRow(275969,"戒指",0,100),hit
 const ringRefine=refineArmor(ringSeed,ringPool,10,0,1,0);
 assert.equal(ringRefine.score.total,104);assert.deepEqual(ringRefine.picks.map(p=>p.item.id).sort((a,b)=>a-b),[9973,275969]);
 assert.equal(refineArmor([refineC],refinePools,10,0,1,0).changes,0);
+const weaponPoolsForHit=new Function(section("const rogueProfiles=","function syncWeaponCards")+section("const expandedGear=","let gearCatalogPromise=")+section("function catalogHitZeroEligible(","function catalogHitEquipment(")+";return {catalogWeaponPools,catalogWeaponPlan,catalogHitRefineArmor};")();
+const hitWeaponFixtures=[weaponForPlan(9980,"Main Hand","One-Handed Sword",20),weaponForPlan(9981,"Main Hand","One-Handed Sword",10,{hit:20}),weaponForPlan(9982,"Main Hand","One-Handed Sword",14,{hit:10}),weaponForPlan(9983,"Off Hand","One-Handed Sword",15),weaponForPlan(9984,"Two-Hand","Two-Handed Sword",100,{hit:10})];
+const hitWeaponWeights={"主手DPS":1,"副手DPS":1,"命中等級":1};
+const hitWeaponPools=weaponPoolsForHit.catalogWeaponPools(hitSpec,hitWeaponFixtures,wp,hitWeaponWeights);
+assert.equal(hitWeaponPools.get("雙手武器").length,0);
+const hitWeaponSeed=weaponPoolsForHit.catalogWeaponPlan(hitSpec,hitWeaponFixtures,wp,hitWeaponWeights).melee.picks;
+assert.deepEqual(hitWeaponSeed.map(p=>p.item.id),[9981,9983]);
+const weaponRefined=weaponPoolsForHit.catalogHitRefineArmor(hitWeaponSeed,new Map(),10,0,1,0,"",0,hitWeaponPools);
+assert.deepEqual(weaponRefined.picks.map(p=>p.item.id),[9982,9983]);
+assert.equal(weaponRefined.score.total,39);
+assert.deepEqual(hitWeaponSeed.map(p=>p.item.id),[9981,9983]);
+const twoWeaponWeights={"雙手DPS":1,"命中等級":1};
+const twoFixtures=[weaponForPlan(9985,"Two-Hand","Two-Handed Sword",20),weaponForPlan(9986,"Two-Hand","Two-Handed Sword",10,{hit:20}),weaponForPlan(9987,"Two-Hand","Two-Handed Sword",14,{hit:10})];
+const twoPools=weaponPoolsForHit.catalogWeaponPools({id:"spec-1"},twoFixtures,wp,twoWeaponWeights);
+const twoSeed=weaponPoolsForHit.catalogWeaponPlan({id:"spec-1"},twoFixtures,wp,twoWeaponWeights).melee.picks;
+assert.deepEqual(weaponPoolsForHit.catalogHitRefineArmor(twoSeed,new Map(),10,0,1,0,"",0,twoPools).picks.map(p=>p.item.id),[9987]);
+const setWeapon=hitRow(9988,"主手",0,100,"A");
+assert.equal(refineArmor([setWeapon,setSeed[0]],setRefinePools,10,0,1,0,"A",2,new Map([["主手",[setWeapon]]])),null);
+console.log("PASS: capped-score weapon refinement honors hand eligibility, original gear and armor-only set count");
 console.log("PASS: actual capped-score armor refinement, linear-envelope counterexample, set threshold and exclusive ring constraints");
 
 

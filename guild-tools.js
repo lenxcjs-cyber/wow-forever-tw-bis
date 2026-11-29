@@ -1480,12 +1480,12 @@ function catalogSupplementSlots(spec,legacy,data,saved,ep,limit=12,profile="theo
 function catalogPositionCompare(a,b){
  return Number(b.rankable)-Number(a.rankable)||(a.rankable&&b.rankable?b.total-a.total:0);
 }
-function catalogWeaponPlan(spec,records,prof,weights,options={}){
+function catalogWeaponPools(spec,records,prof,weights,options={}){
  weights=catalogRoleWeights(spec.id,weights);
  const baselineWeights=options.hitBaselineWeights?catalogRoleWeights(spec.id,options.hitBaselineWeights):null;
  const baselineScore=(item,position)=>{if(!baselineWeights)return 0;const s=catalogWeaponScore(item,position,baselineWeights);return s.incomplete||!Number.isFinite(s.total)?0:s.total;};
  const pools=new Map(["主手","副手","雙手武器","遠程","聖物"].map(k=>[k,[]])),seen=new Set();
- const kind=variantFor(spec.id)?.[4]||buildFor(spec.id),rogue=gearClassIndex(spec.id)===3,feral=feralWeaponMode(spec.id),requirePair=rogue||["dual","shield","mutilate","backstab","hemo"].includes(kind)||feral==="onehand",requireTwo=feral==="twohand"||["twohand","weaving"].includes(kind),allowTwo=!requirePair&&options.weaponMode!=="one",allowOne=!requireTwo&&options.weaponMode!=="two";
+ const rogue=gearClassIndex(spec.id)===3;
  for(const x of records){
   if(!String(x.id??"")||!catalogPlanSourceAllowed(x,options)||catalogRoleReason(spec.id,x)||Number(x.quality||0)<Number(options.minQuality||0)||options.excludeEffects&&catalogHasSpecial(x))continue;
   for(const [position,pool] of pools){
@@ -1499,6 +1499,12 @@ function catalogWeaponPlan(spec,records,prof,weights,options={}){
  }
  const comparePick=(a,b)=>b.score.total-a.score.total||b.baselineScore-a.baselineScore||Number(a.item.id)-Number(b.item.id);
  for(const pool of pools.values())pool.sort(comparePick);
+ return pools;
+}
+function catalogWeaponPlan(spec,records,prof,weights,options={}){
+ const pools=catalogWeaponPools(spec,records,prof,weights,options),comparePick=catalogPickOrder;
+ weights=catalogRoleWeights(spec.id,weights);
+ const kind=variantFor(spec.id)?.[4]||buildFor(spec.id),rogue=gearClassIndex(spec.id)===3,feral=feralWeaponMode(spec.id),requirePair=rogue||["dual","shield","mutilate","backstab","hemo"].includes(kind)||feral==="onehand",requireTwo=feral==="twohand"||["twohand","weaving"].includes(kind),allowTwo=!requirePair&&options.weaponMode!=="one",allowOne=!requireTwo&&options.weaponMode!=="two";
  const choices=[],push=(kind,picks)=>{const total=picks.reduce((n,p)=>n+p.score.total,0);if(options.hitMeleeCoverage!=null&&catalogHitCoverage(picks)!==options.hitMeleeCoverage)return;if(total>0||total===0&&picks.some(p=>p.hitZeroEligible)&&options.hitMeleeCoverage!=null)choices.push({kind,picks,total});};
  if(allowTwo&&pools.get("雙手武器").length)push("雙手武器",[pools.get("雙手武器")[0]]);
  if(allowOne){
@@ -1583,7 +1589,7 @@ function catalogHitScenarioScore(picks,cap,other,weight,after){
 }
 // Fixed-weight sweeps can miss candidates below the linear score envelope.
 // Refine the strongest comparable seed against the actual capped objective.
-function catalogHitRefineArmor(seed,pools,cap,other,weight,after,setName="",required=0){
+function catalogHitRefineArmor(seed,pools,cap,other,weight,after,setName="",required=0,weaponPools=new Map()){
  let picks=seed.slice(),score=catalogHitScenarioScore(picks,cap,other,weight,after),changes=0;
  if(!score)return null;
  const countSet=rows=>setName?rows.filter(p=>pools.has(p.position)&&catalogSetName(p.item)===setName).length:0;
@@ -1591,7 +1597,7 @@ function catalogHitRefineArmor(seed,pools,cap,other,weight,after,setName="",requ
  for(let pass=0;pass<4;pass++){
   let best=null,bestScore=score.total;
   for(let i=0;i<picks.length;i++){
-   const old=picks[i],rows=pools.get(old.position);if(!rows?.length)continue;
+   const old=picks[i],rows=pools.get(old.position)||weaponPools.get(old.position);if(!rows?.length)continue;
    const otherIds=new Set(picks.filter((_,j)=>j!==i).map(p=>String(p.item.id)));
    for(const row of rows){
     const id=String(row.item.id);
@@ -1656,9 +1662,9 @@ function catalogHitScenarioView(spec,data,weights,options){
   const original=results.find(x=>x.factor===1&&x.label==="無套裝限制"),comparable=results.filter(x=>original&&x.coverage===original.coverage&&(!setName||x.setCount>=required)).sort((a,b)=>b.score.total-a.score.total);
   if(invalidCount)out.append(node("p","全目錄有 "+invalidCount+" 件命中數值格式不合法，已排除於此命中情境（不視為零命中）。","gt-stat-warning"));
   if(!comparable.length){out.append(node("p",setName?"在相同裝備欄覆蓋與目前來源限制下，找不到符合指定套裝件數的方案。":"缺少可比較的面板方案。"));return;}
-  const seed=comparable[0],refined=catalogHitRefineArmor(seed.picks,catalogSetPools(spec,records,data.prof,weights,options),c,o,w,w*a/100,setName,required);
+  const seed=comparable[0],refined=catalogHitRefineArmor(seed.picks,catalogSetPools(spec,records,data.prof,weights,options),c,o,w,w*a/100,setName,required,catalogWeaponPools(spec,records,data.prof,weights,options));
   if(refined?.changes){try{catalogHitEquipment(refined.picks);comparable.unshift({...seed,...refined,label:"門檻局部替換",refined:true});}catch(e){/* Preserve the valid seed if a final gear validation fails. */}}
-  add(out,node("p","已比較 "+comparable.length+" 套相同裝備欄覆蓋的候選（雙手佔兩手）；"+(setName?"指定套裝 "+zhDisplay(setName)+" 至少 "+required+" 件；尚未加入套裝效果分數。":"")+"固定權重搜尋後，針對最高分方案依實際門檻最多進行4次單件防具／飾品替換；不改武器、欄位數或套裝最低件數。仍非全域最優，未計套裝、觸發、命中百分比或實戰循環；不替換原配裝。","gt-muted"));
+  add(out,node("p","已比較 "+comparable.length+" 套相同裝備欄覆蓋的候選（雙手佔兩手）；"+(setName?"指定套裝 "+zhDisplay(setName)+" 至少 "+required+" 件；尚未加入套裝效果分數。":"")+"固定權重搜尋後，針對最高分方案依實際門檻最多進行4次單件裝備替換（含武器與遠程／聖物）；保持主副手／雙手配置、欄位數及防具套裝最低件數。仍非全域最優，未計套裝、觸發、命中百分比或實戰循環；不替換原配裝。","gt-muted"));
   for(const [i,x] of comparable.entries()){
    const row=node("details");row.open=i===0;
    add(row,node("summary",(i===0?"情境最高分｜":"候選｜")+(x===original?"原始方案｜":"")+"裝備命中 "+x.score.hit+"｜缺 "+x.score.shortfall+"｜超 "+x.score.excess+"｜修正分 "+x.score.total.toFixed(2)),node("p","候選搜尋命中權重倍率："+x.factor+"；"+(x.refined?"依門檻額外替換 "+x.changes+" 件；":"")+(setName?"指定套裝 "+x.setCount+" 件；":"")+"實際裝備件數："+x.picks.length+"；相較原權重修正分 "+(x.score.total-original.score.total).toFixed(2)));
