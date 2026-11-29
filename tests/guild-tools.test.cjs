@@ -2717,3 +2717,22 @@ assert.equal(confidence.nativeSetComparison({...setTrial,cases:[setCase(0,60),se
 assert.equal(confidence.nativeSetComparison(setTrial,"dps").firstConfirmed,2);
 console.log("PASS: standard encounter identity gates preset cards and native set trial durations");
 }
+
+
+{
+const pick=(id,name,total,slot)=>({item:{id,item_set:name},score:{total},slot});
+const pools=new Map([["頭部",[pick(90001,"A",9,"頭部"),pick(90002,"Old",10,"頭部")]],["胸部",[pick(90003,"B alias",9,"胸部"),pick(90004,"Old",10,"胸部")]],["肩部",[pick(90005,"C",9,"肩部"),pick(90006,"",10,"肩部")]]]);
+const base=[...pools.values()].map(rows=>rows[1]),fixed=[pick(90007,"A alias",10,"主手"),pick(90008,"Old",10,"遠程")],effects=[{name:"A",alternativeName:"A alias",bonuses:[{pieces:1},{pieces:2}]},{name:"B",alternativeName:"B alias",bonuses:[{pieces:1}]},{name:"C",bonuses:[{pieces:1}]},{name:"Old",bonuses:[{pieces:1},{pieces:2},{pieces:3}]}];
+const old=JSON.stringify({base,fixed,effects,pools:[...pools]});
+const single=setScreen.catalogSetShortlist(pools,effects,base,fixed).find(x=>x.name==="A"&&x.count===1);
+assert.deepEqual(single?.activation,{gained:[{name:"A",pieces:2}],lost:[{name:"Old",pieces:3}]});
+const dual=setScreen.catalogDualSetShortlist(pools,effects,base,12,fixed).rows.find(x=>x.sets.map(y=>y.name).sort().join(",")==="A,B");
+assert.deepEqual(dual?.activation,{gained:[{name:"A",pieces:2},{name:"B",pieces:1}],lost:[{name:"Old",pieces:2},{name:"Old",pieces:3}]});
+const triple=setScreen.catalogTripleSetShortlist(pools,effects,base,12,fixed).rows.find(x=>x.sets.map(y=>y.name).sort().join(",")==="A,B,C");
+assert.deepEqual(triple?.activation,{gained:[{name:"A",pieces:2},{name:"B",pieces:1},{name:"C",pieces:1}],lost:[{name:"Old",pieces:2},{name:"Old",pieces:3}]});
+assert.deepEqual(setScreen.catalogSetActivationDelta(base,base,effects,fixed),{gained:[],lost:[]});
+assert.deepEqual(setScreen.catalogSetActivationDelta(base,single.picks,effects,fixed),single.activation);
+assert.deepEqual(setScreen.catalogSetActivationDelta(base,single.picks,effects),{gained:[{name:"A",pieces:1}],lost:[{name:"Old",pieces:2}]});
+assert.equal(JSON.stringify({base,fixed,effects,pools:[...pools]}),old);
+console.log("PASS: consistent single dual triple set activation accounting with unchanged weapon set pieces");
+}
