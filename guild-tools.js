@@ -1570,6 +1570,13 @@ function nativeItemTrialView(parent,id){
     for(const x of seed.slots){if(!Number.isSafeInteger(x.id)||x.id<=0||!Object.hasOwn(names,x.status))continue;const line=node("p",(gearSlotNames[x.slot]||x.slot)+"：");line.append(link(zhDisplay(x.name||String(x.id)),"https://www.wowhead.com/forever/tw/item="+x.id),node("span","｜"+names[x.status]));section.append(line);}
     if(seed.swapPositionReview===true)section.append(node("p","原始戰鬥武器切換未改動；備用裝備手別與資格仍需驗證。","gt-stat-warning"));
     if(Array.isArray(seed.unresolvedSwapIds)&&seed.unresolvedSwapIds.length)section.append(node("p","待核備用物品："+seed.unresolvedSwapIds.join("、"),"gt-stat-warning"));
+    const result=seed.comparison,a=result?.control,b=result?.variant,x=a?.metrics?.[metric],y=b?.metrics?.[metric];
+    if(seed.comparisonStatus==="measured"&&Number.isFinite(x)&&x>0&&Number.isFinite(y)&&y>=0&&[a.duration,b.duration].every(v=>Number.isFinite(v)&&Math.abs(v-180)<=1e-6)&&Number.isSafeInteger(a.iterations)&&a.iterations>0&&a.iterations===b.iterations){
+     const u=nativeSetUncertainty(a,b,metric),delta=y-x;
+     section.append(node("p","整套研究草案實測："+metric.toUpperCase()+" "+x.toFixed(2)+" → "+y.toFixed(2)+"｜差值 "+(delta>=0?"+":"")+delta.toFixed(2)+(u===null?"；波動未知":"；近似波動 ±"+u.toFixed(2))+"。兩組僅清除更換部位的附魔及詞綴，未最佳化附魔。","gt-muted"));
+     if(role==="tank"){const valid=["dtps","death"].every(k=>[a.metrics[k],b.metrics[k]].every(v=>Number.isFinite(v)&&v>=0&&(k!=="death"||v<=1)));section.append(node("p",valid?"承傷 "+a.metrics.dtps.toFixed(2)+" → "+b.metrics.dtps.toFixed(2)+"；死亡率 "+(100*a.metrics.death).toFixed(1)+"% → "+(100*b.metrics.death).toFixed(1)+"%":"生存資料不足，不判定勝出。","gt-stat-warning"));}
+     for(const [label,row] of [["原始對照",a],["研究草案",b]]){section.append(node("p",label+"未驗證取得："+(Array.isArray(row.unverifiedItemIds)?row.unverifiedItemIds.join("、")||"無已知項目":"未知"),"gt-muted"));const path=combatRequestPath(row.requestFile,id);if(path)section.append(link("下載"+label+"請求",path));for(const [field,format] of [["missingEffectItemIds",combatEffectCoverageText],["missingEffectEnchantIds",combatMissingEnchantText],["missingSetThresholds",combatMissingSetCoverageText]])section.append(node("p",format(row[field]),"gt-muted"));}
+    }else if(seed.comparisonStatus)section.append(node("p",seed.comparisonStatus==="pending"?"整套草案尚未執行實測。":seed.comparisonStatus==="not-needed"?"沒有可執行的不同配裝對照。":"整套草案實測失敗或不可比。","gt-stat-warning"));
     c.append(section);
    }
   }

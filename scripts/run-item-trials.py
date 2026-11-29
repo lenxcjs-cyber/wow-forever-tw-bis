@@ -240,6 +240,7 @@ def admitted_seed(request,sid,formal,metadata,trial_rows=()):
     if swaps is None:return None
     index=metadata.get("items",{});details=metadata.get("baselineItems",{})
     formal_by_id={sets.num(x.get("id")):x for x in formal if sid in x.get("allowedSpecs",[]) and x.get("nativeResearchOnly") is not True}
+    cls=sets.CLASSES[int(sid.split("-")[1])-1];clsid=sets.CLASS_IDS[cls]
     def label(pos,i):
         if pos<14:return sets.SLOTS[pos]
         if pos==16:return "聖物" if index.get(str(i),[0,0,0,0,0])[4:5]==[6] else "遠程"
@@ -248,8 +249,8 @@ def admitted_seed(request,sid,formal,metadata,trial_rows=()):
         return "雙手武器" if len(a)>1 and a[1]==4 else "主手"
     def admitted(pos,i):
         x=formal_by_id.get(i);a=index.get(str(i))
-        if not x or not isinstance(a,list) or len(a)<6:return False
-        if pos<14:return a[0]==SLOT_TYPES[pos] and sets.slot_matches(x,sets.SLOTS[pos])
+        if not x or not isinstance(a,list) or len(a)<6 or any(type(v) is not int for v in a) or not 0<=a[5]<=60 or (a[6:] and clsid not in a[6:]):return False
+        if pos<14:return a[0]==SLOT_TYPES[pos] and 0<=a[3]<=sets.ARMOR[cls]+1 and sets.slot_matches(x,sets.SLOTS[pos])
         return a[0]==(14 if pos==16 else 13) and label(pos,i) in x.get("allowedWeaponPositions",{}).get(sid,[])
     def compatible(pos,i):
         other={x["id"] for j,x in enumerate(gear) if j!=pos and x.get("id")}|{x["id"] for x in swaps}
@@ -290,6 +291,25 @@ def admitted_seed(request,sid,formal,metadata,trial_rows=()):
     # eligibility must not be upgraded just because an ID is globally admitted.
     unresolved_swap=[i for i in swap_ids if i not in formal_by_id]
     return {"spec":sid,"slots":slots,"occupied":len(slots),"admitted":sum(x["status"]!="unresolved" for x in slots),"unresolvedSwapIds":unresolved_swap,"swapPositionReview":bool(swap_ids),"researchOnly":True}
+
+def seed_comparison_requests(original,draft):
+    """Rebuild the exact draft; normalize only changed slots in both arms."""
+    a=copy.deepcopy(original);b=copy.deepcopy(original)
+    ga=sets.player(a)["equipment"]["items"];gb=sets.player(b)["equipment"]["items"]
+    if len(ga)!=17 or len(gb)!=17:return None
+    seen=set();changes=0
+    for slot in draft["slots"]:
+        pos=slot["position"];i=slot["id"]
+        if type(pos) is not int or not 0<=pos<17 or pos in seen or type(i) is not int or i<=0:return None
+        seen.add(pos)
+        old=ga[pos].get("id",0)
+        if old!=slot["originalId"]:return None
+        if old!=i:
+            if slot["status"] not in ("local-winner","unmeasured-candidate"):return None
+            ga[pos]={"id":old};gb[pos]={"id":i};changes+=1
+    if seen!={pos for pos,x in enumerate(ga) if x.get("id")}:return None
+    if not changes or not all(sets.compatible_gear_ids([x["id"] for x in gear if x.get("id")]) for gear in (ga,gb)):return None
+    return a,b
 
 def run(cli,root,site):
     site=Path(site).resolve();root=Path(root).resolve();cli=Path(cli).resolve()
@@ -403,6 +423,31 @@ def run(cli,root,site):
         key=(draft["admitted"],-len(draft["unresolvedSwapIds"]),sum(x["status"]=="local-winner" for x in draft["slots"]))
         if sid not in best_seeds or key>best_seeds[sid][0]:best_seeds[sid]=(key,draft)
     seeds.extend(x[1] for x in best_seeds.values());save(len(rows)==len(jobs))
+    # A separate bounded phase measures the actual complete research draft.
+    # More acquisition coverage is not evidence of higher performance.
+    deadline=420
+    seed_planned=0;seed_attempted=0;seed_success=0
+    for draft in seeds:
+        pair=seed_comparison_requests(source_requests[draft["sourceRequestFile"]],draft)
+        draft["comparisonStatus"]="not-needed" if pair is None else "pending"
+        seed_planned+=int(pair is not None)
+    save(len(rows)==len(jobs))
+    for draft in seeds:
+        if draft["comparisonStatus"]!="pending":continue
+        if time.monotonic()-start>=deadline:break
+        seed_attempted+=1
+        a,b=seed_comparison_requests(source_requests[draft["sourceRequestFile"]],draft)
+        result={}
+        try:
+            result["control"]=measure(a,draft["spec"],False)
+            result["variant"]=measure(b,draft["spec"],True)
+            if result["control"]["iterations"]!=result["variant"]["iterations"] or any(abs(result[k]["duration"]-180)>1e-6 for k in ("control","variant")):raise ValueError("Incomparable encounter")
+            draft["comparisonStatus"]="measured";seed_success+=1
+        except (OSError,ValueError,TypeError,KeyError,mod.subprocess.SubprocessError) as e:
+            draft["comparisonStatus"]="failed";result["error"]=mod.failure_kind(e)
+        draft["comparison"]=result
+        save(len(rows)==len(jobs))
+    print("Admitted seed comparison results:",json.dumps({"planned":seed_planned,"attempted":seed_attempted,"successful":seed_success}),flush=True)
     print("Admitted seed coverage:",json.dumps([{"spec":x["spec"],"admitted":x["admitted"],"occupied":x["occupied"],"unresolvedSwapIds":x["unresolvedSwapIds"]} for x in seeds]),flush=True)
     print("Combination trial results:",json.dumps({"planned":combo_planned,"attempted":len(combos),"successful":sum("variant" in r and not r.get("error") for r in combos)}),flush=True)
     print("Item trial results:",json.dumps({"planned":len(jobs),"success":sum("variant" in r and not r.get("error") for r in rows),"failed":sum(bool(r.get("error")) for r in rows),"attempted":len(rows),"reusedControls":cache_hits,"admittedPairSuccess":sum(r.get("admittedPair") is True and "variant" in r and not r.get("error") for r in rows),"admittedWeaponPairSuccess":sum(r.get("admittedPair") is True and r.get("weaponTrial") is True and "variant" in r and not r.get("error") for r in rows),"weaponPlanned":sum(j[0].get("weaponTrial") is True for j in jobs),"weaponSuccess":sum(r.get("weaponTrial") is True and "variant" in r and not r.get("error") for r in rows),"weaponSpecs":sorted({r["spec"] for r in rows if r.get("weaponTrial") is True and "variant" in r and not r.get("error")})}),flush=True)

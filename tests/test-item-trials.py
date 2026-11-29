@@ -163,4 +163,21 @@ class Trials(unittest.TestCase):
         self.assertEqual([(x["position"],x["id"],x["status"]) for x in draft["slots"]],[(0,5,"unmeasured-candidate"),(10,6,"unmeasured-candidate"),(11,3,"unresolved"),(14,7,"unmeasured-candidate")])
         self.assertEqual(m.sets.player(req)["equipment"]["items"][0],{"id":1,"enchant":7})
 
+    def test_seed_comparison_rebuilds_exact_slots_and_preserves_other_fields(self):
+        gear=[{} for _ in range(17)];gear[0]={"id":1,"enchant":7};gear[2]={"id":2,"enchant":9}
+        req={"raid":{"parties":[{"players":[{"equipment":{"items":gear},"rotation":{"type":"TypeAPL"}}]}]}}
+        draft={"slots":[{"position":0,"id":3,"originalId":1,"status":"unmeasured-candidate"},{"position":2,"id":2,"originalId":2,"status":"retained-admitted"}]}
+        a,b=m.seed_comparison_requests(req,draft)
+        ga=m.sets.player(a)["equipment"]["items"];gb=m.sets.player(b)["equipment"]["items"]
+        self.assertEqual(ga[0],{"id":1});self.assertEqual(gb[0],{"id":3})
+        self.assertEqual(ga[2],gear[2]);self.assertEqual(gb[2],gear[2])
+        self.assertEqual(m.sets.player(req)["equipment"]["items"][0],{"id":1,"enchant":7})
+        self.assertEqual(m.sets.player(a)["rotation"],m.sets.player(b)["rotation"])
+        draft["slots"][0]["id"]=2
+        self.assertIsNone(m.seed_comparison_requests(req,draft))
+        draft["slots"][0]["id"]=3;draft["slots"][0]["originalId"]=8
+        self.assertIsNone(m.seed_comparison_requests(req,draft))
+        draft["slots"][0]["originalId"]=1;draft["slots"][0]["status"]="unresolved"
+        self.assertIsNone(m.seed_comparison_requests(req,draft))
+
 if __name__=="__main__":unittest.main()
