@@ -984,6 +984,24 @@ const dualScan=setScreen.catalogDualSetShortlist(pairPools,effects,pairBase);
 assert.equal(dualScan.available,2);assert.equal(dualScan.tested,1);assert.equal(dualScan.rows.length,1);assert.equal(dualScan.rows[0].required,6);
 assert.deepEqual(dualScan.rows[0].counts,[2,2]);
 assert.equal(setScreen.catalogDualSetShortlist(pairPools,effects,pairBase,1).rows.length,0);
+// A registered one-piece effect must be reachable even when the catalog has
+// only one eligible item in that set. A two-piece threshold must not activate.
+const singletonPools=new Map([["頭部",[tierItem(61,"Single",8),tierItem(62,"",10)]],["胸部",[tierItem(63,"Other",9),tierItem(64,"",10)]]]);
+const singletonBase=[...singletonPools].map(([slot,rows])=>({...rows[1],slot}));
+const singletonEffects=[{name:"Single",bonuses:[{pieces:1}]},{name:"Other",bonuses:[{pieces:1}]}];
+assert.deepEqual(expansion.catalogSetOptions(singletonPools),[["Other",1],["Single",1]]);
+assert.equal(multiSet.catalogSetAlternative(singletonPools,"Single",1).total,18);
+assert.equal(multiSet.catalogSetAlternative(singletonPools,"Single",2),null);
+assert.equal(multiSet.catalogSetAlternative(singletonPools,"Single",0),null);
+assert.deepEqual(setScreen.catalogSetShortlist(singletonPools,singletonEffects,singletonBase).map(x=>[x.name,x.count,x.required]),[["Other",1,1],["Single",1,2]]);
+assert.equal(setScreen.catalogSetShortlist(singletonPools,[{name:"Single",bonuses:[{pieces:2}]}],singletonBase).length,0);
+assert.equal(setScreen.catalogSetShortlist(singletonPools,[],singletonBase).length,0);
+const singleDual=setScreen.catalogDualSetShortlist(singletonPools,singletonEffects,singletonBase);
+assert.equal(singleDual.rows.length,1);assert.deepEqual(singleDual.rows[0].counts,[1,1]);assert.equal(singleDual.rows[0].required,3);
+assert.equal(new Set(singleDual.rows[0].picks.map(x=>x.item.id)).size,2);
+assert.equal(setScreen.catalogSetTierComparison(singletonPools,"Single",1,[{pieces:1,value:3}],true).firstActiveWin,1);
+assert.equal(setScreen.catalogSetTierComparison(singletonPools,"Single",1,[{pieces:2,value:3}],true).firstActiveWin,null);
+assert.equal(setScreen.catalogSetTierComparison(singletonPools,"Single",1,[],false).rows[0].net,null);
 console.log("PASS: exact-count set plans, known inactive vs unknown bonuses and all-set panel-loss screening");
 
 const nativeTier={cases:[{pieces:0,duration:60,metrics:{dps:100,tps:100,dtps:20,death:0}},{pieces:2,duration:60,metrics:{dps:110,tps:110,dtps:30,death:0}},{pieces:4,duration:60,metrics:{dps:120,tps:120,dtps:19,death:0}},{pieces:6,duration:180,metrics:{dps:999,tps:999,dtps:0,death:0}}]};

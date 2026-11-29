@@ -1036,7 +1036,7 @@ function catalogSetOptions(pools){
   for(const p of rows){const name=catalogSetName(p.item);if(name)local.set(name,(local.get(name)||0)+1);}
   for(const [name] of local)names.set(name,(names.get(name)||0)+catalogCompatiblePicks(rows.filter(p=>catalogSetName(p.item)===name),max).length);
  }
- return [...names].filter(([,n])=>n>=2).sort((a,b)=>a[0].localeCompare(b[0]));
+ return [...names].filter(([,n])=>n>=1).sort((a,b)=>a[0].localeCompare(b[0]));
 }
 // At most two items share a slot. Keep the best representative per known
 // exclusive group plus the best two ordinary items per set bucket.
@@ -1065,11 +1065,11 @@ function catalogSlotChoices(rows,slot,capacity,names,exactCoverage=false){
  return [...best.values()];
 }
 function catalogSetAlternative(pools,name,minimum){
- if(!name||!Number.isInteger(minimum)||minimum<2||minimum>14)return null;
+ if(!name||!Number.isInteger(minimum)||minimum<1||minimum>14)return null;
  const result=catalogMultiSetAlternative(pools,[{name,minimum}]);return result?{count:result.counts[0],total:result.total,picks:result.picks}:null;
 }
 function catalogMultiSetAlternative(pools,requirements,coverage=null){
- if(!Array.isArray(requirements)||requirements.length<1||requirements.length>2||requirements.some(r=>!r||typeof r.name!=="string"||!r.name||!Number.isInteger(r.minimum)||r.minimum<2||r.minimum>14)||new Set(requirements.map(r=>r.name)).size!==requirements.length||requirements.reduce((n,r)=>n+r.minimum,0)>14)return null;
+ if(!Array.isArray(requirements)||requirements.length<1||requirements.length>2||requirements.some(r=>!r||typeof r.name!=="string"||!r.name||!Number.isInteger(r.minimum)||r.minimum<1||r.minimum>14)||new Set(requirements.map(r=>r.name)).size!==requirements.length||requirements.reduce((n,r)=>n+r.minimum,0)>14)return null;
  const names=requirements.map(r=>r.name),minima=requirements.map(r=>r.minimum),zero=names.map(()=>0);
  let states=new Map([[zero.join(","),{counts:zero,total:0,picks:[]}]]);
  for(const [slot,maxCapacity] of catalogArmorGroups){
@@ -1821,7 +1821,7 @@ function catalogHitEquipment(picks){
 function catalogHitScenarioView(spec,data,weights,options){
  const d=node("details",undefined,"gt-card"),cap=inp("必填：命中等級","number"),other=inp("其他來源命中等級","number"),after=inp("0 至 100","number"),out=node("div");
  for(const input of [cap,other,after]){input.min="0";input.step="any";}other.value="0";after.value="0";after.max="100";
- const setChoice=select([["","不指定套裝"],...catalogSetOptions(catalogSetPools(spec,data.items,data.prof,weights,options)).filter(x=>x[1]>=2).map(([name,max])=>[name,zhDisplay(name)+"（最多 "+max+" 件）"])]),setPieces=inp("最低件數","number");setPieces.min="2";setPieces.max="14";setPieces.step="1";setPieces.value="2";setPieces.disabled=true;setChoice.addEventListener("change",()=>{setPieces.disabled=!setChoice.value;out.replaceChildren();});
+ const setChoice=select([["","不指定套裝"],...catalogSetOptions(catalogSetPools(spec,data.items,data.prof,weights,options)).map(([name,max])=>[name,zhDisplay(name)+"（最多 "+max+" 件）"])]),setPieces=inp("最低件數","number");setPieces.min="1";setPieces.max="14";setPieces.step="1";setPieces.value="2";setPieces.disabled=true;setChoice.addEventListener("change",()=>{setPieces.disabled=!setChoice.value;out.replaceChildren();});
  for(const input of [cap,other,after,setPieces])input.addEventListener("input",()=>out.replaceChildren());
  add(d,node("summary","整套命中門檻比較（試驗功能）"),node("p","使用同一種命中等級單位。請自行輸入此目標、技能及構築的門檻；天賦、種族、附魔等額外命中須先換算成等級。雙持普攻可設定門檻後仍保有部分收益。非百分比；不預設永恆換算率。"),field("總命中等級門檻",cap),field("裝備以外的命中等級",other),field("達標後命中權重保留百分比",after),field("指定防具套裝（選填）",setChoice),field("最低套裝件數",setPieces),button("比較命中情境",()=>{
   out.replaceChildren();
@@ -1830,7 +1830,7 @@ function catalogHitScenarioView(spec,data,weights,options){
   const results=[],seen=new Set();let baselineWeapon=null,baselineArmor=null;
   const records=data.items.filter(item=>catalogHitRating(item)!==null),invalidCount=data.items.length-records.length;
   const setName=setChoice.value,required=Number(setPieces.value);
-  if(setName&&(!Number.isInteger(required)||required<2||required>14)){out.append(node("p","請輸入合法套裝件數（2–14）。"));return;}
+  if(setName&&(!Number.isInteger(required)||required<1||required>14)){out.append(node("p","請輸入合法套裝件數（1–14）。"));return;}
   for(const factor of [...new Set([1,0,a/100,0.25,0.5,0.75,1.5,2,4])]){
    const trial={...weights,"命中等級":w*factor},trialOptions=factor===1?options:{...options,hitBaselineWeights:weights,hitArmorCoverage:baselineArmor,hitMeleeCoverage:catalogHitCoverage(baselineWeapon?.melee?.picks||[]),hitExtraCoverage:!!baselineWeapon?.extra.length},armor=catalogArmorPlan(spec,records,data.prof,trial,trialOptions),weapon=catalogWeaponPlan(spec,records,data.prof,trial,trialOptions);
    const armorPicks=armor.groups.flatMap(g=>g.picks.map(p=>({...p,slot:g.slot,position:g.slot})));
@@ -1924,10 +1924,10 @@ function catalogArmorPlanView(spec,displayMode=()=> "auto",profile="theory"){
        }
       }catch(e){dualList.replaceChildren(node("p","雙套裝掃描失敗："+e.message,"gt-muted"));}
      });
-     add(setPanel,node("p","自動掃描只使用已登錄的啟動件數。效果未量化，不以面板損失宣稱 BiS；原方案已有的套裝收益也須扣除。","gt-muted"),scan,shortlist,dualScan,dualList);
+     add(setPanel,node("p","自動掃描只使用已登錄的啟動件數（含1件門檻）；手動指定1件不代表已有套裝效果。效果未量化，不以面板損失宣稱 BiS；原方案已有的套裝收益也須扣除。","gt-muted"),scan,shortlist,dualScan,dualList);
      const setSelect=select(sets.map(([n,c])=>[n,zhDisplay(n)+"（最多 "+c+" 件）"])),target=select([]),secondSet=select([]),secondTarget=select([]),detail=node("div"),tiers=node("div"),tierFields=node("div"),bonus=inp("留空＝未知","number");bonus.step="0.01";
-     function targets(){const count=sets.find(([n])=>n===setSelect.value)?.[1]||2;target.replaceChildren(...Array.from({length:count-1},(_,i)=>new Option((i+2)+" 件",String(i+2))));target.value=String(Math.min(4,count));const old=secondSet.value;secondSet.replaceChildren(new Option("不指定第二套",""),...sets.filter(([n])=>n!==setSelect.value).map(([n,c])=>new Option(zhDisplay(n)+"（最多 "+c+" 件）",n)));if([...secondSet.options].some(o=>o.value===old))secondSet.value=old;secondTargets();}
-     function secondTargets(){const count=sets.find(([n])=>n===secondSet.value)?.[1]||0;secondTarget.replaceChildren(...Array.from({length:Math.max(0,count-1)},(_,i)=>new Option((i+2)+" 件",String(i+2))));secondTarget.disabled=!count;if(count)secondTarget.value="2";}
+     function targets(){const count=sets.find(([n])=>n===setSelect.value)?.[1]||1;target.replaceChildren(...Array.from({length:count},(_,i)=>new Option((i+1)+" 件",String(i+1))));target.value=String(Math.min(4,count));const old=secondSet.value;secondSet.replaceChildren(new Option("不指定第二套",""),...sets.filter(([n])=>n!==setSelect.value).map(([n,c])=>new Option(zhDisplay(n)+"（最多 "+c+" 件）",n)));if([...secondSet.options].some(o=>o.value===old))secondSet.value=old;secondTargets();}
+     function secondTargets(){const count=sets.find(([n])=>n===secondSet.value)?.[1]||0;secondTarget.replaceChildren(...Array.from({length:count},(_,i)=>new Option((i+1)+" 件",String(i+1))));secondTarget.disabled=!count;if(count)secondTarget.value=String(Math.min(2,count));}
      let tierInputs=[],knownThresholds=false;
      function drawTiers(){
       tiers.replaceChildren();
@@ -1953,9 +1953,9 @@ function catalogArmorPlanView(spec,displayMode=()=> "auto",profile="theory"){
       }
       for(const row of thresholds.filter(x=>x.pieces<=max))addTier(row.pieces,row.effect||"引擎實作已登錄，效果數值待核");
       if(!knownThresholds){
-       const picker=select(Array.from({length:Math.max(0,max-1)},(_,i)=>[String(i+2),(i+2)+" 件"])),msg=node("p","","gt-muted");
+       const picker=select(Array.from({length:max},(_,i)=>[String(i+1),(i+1)+" 件"])),msg=node("p","","gt-muted");
        const addBtn=button("新增手動效果門檻",()=>{
-        const pieces=Number(picker.value);if(!Number.isInteger(pieces)||pieces<2||pieces>max||tierInputs.some(x=>x.pieces===pieces)){msg.textContent="請選擇尚未加入的有效門檻。";return;}
+        const pieces=Number(picker.value);if(!Number.isInteger(pieces)||pieces<1||pieces>max||tierInputs.some(x=>x.pieces===pieces)){msg.textContent="請選擇尚未加入的有效門檻。";return;}
         addTier(pieces,"自行核對的額外套裝效果",true);msg.textContent="已加入 "+pieces+" 件門檻；未填數值仍視為未知。";drawTiers();
        });
        add(tierFields,field("手動件數門檻",picker),addBtn,msg);
@@ -1974,7 +1974,7 @@ function catalogArmorPlanView(spec,displayMode=()=> "auto",profile="theory"){
       if(result.picks.every(p=>baseIds.has(String(p.item.id)))&&baseline.every(p=>newIds.has(String(p.item.id))))detail.append(node("p","原方案已符合指定套裝件數。"));
      }
      setSelect.addEventListener("change",()=>{bonus.value="";targets();compare();setupTiers();});target.addEventListener("change",()=>{bonus.value="";compare();});secondSet.addEventListener("change",()=>{bonus.value="";secondTargets();compare();});secondTarget.addEventListener("change",()=>{bonus.value="";compare();});bonus.addEventListener("input",compare);add(setPanel,field("指定防具套裝",setSelect),field("最低套裝件數",target),field("第二套裝（選填）",secondSet),field("第二套裝最低件數",secondTarget),field("額外效果淨收益（與原方案相同面板分數單位，可負值）",bonus),detail,tierFields,tiers);targets();compare();setupTiers();
-    }else setPanel.append(node("p","此篩選條件下沒有至少兩件的已標記套裝候選。","gt-muted"));
+    }else setPanel.append(node("p","此篩選條件下沒有已標記套裝候選。","gt-muted"));
     rows.append(setPanel);
    }
    quality.addEventListener("change",draw);effect.addEventListener("change",draw);sourceFilter.addEventListener("change",draw);planWeapon.addEventListener("change",draw);d.addEventListener("gt-weapon-mode-change",()=>{if(planWeapon.value==="follow")draw();});draw();
