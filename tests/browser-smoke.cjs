@@ -466,12 +466,16 @@ const server=http.createServer((req,res)=>{
   const characterArea=lab.getByRole("textbox",{name:"角色匯入 JSON"});
   await lab.getByRole("button",{name:"匯入並核對角色",exact:true}).waitFor({state:"visible"});
   await page.waitForFunction(()=>!Array.from(document.querySelectorAll("button")).find(b=>b.textContent==="匯入並核對角色")?.disabled);
+  const nativeTemplateSelect=lab.getByRole("combobox",{name:"原生構築範本",exact:true});
+  assert.equal(await nativeTemplateSelect.inputValue(),"","unmapped feral alternative must not auto-select the two-hand template");
+  await nativeTemplateSelect.selectOption("combat-requests/spec-26-0123456789abcdef.json");
   await characterArea.fill(JSON.stringify({class:"druid",spec:"feral",flavor:"forever",level:60,name:"測試角色",race:"Tauren",talents:"0-1-0",gear:{items:[{id:123456789,enchant:22,random_suffix:-15},{id:19323}]}}));
   await lab.getByRole("button",{name:"匯入並核對角色",exact:true}).click();
   await lab.getByRole("heading",{name:"角色資料核對",exact:true}).waitFor({state:"visible"});
   assert.equal(await lab.getByRole("button",{name:"在本站開始模擬",exact:true}).isDisabled(),false);
   await lab.getByText("核對17格裝備與附魔",{exact:true}).click();
   assert.ok(await lab.getByText(/詞綴 -15/).isVisible());
+  assert.ok(await lab.getByText(/手動選用的原生範本與目前構築未確認對應/).isVisible());
   assert.ok(await lab.getByText(/已啟用物品等級、職業限定及武器類型檢查/).isVisible());
   await characterArea.fill(JSON.stringify({class:"druid",spec:"feral",flavor:"forever",level:60,gear:{items:[{id:123456788}]}}));
   await lab.getByRole("button",{name:"匯入並核對角色",exact:true}).click();

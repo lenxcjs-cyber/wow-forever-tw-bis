@@ -3399,6 +3399,38 @@ function nativeBrowserBatchJobs(batch,id,meta,n){
  }
  return jobs.sort((a,b)=>keys.indexOf(a.scenario)-keys.indexOf(b.scenario)||a.variant-b.variant);
 }
+// Exact labels from the pinned template generator, not a guess based on
+// the specialization alone. Unmapped variants remain explicit research choices.
+function nativeTemplateBuild(id,label){
+ const rows={
+  "spec-1":{"武器／雙手":"twohand"},
+  "spec-2":{"狂怒／雙持":"dual","狂怒／雙手":"fury_twohand"},
+  "spec-3":{"防護戰／平衡":"shield"},
+  "spec-5":{"防護騎／盾牌坦克":"shield"},
+  "spec-6":{"懲戒／聖印連動":"twohand","懲戒／神聖震擊":"ret_shock"},
+  "spec-7":{"獸王／寵物遠程":"pet"},
+  "spec-8":{"射擊／獨行遠程":"lonewolf"},
+  "spec-9":{"生存／近遠穿插":"weaving","生存／純近戰":"melee"},
+  "spec-10":{"刺殺／截肢":"mutilate"},
+  "spec-11":{"戰鬥／邪惡攻擊":"general","戰鬥／背刺":"backstab"},
+  "spec-12":{"敏銳／出血":"hemo"},
+  "spec-15":{"暗影／上游預設":"general"},
+  "spec-16":{"元素／上游預設":"general"},
+  "spec-17":{"增強／上游預設":"twohand"},
+  "spec-22":{"痛苦／Wrack":"general"},
+  "spec-23":{"惡魔／Fire Brand":"general","惡魔／Shadow Brand":"demo_shadow"},
+  "spec-24":{"毀滅／上游預設":"general"},
+  "spec-25":{"平衡／上游預設":"general"},
+  "spec-26":{"貓德／無堅不摧之力":"general","貓德／碎骨者":"general"},
+  "spec-27":{"熊德／上游60級裝備":"general"}
+ };
+ const map=rows[id];return map&&Object.hasOwn(map,label)?map[label]:null;
+}
+function nativeTemplateSelection(data,id,build){
+ const rows=data?.commit===combatPresetCommit&&Array.isArray(data.templates)?data.templates.filter(x=>x?.spec===id&&typeof x.label==="string"&&combatRequestPath(x.requestFile,id)):[];
+ const matching=rows.filter(x=>nativeTemplateBuild(id,x.label)===build);
+ return {rows,matching,defaultPath:matching.length===1?matching[0].requestFile:""};
+}
 function nativeBrowserView(parent,id){
  const c=box(parent,"站內原生實戰模擬","本機瀏覽器 WebAssembly 運算；角色 JSON 不傳送外部模擬服務。引擎載入及運算會消耗記憶體與 CPU。");
  const status=node("p","檢查站內引擎與固定版本裝備資料…","gt-muted"),templatePick=select([["","尚未載入範本"]]),area=node("textarea"),readyText=node("p","","gt-muted"),preview=node("div"),results=node("div"),scenario=select([["all","全部三種公會遭遇"],...Object.entries(guildScenarios).map(([k,v])=>[k,v.label])]),iterations=select([["50","50次快速測試"],["200","200次初步比較"],["1000","1000次正式比較"]]);
@@ -3425,6 +3457,7 @@ function nativeBrowserView(parent,id){
    if(token!==active||!c.isConnected)return;
    if(useDefault&&!template)throw Error("尚無此專精範本");
    character=nativeCharacterRequest(useDefault?template:raw,template,id,metadata);
+   if(template){const chosen=templates.find(x=>x.requestFile===templatePath);if(!chosen||nativeTemplateBuild(id,chosen.label)!==buildFor(id))character.notes.push("注意：手動選用的原生範本與目前構築未確認對應；技能策略及權重不可直接視為此構築BiS。");}
    const p=combatRequestPlayer(character.request,id),party=character.request.raid.parties.find(x=>x?.players?.includes(p));
    const identityText=()=> (p.name||"未命名角色")+" ｜ "+zhDisplay(p.race||"未知種族")+" ｜ 天賦 "+(p.talentsString||"未設定"),identity=node("p",identityText());
    add(preview,node("h4","角色資料核對"),identity,node("p","專業："+[p.profession1,p.profession2].filter(Boolean).map(zhDisplay).join("、")),node("p","裝備 "+p.equipment.items.filter(x=>x.id).length+"／17格"));
@@ -3533,10 +3566,10 @@ function nativeBrowserView(parent,id){
   if(!c.isConnected)return;
   if(m?.format!=="tomb-wasm/1"||m.commit!==combatPresetCommit||m.verified!==true||m.browserVerified!==true||!meta?.items||typeof meta.items!=="object"||Array.isArray(meta.items)||Object.keys(meta.items).length<1000||meta.metadataVersion!=null&&meta.metadataVersion!==2)throw Error("引擎或物品資料版本不符");
   manifest=m;metadata=meta;ready=true;
-  templates=t?.commit===combatPresetCommit&&Array.isArray(t.templates)?t.templates.filter(x=>x.spec===id&&combatRequestPath(x.requestFile,id)):[];
-  templatePick.replaceChildren(new Option(templates.length?"選擇構築範本":"此專精尚無原生範本",""),...templates.map(x=>new Option(zhDisplay(x.label),x.requestFile)));
-  if(templates.length)templatePick.value=templates[0].requestFile;
-  readyText.textContent="已找到通過真實 WASM 與 Chromium 測試的固定版本引擎。"+(meta.metadataVersion===2?" 已啟用物品等級、職業限定及武器類型檢查。":" 舊物品索引只核對手位，物品限制須另查。")+(templates.length?" 此專精有 "+templates.length+" 組匯入範本。":" 此專精僅接受完整原生請求；尚無可核對的自動範本。");
+  const selection=nativeTemplateSelection(t,id,buildFor(id));templates=selection.rows;
+  templatePick.replaceChildren(new Option(templates.length?"請選擇構築範本":"此專精尚無原生範本",""),...templates.map(x=>new Option(zhDisplay(x.label)+(selection.matching.includes(x)?"（對應目前構築）":"（其他／未核對構築）"),x.requestFile)));
+  templatePick.value=selection.defaultPath;
+  readyText.textContent="已找到通過真實 WASM 與 Chromium 測試的固定版本引擎。"+(meta.metadataVersion===2?" 已啟用物品等級、職業限定及武器類型檢查。":" 舊物品索引只核對手位，物品限制須另查。")+(templates.length?" 此專精有 "+templates.length+" 組匯入範本；目前構築對應 "+selection.matching.length+" 組。"+(selection.defaultPath?"已選唯一對應範本。":"請手動確認範本；未自動選取其他構築。"):" 此專精僅接受完整原生請求；尚無可核對的自動範本。");
   status.textContent="可匯入角色。";sync();
  }).catch(e=>{if(!c.isConnected)return;readyText.textContent="站內原生引擎尚未發布或載入失敗："+e.message+"。不以自訂模型冒充原生模擬。";status.textContent="目前無法在本站執行原生引擎。";sync();});
  // Stop CPU work if the user navigates away from the combat view.
