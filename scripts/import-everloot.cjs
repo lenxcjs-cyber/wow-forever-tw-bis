@@ -48,8 +48,8 @@ function attachSourceHints(snapshot,sourceRows){
   if(index.has(k)&&JSON.stringify(index.get(k))!==JSON.stringify(hint))conflicts.add(k);else index.set(k,hint);
  }
  let matched=0;
- const rows=snapshot.rows.map(r=>{const kind=sourceKind(r),k=key(r.id,kind,r.sourceId);if(!kind||conflicts.has(k)||!index.has(k))return r;matched++;return {...r,sourceHint:index.get(k)};});
- return {...snapshot,rows,sourceHintCredit:"gBlaku/wow-forever-kb item_sources (Questie/vmangos; historical metadata only)",sourceHintMatches:matched};
+ const rows=snapshot.rows.map(r=>{const kind=sourceKind(r),k=key(r.id,kind,r.sourceId);if(!kind)return r;if(conflicts.has(k))return {...r,sourceHintConflict:true};if(!index.has(k))return r;matched++;return {...r,sourceHint:index.get(k)};});
+ return {...snapshot,rows,sourceHintCredit:"gBlaku/wow-forever-kb item_sources (Questie/vmangos; historical metadata only)",sourceHintMatches:matched,sourceHintConflicts:conflicts.size};
 }
 const RATES="https://everloot.app/api/rollups/drops",MAX_RATE_PAGES=12;
 function parseRate(r,asOf){
@@ -76,7 +76,7 @@ async function collectRates(snapshot,fetchPage,now=Date.now()){
  }
  if(!complete&&!reason)reason="page_budget";
  let matched=0;
- const rows=snapshot.rows.map(r=>{const k=key(r);if(r.rel!=="dropped_by"||conflicts.has(k)||!matches.has(k))return r;matched++;return {...r,liveRate:matches.get(k)};});
+ const rows=snapshot.rows.map(r=>{const k=key(r);if(r.rel!=="dropped_by")return r;if(conflicts.has(k))return {...r,liveRateConflict:true};if(!matches.has(k))return r;matched++;return {...r,liveRate:matches.get(k)};});
  return {...snapshot,rows,rateAudit:{matches:matched,pages,complete,reason,dataAsOf:asOf===null?null:new Date(asOf).toISOString(),conflicts:conflicts.size}};
 }
 async function run(){

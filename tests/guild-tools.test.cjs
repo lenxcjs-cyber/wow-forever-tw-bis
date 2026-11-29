@@ -1703,3 +1703,20 @@ assert.equal(expansion.catalogPlanSourceAllowed(expansion.catalogApplyAvailabili
 assert.equal(expansion.catalogPlanSourceAllowed(expansion.catalogApplyAvailability({...base,id:99002},true,[q])),false);
 console.log("PASS: observed alliance quest route, class/level/raid restrictions and exact ID");
 }
+
+{
+const q={...obsRow,rel:"reward_from",kind:"quest",sourceHintConflict:true};
+assert.equal(expansion.catalogPlanSourceAllowed(expansion.catalogApplyAvailability({...phaseFixture,source_summary:"Alliance quest",source_types:["quest"]},true,[q])),false);
+assert.equal(expansion.catalogPlanSourceAllowed(expansion.catalogApplyAvailability(phaseFixture,true,[{...obsRow,sourceHint:{name:"Boss",zone:"Molten Core",classicChance:50}}])),false);
+assert.ok(expansion.catalogFactionReason({...phaseFixture,faction:"Alliance",required_faction:"Horde"}));
+assert.equal(expansion.catalogFactionReason({...phaseFixture,faction:"Alliance/Horde"}),"");
+for(const field of ["faction_restriction","side","availability","release_status","required_phase","content_phase","released","is_released","required_materials"]){
+ const data=expansion.normalizeGearCatalog({items:[phaseFixture,{...phaseFixture,[field]:field==="released"?false:"conflicting"}]});
+ assert.equal(data.items[0].catalogConflict,true,field);
+}
+const stamp=new Date().toISOString(),rate={...obsRow,lastSeen:stamp,sourceHint:{name:"Boss",zone:"Blackrock Depths",classicChance:25},liveRateConflict:true};
+assert.equal(expansion.catalogPlanSourceAllowed(expansion.catalogApplyAvailability({...phaseFixture,source_summary:"World drop"},true,[rate]),{profile:"budget"}),false);
+const known=expansion.catalogApplyAvailability({id:2244,name:"Krol Blade",source_summary:"World drop"},true,[{...obsRow,id:2244,rel:"reward_from",kind:"quest",sourceHint:{name:"Quest",zone:"Westfall",rank:"Alliance",questFaction:"Alliance",questMinLevel:20}}]);
+assert.equal(known.releaseEvidence,"market");assert.ok(known.verifiedSources.some(x=>x.includes("everloot.app")));assert.ok(expansion.catalogPlanSourceAllowed(known,{profile:"budget"}));
+console.log("PASS: hard source conflicts, duplicate restrictions and combined exact live/static evidence");
+}

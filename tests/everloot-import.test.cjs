@@ -51,3 +51,9 @@ assert.equal(attachSourceHints(snap,[{...row,extra:"Both; Mage only"}]).rows[0].
 assert.equal(attachSourceHints(snap,[row,{...row,extra:"Horde"}]).sourceHintMatches,0);
 console.log("PASS: exact quest source and conservative faction/class metadata");
 }
+
+{
+const snap={rows:[{id:100,rel:"reward_from",kind:"quest",sourceId:42}]},row={item_id:100,kind:"quest",source_id:42,name:"Quest",zone:"Westfall",extra:"Alliance",min_level:20};
+const result=attachSourceHints(snap,[row,{...row,extra:"Horde"}]);assert.equal(result.sourceHintConflicts,1);assert.equal(result.rows[0].sourceHintConflict,true);assert.equal(result.rows[0].sourceHint,undefined);
+console.log("PASS: source conflict remains explicit, not missing metadata");
+}
