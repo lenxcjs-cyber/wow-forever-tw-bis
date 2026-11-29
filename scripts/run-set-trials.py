@@ -34,14 +34,17 @@ def item_set(item):
 def player(request):
     return request["raid"]["parties"][0]["players"][0]
 
-def prepare_catalog(items):
+def prepare_catalog(items,admitted=None):
     """Index source-qualified gear once, shared by all scenarios/spec trials."""
     by_id={num(x.get("id")):x for x in items if isinstance(x,dict)}
+    # Only normalized, phase-admitted records can enter production replacement pools.
+    allowed=None if admitted is None else {num(x["id"]):x for x in admitted}
+    if allowed is not None:by_id.update(allowed)
     classes={}
     for cls in CLASS_IDS:
         sets={};scatter={};class_sets=Counter();bit=1<<(CLASS_IDS[cls]-1)
         for x in by_id.values():
-            if num(x.get("id"))<=0 or not eligible(x,cls):continue
+            if num(x.get("id"))<=0 or allowed is not None and num(x.get("id")) not in allowed or not eligible(x,cls):continue
             name=item_set(x)
             slot="Chest" if x.get("slot")=="Robe" else x.get("slot")
             key=(slot,x.get("subclass"))
@@ -51,7 +54,7 @@ def prepare_catalog(items):
                 if mask not in (-1,0) and mask&bit:class_sets[name]+=1
             else:scatter.setdefault(key,[]).append(x)
         classes[cls]=(sets,scatter,class_sets)
-    return by_id,classes
+    return by_id,classes,None if allowed is None else set(allowed)
 
 def ep_score(item,weights):
     total=0.0
@@ -70,7 +73,7 @@ def set_plan(request,spec_id,items,registry,excluded=(),prepared=None,ep=None):
     p=player(request);gear=p.get("equipment",{}).get("items",[])
     if len(gear)!=17 or p.get("enableItemSwap") or any(x.get("id") for x in p.get("itemSwap",{}).get("items",[]) if isinstance(x,dict)) or '"itemSwap":' in json.dumps(p.get("rotation",{})):return None
     cls=CLASSES[int(spec_id.split("-")[1])-1]
-    index,classes=prepared if prepared is not None else prepare_catalog(items)
+    index,classes,allowed=prepared if prepared is not None else prepare_catalog(items)
     sets,scatter,class_sets=classes[cls]
     current=[index.get(num(x.get("id"))) for x in gear[:14]]
     if any(x is None and gear[i].get("id") for i,x in enumerate(current)):return None
@@ -106,7 +109,7 @@ def set_plan(request,spec_id,items,registry,excluded=(),prepared=None,ep=None):
             if old_set and not any(num(x["id"])==old_id for x in candidates):continue
             chosen=old if old_set else min(candidates,key=key)
             if not old_set and item_set(old):continue # do not remove another set
-            if not old_set and not eligible(old,cls):continue # no restricted scatter replacement
+            if not old_set and (not eligible(old,cls) or allowed is not None and old_id not in allowed):continue # no unverified scatter replacement
             if old_set or weights:
                 alternatives=[x for x in slot_candidates(scatter,slot,old.get("subclass"),bool(weights)) if num(x["id"]) not in reserved|used]
                 if not old_set:alternatives.append(old)
@@ -153,7 +156,11 @@ def run(cli,root,site):
     def read(name):return json.loads((site/name).read_text(encoding="utf-8"))
     snapshot=read("combat-presets.json");catalog=read("gear-catalog.json");registry=read("set-effects.json")
     if snapshot.get("commit")!=mod.COMMIT or registry.get("commit")!=mod.COMMIT:raise ValueError("Mismatched native snapshot")
-    results=[];jobs=[];seen=set();prepared=prepare_catalog(catalog["items"]);ep_by_spec={}
+    admitted=read("acquisition-admitted.json")
+    if admitted.get("format")!="tomb-acquisition-admitted/1" or admitted.get("build")!=catalog["meta"].get("client_build") or not isinstance(admitted.get("items"),list):raise ValueError("Current-phase admission snapshot missing or mismatched")
+    allowed_ids={num(x.get("id")) for x in admitted["items"] if isinstance(x,dict)}
+    if len(allowed_ids)!=len(admitted["items"]) or 0 in allowed_ids:raise ValueError("Invalid phase-admitted item IDs")
+    results=[];jobs=[];seen=set();prepared=prepare_catalog(catalog["items"],admitted["items"]);ep_by_spec={}
     try:
         ep=read("ep-presets.json")
         if ep.get("commit")==mod.COMMIT:
@@ -172,13 +179,14 @@ def run(cli,root,site):
                 if not plan:break
                 excluded.add(plan["name"])
                 row={"spec":sid,"scenario":scenario,"setName":plan["name"],"setId":plan["setId"],"source":plan["source"],"thresholds":plan["thresholds"],"registeredThresholds":plan["registeredThresholds"],"adjacentCounts":plan["adjacentCounts"],"positions":plan["positions"],"items":plan["items"],"epProfile":plan["epProfile"],"crossArmor":plan["crossArmor"],"requiredProfession":plan["requiredProfession"],"baseLabel":case.get("label"),"candidateRank":rank,"cases":[],"failed":[]}
+                row["acquisitionScope"]="current-phase replacements; unchanged baseline items may be unverified"
                 results.append(row);jobs.append((row,plan["cases"]))
             if excluded:seen.add((sid,scenario))
         except (ValueError,KeyError,TypeError,OSError):continue
     start=time.monotonic()
     def save(finished=False):
         dest=site/"set-trials.json";temp=dest.with_suffix(".tmp")
-        temp.write_text(json.dumps({"commit":mod.COMMIT,"release":mod.RELEASE,"catalogBuild":catalog["meta"].get("client_build"),"scope":"同部位原生套裝控制比較；有上游EP時依可核對的部分面板權重挑選合法跨甲散件，否則同護甲類型、接近物品等級；每專精遭遇最多3套候選，不代表全目錄最佳散件或完整BiS。","finished":finished,"elapsedSeconds":round(time.monotonic()-start,1),"trials":results},ensure_ascii=False,allow_nan=False),encoding="utf-8");temp.replace(dest)
+        temp.write_text(json.dumps({"commit":mod.COMMIT,"release":mod.RELEASE,"catalogBuild":catalog["meta"].get("client_build"),"acquisitionAdmission":"tomb-acquisition-admitted/1","scope":"同部位原生套裝控制比較；有上游EP時依可核對的部分面板權重挑選合法跨甲散件，否則同護甲類型、接近物品等級；替換件須通過當前階段取得初審，未變更基準裝備仍可能未驗證；每專精遭遇最多3套候選，不代表全目錄最佳散件或完整BiS。","finished":finished,"elapsedSeconds":round(time.monotonic()-start,1),"trials":results},ensure_ascii=False,allow_nan=False),encoding="utf-8");temp.replace(dest)
     save()
     def execute(row,count,request):
         try:
@@ -189,7 +197,9 @@ def run(cli,root,site):
             metrics,duration,_=mod.direct_metrics(raw)
             if row["spec"] in mod.TANKS and not all(mod.finite(metrics.get(k)) for k in ("tps","dtps","death")):raise ValueError("Tank metrics missing")
             file=mod.write_request_file(site,row["spec"],request)
-            row["cases"].append({"pieces":count,"metrics":metrics,"duration":duration,"iterations":raw["iterationsDone"],"requestFile":file})
+            gear=player(request)["equipment"]["items"]
+            unverified=sorted({num(x.get("id")) for x in gear if x.get("id") and num(x.get("id")) not in allowed_ids})
+            row["cases"].append({"pieces":count,"metrics":metrics,"duration":duration,"iterations":raw["iterationsDone"],"requestFile":file,"unverifiedItemIds":unverified})
             print("Set trial:",row["spec"],row["scenario"],row["setName"],count,flush=True)
         except (OSError,ValueError,KeyError,TypeError,mod.subprocess.SubprocessError) as e:
             row["failed"].append({"pieces":count,"reason":mod.failure_kind(e)})

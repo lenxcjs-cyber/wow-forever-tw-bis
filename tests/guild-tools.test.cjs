@@ -1064,7 +1064,7 @@ console.log("PASS: equal-slot coverage for set wins, duplicate bonus rejection, 
 
 // Forever addon exports can be compact and carry signed random_suffix IDs.
 // Use the pinned native item types rather than guessing positional slots.
-const nativeImport=new Function("const gearClassIndex=id=>Math.min(8,Math.floor((Number(id.split('-')[1])-1)/3));"+section("function questChoiceGroup(","function questSourceText(")+section("const combatPaths=","function nativeBrowserView(")+";return {nativeImportGear,nativeCharacterRequest,nativeBrowserRequest,nativeBrowserResult,nativeBrowserBatchJobs,nativeCanonicalJSON,combatEquipmentSpec,combatModifierValid,combatCandidateReplacement,combatBrowserActionRows,nativeWeaponVariants,combatActionDelta,combatActionCoverage,combatActionOnly,combatEffectCoverage,combatEffectCoverageText,nativeValidateEquipmentHands};")();
+const nativeImport=new Function("const gearClassIndex=id=>Math.min(8,Math.floor((Number(id.split('-')[1])-1)/3));"+section("function questChoiceGroup(","function questSourceText(")+section("const combatPaths=","function nativeBrowserView(")+";return {nativeImportGear,nativeCharacterRequest,nativeBrowserRequest,nativeBrowserResult,nativeBrowserBatchJobs,nativeCanonicalJSON,combatEquipmentSpec,combatModifierValid,combatCandidateReplacement,combatBrowserActionRows,nativeWeaponVariants,combatActionDelta,combatActionCoverage,combatActionOnly,combatEffectCoverage,combatEffectCoverageText,combatMissingEnchants,combatMissingSetThresholds,nativeValidateEquipmentHands};")();
 const metadata={items:{1:[1,0,0,4],2:[11,0,0,0],3:[11,0,0,0],4:[12,0,0,0],5:[12,0,0,0],6:[13,4,9,0],7:[14,0,0,0],8:[13,3,7,0],9:[13,2,9,0]},enchants:{99:true},suffixes:{"-15":true}};
 const compactGear={items:[{id:1,random_suffix:-15},{id:2},{id:3},{id:4},{id:5},{id:6,enchant:99},{id:7}]};
 const nativeGear=nativeImport.nativeImportGear(compactGear,metadata);
@@ -1689,3 +1689,5 @@ assert.throws(()=>batchImport.combatGuildBatchResults({...marked,cases:marked.ca
 assert.equal(batchImport.combatGuildBatchResults(scopedResult,"spec-1").groups[0].base.missingEffectItemIds,null);
 console.log("PASS: pinned missing effects, one-sided action evidence and batch coverage provenance");
 }
+
+{assert.deepEqual(nativeImport.combatMissingEnchants({items:[{enchant:7940},{enchant:1898},{enchant:7940},{enchant:99}]}),[1898,7940]);assert.deepEqual(nativeImport.combatMissingSetThresholds(162,4),[4]);assert.deepEqual(nativeImport.combatMissingSetThresholds(162,5),[4,5]);assert.deepEqual(nativeImport.combatMissingSetThresholds(162,3),[]);console.log("PASS pinned enchant and set missing thresholds");}
