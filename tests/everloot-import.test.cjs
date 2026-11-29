@@ -1,5 +1,5 @@
 const assert=require("node:assert/strict");
-const {collect,parseEdge}=require("../scripts/import-everloot.cjs");
+const {collect,parseEdge,attachSourceHints}=require("../scripts/import-everloot.cjs");
 const asOf="2026-11-29T00:00:00.000Z",now=Date.parse(asOf),row={fromKind:"item",fromId:11684,rel:"dropped_by",toKind:"npc",toId:9019,evidence:"observed",installs:3,lastSeen:"2026-11-28T00:00:00Z"};
 const page=(offset,edges,next=null,total=edges.length+offset)=>({dataAsOf:asOf,offset,edges,next,total,unreachable:false});
 (async()=>{
@@ -18,3 +18,13 @@ const page=(offset,edges,next=null,total=edges.length+offset)=>({dataAsOf:asOf,o
  assert.equal(calls,16);assert.equal(limited.complete,false);assert.equal(limited.reason,"page_budget");
  console.log("PASS: live observation validation, deduplication, rate-limit fallback and bounded pagination");
 })().catch(e=>{console.error(e);process.exitCode=1;});
+
+{
+const snapshot={rows:[{id:100,rel:"dropped_by",kind:"npc",sourceId:9019},{id:101,rel:"dropped_by",kind:"npc",sourceId:9019},{id:100,rel:"sold_by",kind:"npc",sourceId:9019}]};
+const exact={item_id:100,kind:"drop",source_id:9019,name:"Boss",zone:"Blackrock Depths",extra:"boss",chance:10};
+const hints=attachSourceHints(snapshot,[exact,{...exact,item_id:102},{...exact,source_id:999}]);
+assert.equal(hints.sourceHintMatches,1);assert.equal(hints.rows[0].sourceHint.zone,"Blackrock Depths");
+assert.equal(hints.rows[1].sourceHint,undefined);assert.equal(hints.rows[2].sourceHint,undefined);
+assert.equal(attachSourceHints(snapshot,[exact,{...exact,zone:"Molten Core"}]).sourceHintMatches,0);
+console.log("PASS: exact observed item/source join; no unrelated or conflicting source metadata");
+}

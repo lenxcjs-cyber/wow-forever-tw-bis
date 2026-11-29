@@ -121,7 +121,9 @@ jobs:
       - name: Check and import Everloot live acquisition observations (optional)
         run: |
           node tests/everloot-import.test.cjs
-          if ! node scripts/import-everloot.cjs everloot-acquisition.json; then
+          hint="$RUNNER_TEMP/gear-catalog/item_sources.json"
+          if ! curl -fsSL --connect-timeout 8 --max-time 45 --max-filesize 70000000 "https://gblaku.github.io/wow-forever-kb/api/item_sources.json" -o "$hint"; then rm -f "$hint"; fi
+          if ! node scripts/import-everloot.cjs everloot-acquisition.json "$hint"; then
             rm -f everloot-acquisition.json
             echo "::warning::Everloot snapshot unavailable; existing acquisition evidence remains in force."
           fi

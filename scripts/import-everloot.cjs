@@ -28,6 +28,22 @@ async function collect(fetchPage,now=Date.now()){
  if(!complete&&!reason)reason="page_budget";
  return {format:"tomb-everloot-acquisition/1",credit:"Data from Everloot (https://everloot.app), CC BY-SA 4.0",license:LICENSE,source:BASE,scope:"global-not-tw-specific",dataAsOf:dataAsOf===null?null:new Date(dataAsOf).toISOString(),pages,complete,reason,rows:[...map.values()].sort((a,b)=>a.id-b.id||a.rel.localeCompare(b.rel)||a.sourceId-b.sourceId)};
 }
+// Corroborate observed item+source IDs with named Classic source metadata; never infer a live drop rate.
+function attachSourceHints(snapshot,sourceRows){
+ if(!Array.isArray(sourceRows)||!Array.isArray(snapshot?.rows))throw Error("invalid source metadata");
+ const key=(item,kind,source)=>[item,kind,source].join(":");
+ const wanted=new Set(snapshot.rows.filter(r=>r.rel==="dropped_by").map(r=>key(r.id,r.kind==="npc"?"drop":"object",r.sourceId))),index=new Map(),conflicts=new Set();
+ for(const r of sourceRows){
+  if(!r||!positive(r.item_id)||!positive(r.source_id)||!["drop","object"].includes(r.kind))continue;
+  const k=key(r.item_id,r.kind,r.source_id);if(!wanted.has(k))continue;
+  if(typeof r.name!=="string"||!r.name.trim()||r.name.length>160||typeof r.zone!=="string"||!r.zone.trim()||r.zone.length>120)continue;
+  const hint={name:r.name.trim(),zone:r.zone.trim(),rank:typeof r.extra==="string"?r.extra.slice(0,80):"",classicChance:typeof r.chance==="number"&&Number.isFinite(r.chance)&&r.chance>0&&r.chance<=100?r.chance:null};
+  if(index.has(k)&&JSON.stringify(index.get(k))!==JSON.stringify(hint))conflicts.add(k);else index.set(k,hint);
+ }
+ let matched=0;
+ const rows=snapshot.rows.map(r=>{const k=key(r.id,r.kind==="npc"?"drop":"object",r.sourceId);if(r.rel!=="dropped_by"||conflicts.has(k)||!index.has(k))return r;matched++;return {...r,sourceHint:index.get(k)};});
+ return {...snapshot,rows,sourceHintCredit:"gBlaku/wow-forever-kb item_sources (Questie/vmangos; historical metadata only)",sourceHintMatches:matched};
+}
 async function run(){
  const out=process.argv[2]||"everloot-acquisition.json";
  // No arbitrary next URL or API token, and at most 16 of the 30 anonymous requests/hour.
@@ -38,8 +54,9 @@ async function run(){
   const body=await res.text();if(body.length>4000000)throw Error("oversized response");
   return JSON.parse(body);
  });
- fs.writeFileSync(out,JSON.stringify(result,null,2)+"\n");
+ let enriched=result;if(process.argv[3]){try{enriched=attachSourceHints(result,JSON.parse(fs.readFileSync(process.argv[3],"utf8")));console.log("Exact observed source metadata matches:",enriched.sourceHintMatches);}catch(e){console.warn("Source metadata unavailable; live evidence retained:",e.message);}}
+ fs.writeFileSync(out,JSON.stringify(enriched,null,2)+"\n");
  console.log("Everloot observations:",result.rows.length,"pages:",result.pages,"complete:",result.complete,"reason:",result.reason||"none","as of:",result.dataAsOf);
 }
-module.exports={collect,parseEdge};
+module.exports={collect,parseEdge,attachSourceHints};
 if(require.main===module)run().catch(e=>{console.error(e.message);process.exitCode=1;});

@@ -1644,3 +1644,17 @@ assert.equal(main.model.parts["命中機率"],undefined);
 assert.equal(scorer("spec-2",card,{weights,hitRatingBySlot:{"頭部":{base:25,cap:20}}},"頭部",true).model.total,10);
 console.log("PASS: shared raw-catalog scoring and pre-shortlist hit cap for BiS, optimizer and combat export");
 }
+
+{
+const base={id:99001,name:"Mixed source fixture",source_summary:"World drop; Drop in dungeon",source_types:["world_drop"],item_class:"Armor",slot:"Head",subclass:"Plate",strength:10};
+const route={...obsRow,sourceHint:{zone:"Blackrock Depths",name:"Named boss",classicChance:10}};
+const live=expansion.catalogApplyAvailability(base,true,[route]);
+assert.ok(expansion.catalogPlanSourceAllowed(live,{profile:"budget"}));
+assert.ok(live.source_summary.includes("非永恆掉率"));
+for(const sourceHint of [{...route.sourceHint,classicChance:0.01},{...route.sourceHint,zone:"Molten Core"},{...route.sourceHint,zone:"Unknown"},{...route.sourceHint,classicChance:"10"}])assert.equal(expansion.catalogPlanSourceAllowed(expansion.catalogApplyAvailability(base,true,[{...route,sourceHint}]),{profile:"budget"}),false);
+assert.equal(expansion.catalogPlanSourceAllowed(expansion.catalogApplyAvailability({...base,required_reputation:"Exalted"},true,[route]),{profile:"budget"}),false);
+assert.equal(expansion.catalogPlanSourceAllowed(expansion.catalogApplyAvailability({...base,rep_rank:"Revered"},true,[route]),{profile:"budget"}),false);
+assert.equal(expansion.catalogPlanSourceAllowed(expansion.catalogApplyAvailability({...base,release_phase:2},true,[route]),{profile:"budget"}),false);
+assert.equal(expansion.catalogPlanSourceAllowed(expansion.catalogApplyAvailability({...base,faction:"Horde"},true,[route]),{profile:"budget"}),false);
+console.log("PASS: corroborated targeted dungeon budget route, rare world drops and hard restrictions");
+}
