@@ -38,7 +38,33 @@ def eligible(item,cls):
 def slot_matches(item,slot):
     return item.get("slot")==slot or slot=="Chest" and item.get("slot")=="Robe"
 def item_set(item):
-    return str(item.get("item_set") or "").strip()
+    return str(item.get("_trialSetKey",item.get("item_set")) or "").strip()
+
+def set_id_key(ident):
+    return "__native_set_"+str(ident)
+
+def verified_set_identity(item,metadata,registry):
+    """Mirror the pinned engine's ID-first membership; do not equate reissues."""
+    if not isinstance(metadata,dict) or not isinstance(registry,list):return item
+    key=str(item.get("id"))
+    ids=metadata.get("setIds",{});details=metadata.get("baselineItems",{})
+    if not isinstance(ids,dict) or not isinstance(details,dict):return item
+    ident=ids.get(key);detail=details.get(key)
+    if type(ident) is not int or ident<0 or not isinstance(detail,list) or len(detail)!=4 or not isinstance(detail[3],str):return item
+    name=detail[3].strip()
+    if not name:
+        # The engine ignores empty SetName; quarantine contradictory metadata.
+        resolved=set_id_key(ident) if ident else ""
+        if ident:resolved="__unresolved_native_set_"+str(ident)
+    elif ident and any(r.get("id")==ident for r in registry):
+        resolved=set_id_key(ident)
+    elif ident:
+        # A registered set without ID can match by its primary or alternative name.
+        names=[r for r in registry if not r.get("id") and name in (r.get("name"),r.get("alternativeName"))]
+        resolved=name if len(names)==1 else "__unresolved_native_set_"+str(ident)
+    else:
+        resolved=name
+    return {**item,"_trialSetKey":resolved}
 def player(request):
     return request["raid"]["parties"][0]["players"][0]
 
@@ -63,7 +89,7 @@ def native_baseline_records(metadata):
         records[ident]={"id":ident,"name":name,"slot":slot,"subclass":armor[row[3]],"item_class":"Armor" if row[0]<=12 else "Weapon","item_set":set_name,"item_level":level,"quality":quality,"required_level":row[5],"nativeBaselineOnly":True,"estimated":1}
     return records
 
-def prepare_catalog(items,admitted=None,metadata=None):
+def prepare_catalog(items,admitted=None,metadata=None,registry=None):
     """Index source-qualified gear once, shared by all scenarios/spec trials."""
     by_id={num(x.get("id")):x for x in items if isinstance(x,dict)}
     if admitted is not None:
@@ -72,11 +98,14 @@ def prepare_catalog(items,admitted=None,metadata=None):
     # Only normalized, phase-admitted records can enter production replacement pools.
     allowed=None if admitted is None else {num(x["id"]):x for x in admitted}
     if allowed is not None:by_id.update(allowed)
+    by_id={ident:verified_set_identity(row,metadata,registry) for ident,row in by_id.items()}
+    native_ids=metadata.get("items") if isinstance(metadata,dict) else None
     classes={}
     for cls in CLASS_IDS:
         sets={};scatter={};class_sets=Counter();bit=1<<(CLASS_IDS[cls]-1)
         for x in by_id.values():
             if num(x.get("id"))<=0 or allowed is not None and num(x.get("id")) not in allowed or not eligible(x,cls):continue
+            if isinstance(native_ids,dict) and str(x["id"]) not in native_ids:continue
             name=item_set(x)
             slot="Chest" if x.get("slot")=="Robe" else x.get("slot")
             key=(slot,x.get("subclass"))
@@ -128,7 +157,9 @@ def set_plan(request,spec_id,items,registry,excluded=(),prepared=None,ep=None,di
     names=Counter(item_set(x) for x in current if x and item_set(x))
     weights=ep.get("catalogWeights",{}) if ep else {}
     def aliases(row):
-        return {v.strip() for v in (row.get("name"),row.get("alternativeName")) if isinstance(v,str) and v.strip()}
+        group={v.strip() for v in (row.get("name"),row.get("alternativeName")) if isinstance(v,str) and v.strip()}
+        if type(row.get("id")) is int and row["id"]>0:group.add(set_id_key(row["id"]))
+        return group
     registry_aliases=[(row,aliases(row)) for row in registry]
     owners=Counter(name for _,group in registry_aliases for name in group)
     order=[]
@@ -268,7 +299,7 @@ def run(cli,root,site):
     if len(allowed_ids)!=len(admitted["items"]) or 0 in allowed_ids:raise ValueError("Invalid phase-admitted item IDs")
     coverage=batch.load_effect_coverage(site/"engine-effect-coverage.json")
     metadata=set_trial_metadata(site)
-    results=[];jobs=[];seen=set();prepared=prepare_catalog(catalog["items"],admitted["items"],metadata);ep_by_spec={}
+    results=[];jobs=[];seen=set();prepared=prepare_catalog(catalog["items"],admitted["items"],metadata,registry["sets"]);ep_by_spec={}
     print("Native baseline-only catalog records:",sum(x.get("nativeBaselineOnly") is True for x in prepared[0].values()),flush=True)
     planning={f"spec-{i}:{scenario}":{"spec":f"spec-{i}","scenario":scenario,"requestsExamined":0,"planningErrors":0,"plans":0,"rejections":{}} for i in range(1,29) for scenario in ("guild-boss","guild-50k","guild-5x50k")}
     try:

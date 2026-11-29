@@ -409,6 +409,8 @@ class PresetTests(unittest.TestCase):
         items=[item(3,"Head","Fixture"),item(4,"Shoulder","Fixture"),item(5,"Head"),item(6,"Shoulder")]
         metadata={"items":{"1":[1,0,0,4,0,60],"2":[3,0,0,4,0,60],"99":[13,4,4,0,0,60]},
                   "setIds":{"1":7,"2":0,"99":0},"baselineItems":{"1":["Old Head",60,3,"Fixture"],"2":["Old Shoulder",60,3,""],"99":["Weapon",60,3,""]}}
+        for item_row in items:
+            metadata["items"][str(item_row["id"])]=[1 if item_row["slot"]=="Head" else 3,0,0,4,0,60]
         gear=[{} for _ in range(17)];gear[0]={"id":1};gear[2]={"id":2};gear[14]={"id":99}
         request={"raid":{"parties":[{"players":[{"equipment":{"items":gear},"rotation":{"type":"TypeAPL"}}]}]}}
         registry=[{"name":"Fixture","bonuses":[{"pieces":2}]}]
@@ -428,6 +430,31 @@ class PresetTests(unittest.TestCase):
         self.assertIsNone(sets.set_plan(request,"spec-1",items,registry,prepared=sets.prepare_catalog(items,items),diagnostics=reasons))
         self.assertEqual(reasons["missing_item_id:99"],1)
         self.assertIsNone(sets.set_plan(request,"spec-1",items,registry,prepared=sets.prepare_catalog(items,items[:2],metadata)))
+
+    def test_native_set_identity_distinguishes_same_name_reissues(self):
+        loader=importlib.util.spec_from_file_location("set_trials",SCRIPT.with_name("run-set-trials.py"))
+        sets=importlib.util.module_from_spec(loader);loader.loader.exec_module(sets)
+        def item(i,slot,name=""):
+            return {"id":i,"slot":slot,"item_class":"Armor","subclass":"Plate","item_set":name,
+                    "source_summary":"fixture","item_level":60,"quality":3,"required_level":60}
+        items=[item(1,"Head"),item(2,"Shoulder"),item(3,"Head","Different translated name"),
+               item(4,"Shoulder","Fixture"),item(5,"Shoulder","Fixture"),item(6,"Head","Fixture")]
+        registry=[{"name":"Fixture","id":7,"bonuses":[{"pieces":2}]}]
+        metadata={"items":{str(x["id"]):[1 if x["slot"]=="Head" else 3,0,0,4,0,60] for x in items},
+                  "setIds":{"1":0,"2":0,"3":7,"4":7,"5":8,"6":8},
+                  "baselineItems":{"1":["Old Head",60,3,""],"2":["Old Shoulder",60,3,""],"3":["Set Head",60,3,"Different native name"],"4":["Set Shoulder",60,3,"Fixture"],"5":["Reissue Shoulder",60,3,"Fixture"],"6":["Reissue Head",60,3,"Fixture"]}}
+        gear=[{} for _ in range(17)];gear[0]={"id":1};gear[2]={"id":2}
+        req={"raid":{"parties":[{"players":[{"equipment":{"items":gear},"rotation":{"type":"TypeAPL"}}]}]}}
+        prepared=sets.prepare_catalog(items,items,metadata,registry)
+        plan=sets.set_plan(req,"spec-1",items,registry,prepared=prepared)
+        self.assertIsNotNone(plan)
+        self.assertEqual({r["setId"] for r in plan["items"]},{3,4})
+        for n,case in plan["cases"]:
+            ids={x.get("id") for x in sets.player(case)["equipment"]["items"] if x.get("id")}
+            self.assertFalse(ids & {5,6})
+            self.assertEqual(len(ids & {3,4}),n)
+        bad=sets.prepare_catalog(items,items,metadata,[{"name":"Fixture","id":9,"bonuses":[{"pieces":2}]}])
+        self.assertIsNone(sets.set_plan(req,"spec-1",items,[{"name":"Fixture","id":9,"bonuses":[{"pieces":2}]}],prepared=bad))
 
     def test_set_trial_full_effect_coverage_and_metadata(self):
         import hashlib
