@@ -1808,6 +1808,31 @@ const tripleLegal=refineArmor(tripleSeed,tripleArmor,10,0,1,0,"",0,tripleConflic
 // The conflicting offhand is legal with the OLD main, so ensure the resulting gear stays legal.
 assert.equal(new Set(tripleLegal.picks.map(p=>p.item.id)).size,3);
 console.log("PASS: mandatory pair three-position hit-cap swaps preserve constraints");
+// Three simultaneous armor swaps can improve the capped score while
+// every single or pair swap loses or ties, even under a set constraint.
+const blockOld=[hitRow(14001,"頭部",10,20,"A"),hitRow(14002,"胸部",0,20,"A"),hitRow(14003,"腿部",0,20)];
+const blockNew=[hitRow(14004,"頭部",0,16),hitRow(14005,"胸部",5,23,"A"),hitRow(14006,"腿部",5,23,"A")];
+const blockPools=new Map(blockOld.map((p,i)=>[p.position,[p,blockNew[i]]]));
+const blockBefore=JSON.stringify(blockOld);
+const block=refineArmor(blockOld,blockPools,10,0,1,0,"A",2);
+assert.equal(block.score.total,62);assert.equal(block.setCount,2);assert.equal(block.changes,1);
+assert.deepEqual(block.picks.map(p=>p.item.id),[14004,14005,14006]);assert.equal(JSON.stringify(blockOld),blockBefore);
+const blockFn=new Function(section("function questChoiceGroup(","function questSourceText(")+section("function catalogSetName(","function catalogSetPools(")+section("function catalogHitRating(","function catalogHitCoverage(")+";return {catalogHitArmorBlock,catalogHitScenarioScore};")();
+assert.equal(blockFn.catalogHitArmorBlock(blockOld,blockPools,10,0,1,0,"A",2,1),null);
+const blockFixed=hitRow(14007,"戒指",3,30,"A"),withRing=new Map([...blockPools,["戒指",[blockFixed]]]);
+for(const cap of [0,5,10,15,20])for(const after of [0,.5,1]){
+ const seed=[...blockOld,blockFixed],result=blockFn.catalogHitArmorBlock(seed,withRing,cap,2,1,after,"A",2);
+ let brute=-Infinity;
+ for(let mask=0;mask<8;mask++){
+  const picks=[...blockOld.map((p,i)=>mask&(1<<i)?blockNew[i]:p),blockFixed];
+  if(picks.filter(p=>p.item.item_set==="A").length<2)continue;
+  brute=Math.max(brute,blockFn.catalogHitScenarioScore(picks,cap,2,1,after).total);
+ }
+ assert.equal(result.score.total,brute);assert.equal(result.picks[3].item.id,14007);
+}
+const conflictBlock=new Map(blockPools);conflictBlock.set("胸部",[...blockPools.get("胸部"),hitRow(14004,"胸部",0,99)]);
+assert.equal(blockFn.catalogHitArmorBlock(blockOld,conflictBlock,10,0,1,0),null);
+console.log("PASS: bounded multi-slot armor hit-cap optimization matches exhaustive search, preserves gear and set minimum");
 const exclusivePair=refineArmor([hitRow(10005,"戒指",0,10),hitRow(10006,"戒指",0,10)],new Map([["戒指",[hitRow(10005,"戒指",0,10),hitRow(10006,"戒指",0,10),hitRow(275968,"戒指",0,100),hitRow(275969,"戒指",0,99)]]]),10,0,1,0);
 assert.equal(exclusivePair.score.total,110);
 assert.equal(new Set(exclusivePair.picks.map(p=>p.item.id)).size,2);

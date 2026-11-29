@@ -1609,6 +1609,55 @@ function catalogHitScenarioScore(picks,cap,other,weight,after){
  const adjusted=total-hit*weight+effective*weight+excess*after;
  return [hit,needed,excess,adjusted].every(Number.isFinite)?{hit,needed,shortfall:Math.max(0,needed-hit),excess,total:adjusted}:null;
 }
+// Bounded joint optimization of occupied single-item armor slots.
+function catalogHitArmorBlock(picks,pools,cap,other,weight,after,setName="",required=0,budget=250000){
+ const singles=new Set(["頭部","頸部","肩部","背部","胸部","手腕","手部","腰部","腿部","腳部"]);
+ const moving=picks.filter(p=>singles.has(p.position)&&pools.has(p.position));
+ if(moving.length<3||new Set(moving.map(p=>p.position)).size!==moving.length)return null;
+ const fixed=picks.filter(p=>!moving.includes(p)),fixedIds=new Set(fixed.map(p=>String(p.item.id)));
+ const isSet=p=>Number(!!setName&&pools.has(p.position)&&catalogSetName(p.item)===setName);
+ const need=Math.max(0,required-fixed.reduce((n,p)=>n+isSet(p),0));
+ const fixedScore=catalogHitScenarioScore(fixed,cap,other,weight,after);
+ if(!fixedScore||need>moving.length)return null;
+ const room=Math.max(0,cap-other-fixedScore.hit),penalty=weight-after;
+ const slots=[],owners=new Map();
+ for(const old of moving){
+  const buckets=new Map();
+  for(const row of [old,...pools.get(old.position)]){
+   const id=String(row.item.id),hit=catalogHitRating(row.item),total=row.score.total;
+   if(row.score.incomplete||hit===null||!Number.isFinite(total)||fixedIds.has(id)||questChoiceConflicts(id,fixedIds))continue;
+   // Do not merge states if items or exclusive groups cross physical slots.
+   for(const key of ["id:"+id,...(questChoiceGroup(id)?["group:"+questChoiceGroup(id)]:[])]){
+    if(owners.has(key)&&owners.get(key)!==old.position)return null;
+    owners.set(key,old.position);
+   }
+   const p={...row,position:old.position,slot:old.position},piece=isSet(p),key=JSON.stringify([hit,piece]);
+   const prior=buckets.get(key);if(!prior||total>prior.score.total)buckets.set(key,p);
+  }
+  if(!buckets.size)return null;
+  slots.push([...buckets.values()]);
+ }
+ let states=new Map([["0,0",{hit:0,count:0,total:0,picks:[]}]]),work=0;
+ for(const rows of slots){
+  const next=new Map();
+  for(const prev of states.values())for(const p of rows){
+   if(++work>budget)return null;
+   const raw=prev.hit+catalogHitRating(p.item),hit=Math.min(room,raw),count=Math.min(need,prev.count+isSet(p)),total=prev.total+p.score.total-Math.max(0,raw-room)*penalty;
+   if(!Number.isFinite(total))continue;
+   const key=JSON.stringify([hit,count]),prior=next.get(key);
+   if(!prior||total>prior.total)next.set(key,{hit,count,total,picks:[...prev.picks,p]});
+   if(next.size>5000)return null;
+  }
+  if(!next.size)return null;states=next;
+ }
+ let best=null;
+ for(const state of states.values()){
+  if(state.count<need)continue;
+  const next=picks.map(p=>moving.includes(p)?state.picks.find(q=>q.position===p.position):p),score=catalogHitScenarioScore(next,cap,other,weight,after);
+  if(score&&(!best||score.total>best.score.total+1e-8))best={picks:next,score};
+ }
+ return best;
+}
 // Fixed-weight sweeps can miss candidates below the linear score envelope.
 // Refine the strongest comparable seed against the actual capped objective.
 function catalogHitRefineArmor(seed,pools,cap,other,weight,after,setName="",required=0,weaponPools=new Map(),weaponModes=null){
@@ -1733,6 +1782,10 @@ function catalogHitRefineArmor(seed,pools,cap,other,weight,after,setName="",requ
     }
    }
   }
+  if(!best){
+   const block=catalogHitArmorBlock(picks,pools,cap,other,weight,after,setName,required);
+   if(block&&block.score.total>bestScore+1e-8)best=block;
+  }
   if(!best)break;
   picks=best.picks;score=best.score;changes++;
  }
@@ -1789,7 +1842,7 @@ function catalogHitScenarioView(spec,data,weights,options){
   if(!comparable.length){out.append(node("p",setName?"在相同裝備欄覆蓋與目前來源限制下，找不到符合指定套裝件數的方案。":"缺少可比較的面板方案。"));return;}
   const seed=comparable[0],refined=catalogHitRefineArmor(seed.picks,catalogSetPools(spec,records,data.prof,weights,options),c,o,w,w*a/100,setName,required,catalogWeaponPools(spec,records,data.prof,weights,options),catalogWeaponModes(spec,options));
   if(refined?.changes){try{catalogHitEquipment(refined.picks);comparable.unshift({...seed,...refined,label:"門檻局部替換",refined:true});}catch(e){/* Preserve the valid seed if a final gear validation fails. */}}
-  add(out,node("p","已比較 "+comparable.length+" 套相同裝備欄覆蓋的候選（雙手佔兩手）；"+(setName?"指定套裝 "+zhDisplay(setName)+" 至少 "+required+" 件；尚未加入套裝效果分數。":"")+"固定權重搜尋後，針對最高分方案依實際門檻最多進行4輪單件、整組武器或兩個部位替換（含遠程／聖物與飾品）；固定其餘裝備時，主副手按命中分組精確比較合法組合；單件與整組武器無法改善時，再按命中與套裝資格分組精確比較任意兩個已占用部位（包含武器與防具），若仍無改善，再比較合法的整組武器與另一已占用部位聯動替換（含強制雙持，允許時可切換雙手／主副手）；維持合法構築、相同欄位覆蓋及防具套裝最低件數。仍非全域最優，未計套裝、觸發、命中百分比或實戰循環；不替換原配裝。","gt-muted"));
+  add(out,node("p","已比較 "+comparable.length+" 套相同裝備欄覆蓋的候選（雙手佔兩手）；"+(setName?"指定套裝 "+zhDisplay(setName)+" 至少 "+required+" 件；尚未加入套裝效果分數。":"")+"固定權重搜尋後，針對最高分方案依實際門檻最多進行4輪單件、整組武器或兩個部位替換（含遠程／聖物與飾品）；固定其餘裝備時，主副手按命中分組精確比較合法組合；單件與整組武器無法改善時，再按命中與套裝資格分組精確比較任意兩個已占用部位（包含武器與防具），若仍無改善，再比較合法的整組武器與另一已占用部位聯動替換（含強制雙持，允許時可切換雙手／主副手）；若仍無改善，固定武器、戒指與飾品，聯合搜尋所有已占用單件防具欄（最多25萬次狀態轉移、5000個狀態，超限保留原合法方案）；維持合法構築、相同欄位覆蓋及防具套裝最低件數。仍非全域最優，未計套裝、觸發、命中百分比或實戰循環；不替換原配裝。","gt-muted"));
   for(const [i,x] of comparable.entries()){
    const row=node("details");row.open=i===0;
    add(row,node("summary",(i===0?"情境最高分｜":"候選｜")+(x===original?"原始方案｜":"")+"裝備命中 "+x.score.hit+"｜缺 "+x.score.shortfall+"｜超 "+x.score.excess+"｜修正分 "+x.score.total.toFixed(2)),node("p","候選搜尋命中權重倍率："+x.factor+"；"+(x.refined?"依門檻額外改善 "+x.changes+" 輪；":"")+(setName?"指定套裝 "+x.setCount+" 件；":"")+"實際裝備件數："+x.picks.length+"；相較原權重修正分 "+(x.score.total-original.score.total).toFixed(2)));
