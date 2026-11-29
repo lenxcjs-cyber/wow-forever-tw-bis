@@ -81,6 +81,37 @@ class PresetTests(unittest.TestCase):
         self.assertFalse(native&set(mod.HEALERS))
         self.assertEqual(native|set(mod.HEALERS),{"spec-"+str(i) for i in range(1,29)})
 
+    def test_parse_siml_settings_includes_separate_rotation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            (root/"builds").mkdir()
+            (root/"apls").mkdir()
+            settings="builds/ret.siml"
+            apl="apls/ret.apl.siml"
+            original='siml 1\nspec retribution_paladin\nuse "../gear.siml"\n\nsettings:\n  race human\n'
+            (root/settings).write_text(original)
+            (root/apl).write_text("siml 1\nspec retribution_paladin\npriority:\n  cast judgement\n")
+            parsed={"player":{"rotation":{"priorityList":[{}]}}}
+            def invoke(cli, base, args):
+                if args[-1]==settings:
+                    return {"player":{"class":"ClassPaladin"}}
+                path=base/args[-1]
+                self.assertEqual(path.parent,root/"builds")
+                self.assertIn('spec retribution_paladin\nuse "../apls/ret.apl.siml"\nuse "../gear.siml"',path.read_text())
+                return parsed
+            with patch.object(mod,"invoke",side_effect=invoke) as call:
+                self.assertEqual(mod.parse_siml_settings(root,"cli",settings,apl),(parsed,True))
+                self.assertEqual(call.call_count,2)
+            self.assertEqual((root/settings).read_text(),original)
+            self.assertEqual(list((root/"builds").iterdir()),[root/settings])
+            with patch.object(mod,"invoke",return_value=parsed) as call:
+                self.assertEqual(mod.parse_siml_settings(root,"cli",settings,apl),(parsed,False))
+                self.assertEqual(call.call_count,1)
+            (root/apl).write_text("siml 1\nspec protection_paladin\n")
+            with patch.object(mod,"invoke",return_value={"player":{}}):
+                with self.assertRaisesRegex(ValueError,"spec mismatch"):
+                    mod.parse_siml_settings(root,"cli",settings,apl)
+
     def test_direct_request_preserves_source(self):
         original={"player":{"rotation":{"type":"TypeAPL"},"talentsString":"fixture"},
                   "encounter":{"duration":180,"durationVariation":5,"targets":[{"id":31146}]},

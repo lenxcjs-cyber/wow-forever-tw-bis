@@ -1,5 +1,5 @@
 """Run a bounded subset of upstream WoWSims presets; never invent missing values."""
-import copy, hashlib, json, math, re, subprocess, sys, tempfile, time
+import copy, hashlib, json, math, os, re, subprocess, sys, tempfile, time
 from collections import Counter
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -320,6 +320,44 @@ def upstream_consumables(root,folder,gear):
         out["mhWeaponImbueId"]=ids["ScrollOfImbueGreaterFlame"]
     return out
 
+def parse_siml_settings(root, cli, settings, apl):
+    """Parse the build; if it lacks rotation, include its exact pinned APL.
+    Keep relative imports intact by placing the temporary file beside the build.
+    """
+    data = invoke(cli, root, ["siml", "parse", "-json", settings])
+    player = data.get("player")
+    if not isinstance(player, dict) or player.get("rotation"):
+        return data, False
+    root = Path(root).resolve()
+    source, rotation = (root / settings).resolve(), (root / apl).resolve()
+    if not source.is_relative_to(root) or not rotation.is_relative_to(root) or source == rotation:
+        raise ValueError("Invalid separate SIML APL path")
+    text = source.read_text(encoding="utf-8")
+    rotation_text = rotation.read_text(encoding="utf-8")
+    spec_pattern = r"(?m)^spec[ \t]+([a-z_]+)[ \t]*$"
+    build_spec, apl_spec = re.search(spec_pattern, text), re.search(spec_pattern, rotation_text)
+    if not build_spec or not apl_spec or build_spec.group(1) != apl_spec.group(1):
+        raise ValueError("Separate SIML APL spec mismatch")
+    relative = Path(os.path.relpath(rotation, source.parent)).as_posix()
+    include = 'use "' + relative + '"'
+    if any(line.strip() == include for line in text.splitlines()):
+        raise ValueError("SIML already includes APL but rotation is missing")
+    # Insert after the spec header, before any indented settings section.
+    composed = text[:build_spec.end()] + "\n" + include + text[build_spec.end():]
+    path = None
+    try:
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", suffix=".siml",
+                                         prefix="gt-composed-", dir=source.parent, delete=False) as tmp:
+            path = Path(tmp.name)
+            tmp.write(composed)
+        parsed = invoke(cli, root, ["siml", "parse", "-json", str(path.relative_to(root))])
+        if not isinstance(parsed.get("player"), dict) or not parsed["player"].get("rotation"):
+            raise ValueError("Separate SIML APL did not produce a rotation")
+        return parsed, True
+    finally:
+        if path is not None:
+            path.unlink(missing_ok=True)
+
 def direct_settings(root,cli,job):
     spec,label,kind,path,row=job
     if kind=="json":
@@ -330,9 +368,9 @@ def direct_settings(root,cli,job):
         if path.startswith("__LOCAL__:"):
             actual=path.split(":",1)[1]
             source,apl,config=row
-            data=invoke(cli,root,["siml","parse","-json",actual])
+            data,combined=parse_siml_settings(root,cli,actual,apl)
             fallback=ensure_encounter(data,root)
-            return data,source,apl,[actual,apl],re.sub(r"\d+±\d+秒","原始戰鬥",config)+" 使用解析後 SIML 設定；調整名義時間或目標數。"+("原始構築未附目標，使用增強薩預設63級單體遭遇。" if fallback else "")
+            return data,source,apl,[actual,apl],re.sub(r"\d+±\d+秒","原始戰鬥",config)+" 使用解析後 SIML 設定；調整名義時間或目標數。"+("原始構築缺少技能循環，解析時引用同版本獨立 APL。" if combined else "")+("原始構築未附目標，使用增強薩預設63級單體遭遇。" if fallback else "")
         data=invoke(cli,root,["siml","parse","-json",path])
         fallback=ensure_encounter(data,root)
         return data,path,path,[path],"上游 SIML 構築，保留原始 APL。"+("原始構築未附目標，使用增強薩預設63級單體遭遇。" if fallback else "保留原始遭遇。")
@@ -662,10 +700,13 @@ def main(cli,root,output):
             # A parsed settings request is a reproducible starting template, not
             # necessarily identical to the special SIML APL simulation above.
             try:
-                parsed=invoke(cli,root,["siml","parse","-json",settings])
+                parsed,combined=parse_siml_settings(root,cli,settings,apl)
                 fallback=ensure_encounter(parsed,root)
                 d["templateFile"]=write_request_file(output.parent,spec,direct_request(parsed))
-                if fallback:d["templateNote"]="原始構築未附目標；解析範本使用增強薩預設63級單體遭遇。"
+                notes=[]
+                if combined:notes.append("解析範本引用同版本獨立 APL。")
+                if fallback:notes.append("原始構築未附目標；解析範本使用增強薩預設63級單體遭遇。")
+                if notes:d["templateNote"]=" ".join(notes)
             except (OSError,ValueError,KeyError,TypeError,subprocess.SubprocessError) as e:
                 print("Parsed settings template unavailable:",spec,str(e)[:200])
             # Reject invalid numeric payloads before adding them to the partial snapshot.
