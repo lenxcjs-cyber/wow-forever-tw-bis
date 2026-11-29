@@ -111,6 +111,16 @@ class BuildStatus(unittest.TestCase):
             self.assertEqual(rows[0]["referenceSets"],1)
             self.assertEqual(rows[0]["epProfiles"],1)
             self.assertEqual(rows[0]["theoryCandidates"],12)
+            self.assertIsNone(rows[0]["anyBuildTheory"])
+            self.assertIsNone(rows[0]["budgetPositionCategories"])
+            put("acquisition-coverage.json", {"format":"tomb-acquisition-coverage/1","build":"fixture",
+                "specs":[{"spec":"spec-1","theory":12,"budget":0,"positions":["head"],
+                          "budgetPositions":[],"anyBuildTheory":15,"anyBuildBudget":1,"variants":[{},{}]}]})
+            enhanced=status.build(root,SHA,"123",True)["bisProgress"]["specs"][0]
+            self.assertEqual(enhanced["anyBuildTheory"],15)
+            self.assertEqual(enhanced["anyBuildBudget"],1)
+            self.assertEqual(enhanced["buildVariants"],2)
+            self.assertEqual(enhanced["budgetPositionCategories"],0)
             self.assertEqual(rows[0]["budgetCandidates"],0)
             self.assertEqual(rows[0]["positionCategories"],1)
             self.assertEqual(rows[0]["scenarioCases"]["guild-50k"],1)

@@ -336,6 +336,34 @@ function enableLegacyConsolidation(){
  document.head.append(style);document.documentElement.classList.add("gt-bis-consolidated");
 }
 const navLabel=node("p","功能","gt-section-label");navLabel.hidden=true;add(root,navLabel,nav,panel);
+function releaseBisRows(data){
+ const rows=data?.specs;
+ if(!Array.isArray(rows)||rows.length!==28||new Set(rows.map(r=>r?.spec)).size!==28)return [];
+ const n=v=>Number.isSafeInteger(v)&&v>=0?v:null;
+ if(!rows.every(r=>r&&/^spec-(?:[1-9]|1[0-9]|2[0-8])$/.test(r.spec)))return [];
+ return rows.slice().sort((a,b)=>Number(a.spec.slice(5))-Number(b.spec.slice(5))).map(r=>({
+  spec:r.spec,theory:n(r.theoryCandidates),budget:n(r.budgetCandidates),anyTheory:n(r.anyBuildTheory),anyBudget:n(r.anyBuildBudget),variants:n(r.buildVariants),refs:n(r.referenceSets),native:n(r.nativeCases),failed:n(r.nativeFailures),sets:n(r.setComparisons),
+  scenarios:["guild-50k","guild-boss","guild-5x50k"].map(k=>n(r.scenarioCases?.[k])),healerPending:r.healerPending===true
+ }));
+}
+function releaseBisProgress(parent,data){
+ const rows=releaseBisRows(data);
+ if(!rows.length)return;
+ const d=node("details"),wrap=node("div");wrap.style.overflowX="auto";
+ const table=node("table");table.style.width="100%";
+ const header=node("tr");
+ for(const label of ["專精","預設理論／平民","全構築去重 理論／平民","構築數","參考套數","模擬成功／失敗","單體／首領／五目標","套裝對照"])header.append(node("th",label));
+ table.append(add(node("thead"),header));
+ const body=node("tbody"),fmt=v=>v===null?"待核":String(v),pair=(a,b)=>fmt(a)+" / "+fmt(b);
+ for(const r of rows){
+  const tr=node("tr"),name=bySpec.get(r.spec)?.name||r.spec;
+  for(const value of [name,pair(r.theory,r.budget),pair(r.anyTheory,r.anyBudget),fmt(r.variants),fmt(r.refs),pair(r.native,r.failed),r.healerPending?"治療引擎待補":r.scenarios.map(fmt).join(" / "),fmt(r.sets)])tr.append(node("td",value));
+  body.append(tr);
+ }
+ table.append(body);wrap.append(table);
+ add(d,node("summary","全28專精 BiS 證據進度"),node("p","預設與跨構築候選數不可直接相加；候選不是最終 BiS。空白資料顯示待核，零筆不是完整配裝。治療專精尚缺上游完整 HPS 模型。","gt-muted"),wrap);
+ parent.append(d);
+}
 const releaseStatus=node("details",undefined,"gt-card gt-site-status"),releaseBody=node("div");
 add(releaseStatus,node("summary","網站版本與資料可用性"),releaseBody);root.append(releaseStatus);
 let releaseLoaded=false;
@@ -352,6 +380,7 @@ async function loadReleaseStatus(){
   if(coverage&&["nativePresetCases","nativePresetSpecs","setEffectEntries","setTrialComparisons","setTrialSpecs"].every(k=>Number.isSafeInteger(coverage[k])&&coverage[k]>=0)){
    add(releaseBody,node("p","原生案例："+coverage.nativePresetCases+" 筆／"+coverage.nativePresetSpecs+" 專精｜"+(coverage.nativePresetsFinished===true?"生成已結束":"生成未完成或未確認")),node("p","套裝效果："+coverage.setEffectEntries+" 組｜有基準及替代結果的套裝比較："+coverage.setTrialComparisons+" 組／"+coverage.setTrialSpecs+" 專精；不代表已證實BiS。","gt-muted"));
   }
+  releaseBisProgress(releaseBody,d.bisProgress);
   if(stages&&typeof stages==="object"){const labels={presets:"原生案例",go:"Go工具鏈",wasm:"WASM建置",setTrials:"套裝試驗",browser:"瀏覽器測試"},status={success:"成功",failure:"失敗",skipped:"跳過",cancelled:"取消"};for(const [k,label] of Object.entries(labels))if(Object.hasOwn(status,stages[k]))releaseBody.append(node("p",label+"："+status[stages[k]],"gt-muted"));}
   add(releaseBody,link("查看此版提交","https://github.com/lenxcjs-cyber/wow-forever-tw-bis/commit/"+d.commit),node("p",""),link("查看此版建置與部署結果","https://github.com/lenxcjs-cyber/wow-forever-tw-bis/actions/runs/"+d.runId));
  }catch(e){releaseLoaded=false;releaseBody.replaceChildren(node("p","未取得可驗證的發布紀錄；收合後可重試。","gt-muted"),link("查看 GitHub 部署紀錄","https://github.com/lenxcjs-cyber/wow-forever-tw-bis/actions"));}

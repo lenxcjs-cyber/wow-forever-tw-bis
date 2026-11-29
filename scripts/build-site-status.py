@@ -95,6 +95,7 @@ def bis_progress(root, pinned, catalog_build, presets, sets, trials):
     cases = [c for c in pinned_rows(presets, "cases")
              if valid_spec(c.get("spec")) and valid_measurement(c, c.get("dps"))]
     failed = pinned_rows(presets, "failed")
+    pending_healers = pinned_rows(presets, "healerPending")
     trial_rows = pinned_rows(trials, "trials")
     acq_rows = acquisition.get("specs")
     acq_valid = (acquisition.get("format") == "tomb-acquisition-coverage/1"
@@ -109,6 +110,8 @@ def bis_progress(root, pinned, catalog_build, presets, sets, trials):
         matching = [r for r in acq_rows if isinstance(r,dict) and r.get("spec")==sid] if acq_valid else []
         a = matching[0] if len(matching)==1 else {}
         positions = a.get("positions")
+        budget_positions = a.get("budgetPositions")
+        variants = a.get("variants")
         own_trials = {"commit":pinned,"trials":[r for r in trial_rows if r.get("spec")==sid]}
         result.append({"spec":sid,
             "referenceSets":sum(isinstance(r.get("specs"),list) and sid in r["specs"]
@@ -117,6 +120,11 @@ def bis_progress(root, pinned, catalog_build, presets, sets, trials):
             "theoryCandidates":nonnegative_integer(a.get("theory")),
             "budgetCandidates":nonnegative_integer(a.get("budget")),
             "positionCategories":len(positions) if isinstance(positions,list) else None,
+            "budgetPositionCategories":len(budget_positions) if isinstance(budget_positions,list) else None,
+            "anyBuildTheory":nonnegative_integer(a.get("anyBuildTheory")),
+            "anyBuildBudget":nonnegative_integer(a.get("anyBuildBudget")),
+            "buildVariants":len(variants) if isinstance(variants,list) else None,
+            "healerPending":any(r.get("spec")==sid for r in pending_healers),
             "nativeCases":len(rows),
             "nativeFailures":sum(r.get("spec")==sid for r in failed),
             "scenarioCases":{key:sum(c.get("scenario")==key for c in rows)
