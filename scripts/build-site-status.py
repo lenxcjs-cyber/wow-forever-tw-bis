@@ -66,7 +66,7 @@ def result_coverage(presets, sets, trials, pinned):
     comparisons = []
     if trials.get("commit") == pinned and isinstance(trial_rows, list):
         for row in trial_rows:
-            if not isinstance(row, dict) or not valid_spec(row.get("spec")) or not isinstance(row.get("cases"), list):
+            if not isinstance(row, dict) or row.get("researchOnly") is True or not valid_spec(row.get("spec")) or not isinstance(row.get("cases"), list):
                 continue
             metric = "tps" if row["spec"] in ("spec-3", "spec-5", "spec-27") else "hps" if row["spec"] in ("spec-4", "spec-13", "spec-14", "spec-18", "spec-28") else "dps"
             measured = [c for c in row["cases"] if isinstance(c, dict) and type(c.get("pieces")) is int

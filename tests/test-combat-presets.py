@@ -456,6 +456,28 @@ class PresetTests(unittest.TestCase):
         bad=sets.prepare_catalog(items,items,metadata,[{"name":"Fixture","id":9,"bonuses":[{"pieces":2}]}])
         self.assertIsNone(sets.set_plan(req,"spec-1",items,[{"name":"Fixture","id":9,"bonuses":[{"pieces":2}]}],prepared=bad))
 
+    def test_worn_research_control_never_admits_original_set(self):
+        loader=importlib.util.spec_from_file_location("set_trials",SCRIPT.with_name("run-set-trials.py"))
+        sets=importlib.util.module_from_spec(loader);loader.loader.exec_module(sets)
+        def item(i,slot,name=""):
+            return {"id":i,"slot":slot,"item_class":"Armor","subclass":"Plate","item_set":name,
+                    "source_summary":"fixture","item_level":60,"quality":3,"required_level":60}
+        items=[item(1,"Head","Fixture"),item(2,"Shoulder","Fixture"),item(3,"Head"),item(4,"Shoulder"),item(5,"Hands","Fixture")]
+        gear=[{} for _ in range(17)];gear[0]={"id":1};gear[2]={"id":2}
+        request={"raid":{"parties":[{"players":[{"equipment":{"items":gear},"rotation":{"type":"TypeAPL"}}]}]}}
+        registry=[{"name":"Fixture","bonuses":[{"pieces":2}]}]
+        prepared=sets.prepare_catalog(items,items[2:4])
+        self.assertIsNone(sets.set_plan(request,"spec-1",items,registry,prepared=prepared))
+        plan=sets.set_plan(request,"spec-1",items,registry,prepared=prepared,worn_research=True)
+        self.assertTrue(plan["researchOnly"])
+        self.assertEqual(plan["thresholds"],[2])
+        for n,case in plan["cases"]:
+            ids={x.get("id") for x in sets.player(case)["equipment"]["items"] if x.get("id")}
+            self.assertEqual(len(ids & {1,2}),n)
+            self.assertNotIn(5,ids)
+            if n==0:self.assertEqual(ids,{3,4})
+        self.assertIsNone(sets.set_plan(request,"spec-1",items,registry,prepared=sets.prepare_catalog(items,items[2:3]),worn_research=True))
+
     def test_set_trial_full_effect_coverage_and_metadata(self):
         import hashlib
         loader=importlib.util.spec_from_file_location("set_trials",SCRIPT.with_name("run-set-trials.py"))

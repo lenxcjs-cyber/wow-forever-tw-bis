@@ -130,7 +130,7 @@ def slot_candidates(index,slot,subclass,cross_armor=False):
         return [x for armor in ARMOR_ORDER for x in index.get((slot,armor),[])]
     return index.get((slot,subclass),[])
 
-def set_plan(request,spec_id,items,registry,excluded=(),prepared=None,ep=None,diagnostics=None):
+def set_plan(request,spec_id,items,registry,excluded=(),prepared=None,ep=None,diagnostics=None,worn_research=False):
     def note(reason):
         if diagnostics is not None:diagnostics[reason]=diagnostics.get(reason,0)+1
     p=player(request);gear=p.get("equipment",{}).get("items",[])
@@ -178,6 +178,7 @@ def set_plan(request,spec_id,items,registry,excluded=(),prepared=None,ep=None,di
         worn_count=sum(names[a] for a in group)
         class_count=sum(class_sets[a] for a in group)
         generic=sum(bool(slot_candidates(available,SLOTS[i],old.get("subclass"),bool(weights))) for i,old in enumerate(current) if old)
+        if worn_research and worn_count<min(thresholds):continue
         if worn_count or class_count or generic>=min(thresholds):
             order.append(((-worn_count,-class_count,-generic,name),registered,group,thresholds,available))
         elif available:
@@ -202,7 +203,12 @@ def set_plan(request,spec_id,items,registry,excluded=(),prepared=None,ep=None,di
             def compatible(x):
                 candidate_id=num(x["id"])
                 return candidate_id not in blocked and not quest_choice_conflict(candidate_id,blocked)
+            if worn_research and not old_set:continue
             candidates=[x for x in slot_candidates(available,slot,old.get("subclass"),bool(weights)) if compatible(x)]
+            if worn_research and old_set and compatible(old):
+                # Research can retain an original worn piece, never introduce
+                # a new unadmitted item. The scatter control remains admitted.
+                candidates=[old]
             if not candidates:
                 if old_set:note("missing_admitted_set_replacement")
                 continue
@@ -249,7 +255,7 @@ def set_plan(request,spec_id,items,registry,excluded=(),prepared=None,ep=None,di
             cases.append((count,req))
         if len(cases)!=1+len(possible)+len(adjacent):
             note("invalid_control_equipment");continue
-        return {"name":name,"setId":registered.get("id"),"source":registered.get("source"),"thresholds":possible,"registeredThresholds":thresholds,"adjacentCounts":adjacent,"cases":cases,"positions":[i for i,_,_,_ in positions],"crossArmor":bool(weights),"requiredProfession":registered.get("requiredProfession"),"epProfile":{k:ep[k] for k in ("label","source","declaration","catalogWeights","omitted") if k in ep} if weights else None,"items":[{"slot":SLOTS[i],"position":i,"setId":num(yes["id"]),"scatterId":num(no["id"]),"setArmor":yes.get("subclass"),"scatterArmor":no.get("subclass"),"setScore":ep_score(yes,weights) if weights else None,"scatterScore":ep_score(no,weights) if weights else None} for i,yes,no,_ in positions]}
+        return {"name":name,"setId":registered.get("id"),"source":registered.get("source"),"thresholds":possible,"registeredThresholds":thresholds,"adjacentCounts":adjacent,"cases":cases,"positions":[i for i,_,_,_ in positions],"crossArmor":bool(weights),"requiredProfession":registered.get("requiredProfession"),"researchOnly":worn_research,"epProfile":{k:ep[k] for k in ("label","source","declaration","catalogWeights","omitted") if k in ep} if weights else None,"items":[{"slot":SLOTS[i],"position":i,"setId":num(yes["id"]),"scatterId":num(no["id"]),"setArmor":yes.get("subclass"),"scatterArmor":no.get("subclass"),"setScore":ep_score(yes,weights) if weights else None,"scatterScore":ep_score(no,weights) if weights else None} for i,yes,no,_ in positions]}
     return None
 
 def profile_for(profiles,sid,label):
@@ -319,11 +325,17 @@ def run(cli,root,site):
             request=read(file);excluded=set()
             for rank in range(3):
                 plan=set_plan(request,sid,catalog["items"],registry["sets"],excluded,prepared,profile_for(ep_by_spec,sid,case.get("label")),diagnostics=diagnostic["rejections"])
+                if not plan and rank==0 and metadata is not None:
+                    plan=set_plan(request,sid,catalog["items"],registry["sets"],excluded,prepared,profile_for(ep_by_spec,sid,case.get("label")),diagnostics=None,worn_research=True)
                 if not plan:break
                 excluded.add(plan["name"])
                 row={"spec":sid,"scenario":scenario,"setName":plan["name"],"setId":plan["setId"],"source":plan["source"],"thresholds":plan["thresholds"],"registeredThresholds":plan["registeredThresholds"],"adjacentCounts":plan["adjacentCounts"],"positions":plan["positions"],"items":plan["items"],"epProfile":plan["epProfile"],"crossArmor":plan["crossArmor"],"requiredProfession":plan["requiredProfession"],"baseLabel":case.get("label"),"candidateRank":rank,"cases":[],"failed":[]}
-                row["acquisitionScope"]="current-phase replacements; unchanged baseline items may be unverified"
+                row["researchOnly"]=plan["researchOnly"]
+                row["acquisitionScope"]="research only: original worn set pieces may be unadmitted; scatter controls admitted" if plan["researchOnly"] else "current-phase replacements; unchanged baseline items may be unverified"
                 results.append(row);jobs.append((row,plan["cases"]));diagnostic["plans"]+=1
+                if plan["researchOnly"]:
+                    diagnostic["researchPlans"]=diagnostic.get("researchPlans",0)+1
+                    break
             if excluded:seen.add((sid,scenario))
         except (ValueError,KeyError,TypeError,OSError):
             diagnostic["planningErrors"]+=1
@@ -333,10 +345,10 @@ def run(cli,root,site):
     rejections=Counter()
     for diagnostic in planning.values():rejections.update(diagnostic["rejections"])
     print("Set trial rejection reasons:",json.dumps(dict(rejections),sort_keys=True),flush=True)
-    print("Set trial planning:",json.dumps({"admittedItems":len(allowed_ids),"plans":len(jobs),"plannedCases":planned_cases,"requestsExamined":sum(x["requestsExamined"] for x in planning.values()),"planningErrors":sum(x["planningErrors"] for x in planning.values())}),flush=True)
+    print("Set trial planning:",json.dumps({"admittedItems":len(allowed_ids),"plans":len(jobs),"researchPlans":sum(row.get("researchOnly") is True for row,_ in jobs),"plannedCases":planned_cases,"requestsExamined":sum(x["requestsExamined"] for x in planning.values()),"planningErrors":sum(x["planningErrors"] for x in planning.values())}),flush=True)
     def save(finished=False,stop_reason=""):
         dest=site/"set-trials.json";temp=dest.with_suffix(".tmp")
-        temp.write_text(json.dumps({"commit":mod.COMMIT,"release":mod.RELEASE,"catalogBuild":catalog["meta"].get("client_build"),"acquisitionAdmission":"tomb-acquisition-admitted/1","effectCoverageCommit":mod.COMMIT if coverage is not None else None,"scope":"同部位原生套裝控制比較；有上游EP時依可核對的部分面板權重挑選合法跨甲散件，否則同護甲類型、接近物品等級；替換件須通過當前階段取得初審，未變更基準裝備仍可能未驗證；每專精遭遇最多3套候選，不代表全目錄最佳散件或完整BiS。","finished":finished,"stopReason":stop_reason,"planning":list(planning.values()),"plannedCases":planned_cases,"successfulCases":sum(len(x["cases"]) for x in results),"failedCases":sum(len(x["failed"]) for x in results),"elapsedSeconds":round(time.monotonic()-start,1),"trials":results},ensure_ascii=False,allow_nan=False),encoding="utf-8");temp.replace(dest)
+        temp.write_text(json.dumps({"commit":mod.COMMIT,"release":mod.RELEASE,"catalogBuild":catalog["meta"].get("client_build"),"acquisitionAdmission":"tomb-acquisition-admitted/1","effectCoverageCommit":mod.COMMIT if coverage is not None else None,"scope":"同部位原生套裝控制比較；有上游EP時依可核對的部分面板權重挑選合法跨甲散件，否則同護甲類型、接近物品等級；替換件須通過當前階段取得初審，未變更基準裝備仍可能未驗證；每專精遭遇最多3套候選，不代表全目錄最佳散件或完整BiS。研究型備援僅保留原已穿著套裝件與取得初審散件比較，不列當前BiS。","finished":finished,"stopReason":stop_reason,"planning":list(planning.values()),"plannedCases":planned_cases,"successfulCases":sum(len(x["cases"]) for x in results),"failedCases":sum(len(x["failed"]) for x in results),"elapsedSeconds":round(time.monotonic()-start,1),"trials":results},ensure_ascii=False,allow_nan=False),encoding="utf-8");temp.replace(dest)
     save()
     def execute(row,count,request):
         try:
