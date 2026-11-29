@@ -1,0 +1,165 @@
+{
+  "asOf": "2026-11-29",
+  "mechanics": {
+    "shapeshiftWeaponProcs": true,
+    "source": "https://worldofwarcraft.blizzard.com/zh-tw/news/24301515",
+    "physicalHitOnly": "guild report; individual eligibility unverified"
+  },
+  "source": "https://github.com/TheGroxEmpire/Classic-WoW-Armaments/blob/main/chance_on_hit_items.md",
+  "records": [
+    {
+      "name": "無堅不摧之力",
+      "en": "The Unstoppable Force",
+      "hits": 509,
+      "procs": 17,
+      "classicPPM": 0.5,
+      "observedHitFraction": 0.03339882121807466,
+      "foreverPPM": null,
+      "foreverICD": null,
+      "availability": null,
+      "rankingEligible": false
+    },
+    {
+      "name": "震地者",
+      "en": "Earthshaker",
+      "hits": 11277,
+      "procs": 1414,
+      "classicPPM": 2.1,
+      "observedHitFraction": 0.12538795779019243,
+      "foreverPPM": null,
+      "foreverICD": null,
+      "availability": null,
+      "rankingEligible": false
+    },
+    {
+      "name": "薩弗拉斯",
+      "en": "Sulfuras, Hand of Ragnaros",
+      "hits": 11136,
+      "procs": 490,
+      "classicPPM": 0.7,
+      "observedHitFraction": 0.04400143678160919,
+      "foreverPPM": null,
+      "foreverICD": null,
+      "availability": null,
+      "rankingEligible": false
+    },
+    {
+      "name": "塔蘭冰破者",
+      "en": "Taran Icebreaker",
+      "hits": 1012,
+      "procs": 38,
+      "classicPPM": 1,
+      "observedHitFraction": 0.037549407114624504,
+      "foreverPPM": null,
+      "foreverICD": null,
+      "availability": null,
+      "rankingEligible": false
+    },
+    {
+      "name": "審判官之槌（暫譯）",
+      "en": "The Judge's Gavel",
+      "hits": 922,
+      "procs": 46,
+      "classicPPM": 1,
+      "observedHitFraction": 0.049891540130151846,
+      "foreverPPM": null,
+      "foreverICD": null,
+      "availability": null,
+      "rankingEligible": false
+    },
+    {
+      "name": "鈷藍粉碎者（暫譯）",
+      "en": "Cobalt Crusher",
+      "hits": 1000,
+      "procs": 51,
+      "classicPPM": 1,
+      "observedHitFraction": 0.051,
+      "foreverPPM": null,
+      "foreverICD": null,
+      "availability": null,
+      "rankingEligible": false
+    },
+    {
+      "name": "黑暗暮色法杖（暫譯）",
+      "en": "Black Duskwood Staff",
+      "hits": 1070,
+      "procs": 56,
+      "classicPPM": 1,
+      "observedHitFraction": 0.052336448598130844,
+      "foreverPPM": null,
+      "foreverICD": null,
+      "availability": null,
+      "rankingEligible": false
+    },
+    {
+      "name": "恐怖法杖（暫譯）",
+      "en": "Staff of Horrors",
+      "hits": 1818,
+      "procs": 128,
+      "classicPPM": 1.4,
+      "observedHitFraction": 0.0704070407040704,
+      "foreverPPM": null,
+      "foreverICD": null,
+      "availability": null,
+      "rankingEligible": false
+    },
+    {
+      "name": "痛擊之刃",
+      "en": "Thrash Blade",
+      "hits": 3820,
+      "procs": 168,
+      "classicPPM": 1,
+      "observedHitFraction": 0.04397905759162304,
+      "foreverPPM": null,
+      "foreverICD": null,
+      "availability": null,
+      "rankingEligible": false
+    },
+    {
+      "name": "狂野之刃",
+      "en": "The Untamed Blade",
+      "hits": 19136,
+      "procs": 1140,
+      "classicPPM": 1,
+      "observedHitFraction": 0.05957357859531773,
+      "foreverPPM": null,
+      "foreverICD": null,
+      "availability": null,
+      "rankingEligible": false
+    },
+    {
+      "name": "削骨之刃",
+      "en": "Bonereaver's Edge",
+      "hits": 168494,
+      "procs": 19340,
+      "classicPPM": 2,
+      "observedHitFraction": 0.1147815352475459,
+      "foreverPPM": null,
+      "foreverICD": null,
+      "availability": null,
+      "rankingEligible": false
+    },
+    {
+      "name": "傑克里克的粉碎者（暫譯）",
+      "en": "Jeklik's Crusher",
+      "hits": 1783,
+      "procs": 414,
+      "classicPPM": 4,
+      "observedHitFraction": 0.232192933258553,
+      "foreverPPM": null,
+      "foreverICD": null,
+      "availability": null,
+      "rankingEligible": false
+    }
+  ],
+  "unstoppableForce": {
+    "strength": 18,
+    "stamina": 17,
+    "critRating": 28,
+    "dps": 56.6,
+    "requiredLevel": 55,
+    "source": "https://metabot.gg/zh_TW/wow-forever/items/category/two-handed-maces",
+    "effect": null,
+    "availability": "guild report: Alliance vendor available"
+  }
+}
