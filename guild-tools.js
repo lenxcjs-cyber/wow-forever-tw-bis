@@ -1386,7 +1386,7 @@ function catalogConvertedWeaponSetShortlist(pools,weaponPools,effects,baseline,f
   const name=typeof effect?.name==="string"?effect.name.trim():"";
   if(!name||aliases.blocked.has(name)||!Array.isArray(effect.bonuses)||!effect.bonuses.length||!effect.bonuses.every(b=>b&&Number.isInteger(b.pieces)&&b.pieces>=1&&b.pieces<=14)||new Set(effect.bonuses.map(b=>b.pieces)).size!==effect.bonuses.length)continue;
   const belongs=p=>catalogSetName(p.item)===name,best=new Map();
-  const push=picks=>{const n=picks.filter(belongs).length,total=picks.reduce((sum,p)=>sum+p.score.total,0);if(n&&Number.isFinite(total)&&catalogPlanBetter(picks,total,best.get(n)))best.set(n,{picks,total});};
+  const push=picks=>{const n=picks.filter(belongs).length,total=picks.reduce((sum,p)=>sum+p.score.total,0);if(n&&Number.isFinite(total)){const prior=best.get(n);if(!prior||total>prior.total||total===prior.total&&catalogPlanBetter(picks,total,prior))best.set(n,{picks,total});}};
   if(!two){const p=twos.find(belongs);if(p)push([p]);}
   else {
    const offGroups=[offs.filter(p=>!belongs(p)),offs.filter(belongs)];

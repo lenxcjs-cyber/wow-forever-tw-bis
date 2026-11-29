@@ -2866,3 +2866,19 @@ assert.equal(convertedSet.catalogConvertedWeaponSetShortlist(armor,wp,effects,ba
 assert.equal(JSON.stringify({base,wp:[...wp],armor:[...armor]}),prior);
 console.log("PASS: legal melee layout conversions activate set thresholds while preserving ranged and rejecting forbidden modes");
 }
+
+
+{
+const p=(id,name,total,position)=>({item:{id,item_set:name},score:{total},slot:position,position});
+const base=[p(86001,"",10,"頭部")],armor=new Map([["頭部",base]]),fixed=[p(86002,"",30,"雙手武器")],main=p(86003,"A",25,"主手"),effects=[{name:"A",bonuses:[{pieces:1}]}],modes={allowOne:true,allowTwo:true,requirePair:false,requireTwo:false};
+for(const score of [-5,0,5]){
+ const off=p(86004,"",score,"副手"),wp=new Map([["主手",[main]],["副手",[off]]]);
+ const rows=convertedSet.catalogConvertedWeaponSetShortlist(armor,wp,effects,base,fixed,modes);
+ assert.equal(rows.length,1);
+ assert.equal(rows[0].total,35+Math.max(0,score));
+ assert.equal(rows[0].weapons.length,score<0?1:2);
+ assert.equal(rows[0].required,Math.max(0,5-score*(score>0?1:0)));
+ assert.deepEqual(rows[0].activation.gained,[{name:"A",pieces:1}]);
+}
+console.log("PASS: optional offhand cannot displace a higher scoring single-hand set layout");
+}
