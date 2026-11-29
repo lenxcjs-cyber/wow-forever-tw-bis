@@ -2736,3 +2736,28 @@ assert.deepEqual(setScreen.catalogSetActivationDelta(base,single.picks,effects),
 assert.equal(JSON.stringify({base,fixed,effects,pools:[...pools]}),old);
 console.log("PASS: consistent single dual triple set activation accounting with unchanged weapon set pieces");
 }
+
+
+{
+const p=(id,name,total,slot)=>({item:{id,item_set:name},score:{total},slot});
+const pools=new Map([["頭部",[p(91001,"A",9,"頭部"),p(91002,"",10,"頭部")]],["胸部",[p(91003,"B",9,"胸部"),p(91004,"",10,"胸部")]],["肩部",[p(91005,"C",9,"肩部"),p(91006,"",10,"肩部")]]]);
+const base=[...pools.values()].map(rows=>rows[1]),fixed=[p(91007,"A alias",10,"主手"),p(91008,"B",10,"副手")],effects=[{name:"A",alternativeName:"A alias",bonuses:[{pieces:1},{pieces:2},{pieces:3}]},{name:"B",bonuses:[{pieces:2}]},{name:"C",bonuses:[{pieces:1}]}];
+const scan=setScreen.catalogSetShortlist(pools,effects,base,fixed);
+assert.deepEqual(scan.map(x=>[x.name,x.count,x.fixedCount,x.threshold]).sort(),[["A",1,1,2],["B",1,1,2],["C",1,0,1]]);
+assert.deepEqual(setScreen.catalogSetShortlist(pools,effects,base).map(x=>x.name).sort(),["A","C"]);
+const dual=setScreen.catalogDualSetShortlist(pools,effects,base,12,fixed).rows.find(x=>x.sets.map(y=>y.name).sort().join(",")==="A,B");
+assert.equal(dual?.required,2);
+assert.deepEqual(dual?.thresholds.map(x=>[x.name,x.count,x.threshold]).sort(),[["A",1,2],["B",1,2]]);
+const triple=setScreen.catalogTripleSetShortlist(pools,effects,base,12,fixed).rows.find(x=>x.sets.map(y=>y.name).sort().join(",")==="A,B,C");
+assert.equal(triple?.required,3);
+assert.deepEqual(triple?.activation.gained,[{name:"A",pieces:2},{name:"B",pieces:2},{name:"C",pieces:1}]);
+const study=setScreen.catalogSetTierComparison(pools,"A",1,[{pieces:1,value:100},{pieces:2,value:3}],true,1);
+assert.equal(study.rows[0].bonus,3);assert.equal(study.rows[0].net,2);assert.deepEqual(study.rows[0].active,[{pieces:2,value:3}]);
+const missingBase=setScreen.catalogSetTierComparison(pools,"A",1,[{pieces:1,value:null},{pieces:2,value:3}],true,1);
+assert.equal(missingBase.firstActiveWin,1);
+const missingNew=setScreen.catalogSetTierComparison(pools,"A",1,[{pieces:1,value:100},{pieces:2,value:null}],true,1);
+assert.equal(missingNew.rows[0].net,null);
+const onlyFixed=setScreen.catalogSetTierComparison(pools,"A",1,[{pieces:1,value:100}],true,1);
+assert.equal(onlyFixed.rows[0].bonus,0);assert.equal(onlyFixed.firstActiveWin,null);assert.equal(onlyFixed.rows[0].net,-1);
+console.log("PASS: fixed weapon set contributions lower required armor counts and never double count baseline bonuses");
+}
