@@ -1549,3 +1549,19 @@ assert.equal(expansion.catalogOptimizerRows(hitSpec,optWeapon,"副手",{"副手D
 const procWeapon={...optWeapon,items:[weaponForPlan(99529,"One-Hand","One-Handed Sword",40,{strength:20,effects:"Chance on hit: deals damage",source_summary:"Drop in dungeon"})]};
 for(const [position,key] of [["主手","主手DPS"],["副手","副手DPS"]])assert.match(expansion.catalogOptimizerRows(hitSpec,procWeapon,position,{[key]:1,"力量":1})[0].review,/武器特殊效果/);
 console.log("PASS: full optimizer candidate pool reranks previously truncated equipment and preserves eligibility and effect review");
+const optHit={...optData,items:[
+ itemForPlan(99530,"Head","Plate",0,{strength:10,hit:20,source_summary:"Drop in dungeon"}),
+ itemForPlan(99531,"Head","Plate",0,{strength:25,hit:0,source_summary:"Drop in dungeon"})]};
+const hitWeights={"力量":1,"命中等級":2,"命中機率":999};
+const hitUncapped=expansion.catalogOptimizerRows(hitSpec,optHit,"頭部",hitWeights);
+assert.equal(hitUncapped[0].optimizerScore.total,50);
+assert.equal(hitUncapped[0].optimizerScore.parts["命中等級"],40);
+const hitCapped=expansion.catalogOptimizerRows(hitSpec,optHit,"頭部",hitWeights,"theory",{base:15,cap:20});
+assert.equal(hitCapped[0].optimizerScore.total,20);
+assert.equal(hitCapped[0].optimizerScore.parts["命中等級"],10);
+assert.equal(hitCapped[1].optimizerScore.total,25);
+assert.equal(expansion.catalogOptimizerRows(hitSpec,optHit,"頭部",hitWeights,"theory",{base:25,cap:20})[0].optimizerScore.total,10);
+assert.equal(expansion.catalogOptimizerRows(hitSpec,optHit,"頭部",hitWeights,"theory",{base:0,cap:0})[0].optimizerScore.total,10);
+assert.ok(expansion.catalogOptimizerRows(hitSpec,optHit,"頭部",hitWeights,"theory",{base:-1,cap:20})[0].optimizerScore.incomplete);
+assert.ok(expansion.catalogOptimizerRows(hitSpec,optHit,"頭部",hitWeights,"theory",{base:0,cap:NaN})[0].optimizerScore.incomplete);
+console.log("PASS: full catalog optimizer hit rating cap, zero cap, overcap, invalid inputs, no percentage conversion");

@@ -476,14 +476,14 @@ function optimizer(){
  title("配裝試算","使用選定構築的武器資格及可匯入的模擬屬性權重。預設為舊版估算，不代表最新實測；不同構築、角色與目標不可混用權重。");
  const id=getSpec(),baseSpec=bySpec.get(id);if(!baseSpec)return;const bisProfile=activeBisProfile(),s={...baseSpec,slots:expandCandidateSlots(baseSpec,bisProfile)};
  const out=node("div"),slot=select([...new Set(Object.values(gearSlotNames))].map(k=>[k,k])),current=inp("0","number"),target=inp("留空＝不限制","number"),result=node("div");
- current.value="0";current.min="0";current.step="0.1";target.min="0";target.step="0.1";const talentHit=inp("0","number");talentHit.value="0";talentHit.min="0";talentHit.step="0.1";
+ current.value="0";current.min="0";current.step="any";target.min="0";target.step="any";
  const research=talentResearch[Number(id.split("-")[1])-1];
  const profile=buildFor(id),storageKey="gt-sim-weights-v1:"+id+":"+profile;
  const caster=casterDpsSpec(id),hasLegacy=!caster&&!variantFor(id)&&!!referenceTalent(id);const defaults=caster?{"法術傷害":1,"法術能量":1}:hasLegacy?{...s.weights}:Object.fromEntries(Object.keys(s.weights).map(k=>[k,0]));if(["physical","tank"].includes(roleFor(id)))for(const k of Object.keys(defaults))if(spellOnly.test(k)&&!(/^spec-[78]$/.test(id)&&/智力|intellect/i.test(k)))defaults[k]=0;
  if(casterDpsSpec(id))for(const k of Object.keys(defaults))if(healingStatKey(k))defaults[k]=0;
  const weights={...defaults},keys=[...new Set([...Object.keys(defaults),...[...s.slots.values()].flatMap(xs=>xs.flatMap(x=>Object.keys(x.stats))),"武器DPS","主手DPS","副手DPS","雙手DPS","遠程DPS",...Object.values(catalogWeightFields)])].filter(k=>!caster||!healingStatKey(k));
  for(const k of keys)if(!(k in weights))weights[k]=0;
- let provenance=caster?"全來源實際法傷單項比較／非實戰BiS":(variantFor(id)||!referenceTalent(id))?"此構築無權重，請匯入專屬模擬資料":"舊版估算／未驗證",saved=savedModel(id);if(caster&&!casterDamageWeight(saved?.weights))saved=null;if(saved?.hitBySlot?.[slot.value]){current.value=String(saved.hitBySlot[slot.value].base);target.value=saved.hitBySlot[slot.value].cap??"";talentHit.value=String(saved.hitBySlot[slot.value].talent??0);}
+ let provenance=caster?"全來源實際法傷單項比較／非實戰BiS":(variantFor(id)||!referenceTalent(id))?"此構築無權重，請匯入專屬模擬資料":"舊版估算／未驗證",saved=savedModel(id);if(caster&&!casterDamageWeight(saved?.weights))saved=null;const ratingDraft={...(saved?.hitRatingBySlot||{})};let previousSlot=slot.value;function loadRating(){const h=ratingDraft[slot.value];current.value=String(h?.base??0);target.value=h?.cap??"";}function readRating(){const base=current.valueAsNumber,cap=target.value===""?null:target.valueAsNumber;return Number.isFinite(base)&&base>=0&&(cap===null||Number.isFinite(cap)&&cap>=0)?{base,cap}:null;}loadRating();
  if(saved&&saved.weights&&typeof saved.weights==="object"){for(const k of keys)if(Number.isFinite(saved.weights[k])&&saved.weights[k]>=0)weights[k]=saved.weights[k];provenance=(saved.source||"使用者設定")+"（未經本站驗證）";}
  const source=inp("例如 WoWSims 版本、天賦連結、戰鬥時間","text");source.value=saved?.source||"";
  const indicator=node("p",provenance,"gt-muted"),message=node("p","","gt-muted"),weightBox=node("details"),grid=node("div",undefined,"gt-weight-grid"),inputs={};
@@ -492,8 +492,8 @@ function optimizer(){
  function refresh(){for(const k of keys)inputs[k].value=String(weights[k]);indicator.textContent=provenance;draw();}
  const importBtn=button("匯入 JSON 權重",()=>{try{const o=JSON.parse(raw.value);if(!o||typeof o!=="object"||Array.isArray(o))throw Error("需要物件");const entries=Object.entries(o);if(!entries.length||entries.some(([k,v])=>!keys.includes(k)||typeof v!=="number"||!Number.isFinite(v)||v<0))throw Error("欄位必須為本頁已列屬性，數值須為非負有限數");for(const k of keys)weights[k]=Object.prototype.hasOwnProperty.call(o,k)?o[k]:0;provenance="使用者匯入／未經本站驗證";message.textContent="匯入成功；未指定的屬性已設為0。";refresh();}catch(e){message.textContent="匯入失敗："+e.message;}});
  for(const k of keys){const el=inp("0","number");el.step="0.01";el.min="0";el.value=String(weights[k]);inputs[k]=el;el.addEventListener("input",()=>{weights[k]=Math.max(0,Number(el.value)||0);provenance="使用者調整／未經本站驗證";indicator.textContent=provenance;draw();});grid.append(field(k,el));}
- const saveBtn=button("儲存此專精與構築權重",()=>{if(!source.value.trim()){message.textContent="請填寫資料來源或計算假設。";return;}if(!Object.values(effectiveGearWeights(id,weights)).some(v=>v>0)){message.textContent="至少需有一項適用於此構築的非零權重，才可儲存配裝模型。";return;}try{localStorage.setItem(storageKey,JSON.stringify({weights,source:source.value.trim(),hitBySlot:{...(saved?.hitBySlot||{}),[slot.value]:{base:Math.max(0,Number(current.value)||0),cap:target.value===""?null:Math.max(0,Number(target.value)||0),talent:Math.max(0,Number(talentHit.value)||0)}}}));saved=savedModel(id);provenance=source.value.trim()+"（使用者提供，未驗證）";indicator.textContent=provenance;message.textContent="已儲存於本瀏覽器。";}catch(e){message.textContent="無法儲存。";}});
- const resetBtn=button(caster?"恢復實際法傷比較":hasLegacy?"恢復舊版估算":"清除本構築權重",()=>{for(const k of keys)weights[k]=defaults[k]||0;provenance=caster?"全來源實際法傷單項比較／非實戰BiS":hasLegacy?"舊版估算／未驗證":"此構築無權重，請匯入專屬模擬資料";source.value="";saved=null;current.value="0";target.value="";talentHit.value="0";try{localStorage.removeItem(storageKey);}catch(e){}refresh();});
+ const saveBtn=button("儲存此專精與構築權重",()=>{if(!source.value.trim()){message.textContent="請填寫資料來源或計算假設。";return;}if(!catalogRankableWeights(catalogRoleWeights(id,weights))){message.textContent="至少需有一項全目錄支援且適用於此構築的非零權重，才可儲存配裝模型。";return;}const hit=readRating();if(!hit){message.textContent="命中等級必須是非負有限數。";return;}ratingDraft[slot.value]=hit;try{localStorage.setItem(storageKey,JSON.stringify({weights,source:source.value.trim(),hitBySlot:saved?.hitBySlot||{},hitRatingBySlot:ratingDraft}));saved=savedModel(id);provenance=source.value.trim()+"（使用者提供，未驗證）";indicator.textContent=provenance;message.textContent="已儲存於本瀏覽器。";}catch(e){message.textContent="無法儲存。";}});
+ const resetBtn=button(caster?"恢復實際法傷比較":hasLegacy?"恢復舊版估算":"清除本構築權重",()=>{for(const k of keys)weights[k]=defaults[k]||0;provenance=caster?"全來源實際法傷單項比較／非實戰BiS":hasLegacy?"舊版估算／未驗證":"此構築無權重，請匯入專屬模擬資料";source.value="";saved=null;for(const k of Object.keys(ratingDraft))delete ratingDraft[k];loadRating();try{localStorage.removeItem(storageKey);}catch(e){}refresh();});
  const exportBtn=button("輸出目前權重 JSON",()=>{raw.value=JSON.stringify(weights,null,2);raw.focus();raw.select();message.textContent="已填入目前權重，可複製分享；不包含天賦、命中設定及來源，請一併告知接收者。";});
  const epBox=node("div",undefined,"gt-card");epBox.append(node("p","讀取上游固定版本參考權重…","gt-muted"));
  loadEpProfiles().then(data=>{
@@ -518,8 +518,8 @@ function optimizer(){
  });
  add(weightBox,epBox,grid,field("模擬來源與假設",source),field("JSON 權重（以本頁繁中屬性名稱為鍵）",raw),importBtn,exportBtn,saveBtn,resetBtn,message);
  let catalogLoadError=false;function refreshCatalog(){catalogLoadError=false;draw();loadGearCatalog().then(()=>{if(result.isConnected)draw();}).catch(()=>{catalogLoadError=true;if(result.isConnected)draw();});}
- function draw(){result.replaceChildren();const effective=catalogRoleWeights(id,weights);if(caster&&!casterDamageWeight(effective)){result.append(node("p","法系輸出需至少一項正數法傷權重；不產生僅依回魔或智力的排名。"));return;}if(!Object.values(effective).some(v=>v>0)){result.append(node("p","此構築尚無非零權重；不產生排名，請匯入專屬模擬資料。"));return;}if(!casterCatalogData){result.append(node("p",catalogLoadError?"裝備目錄載入失敗，不使用舊版候選產生排名。":"正在載入全來源裝備目錄…","gt-muted"));if(catalogLoadError)result.append(button("重新載入裝備目錄",refreshCatalog));return;}const rows=catalogOptimizerRows(baseSpec,casterCatalogData,slot.value,effective,bisProfile);const base=Math.max(0,Number(current.value)||0),cap=target.value===""?null:Math.max(0,Number(target.value)||0);
- const sorted=rows.map(x=>{const m=modelScore(x,effective,{base,cap,talent:Math.max(0,Number(talentHit.value)||0)},id);return {...x,review:x.review||auditRoleReview(id,x)||(!casterCatalogData||!x.catalogVerified?"尚未核對客戶端目錄，只供研究":""),calc:m.total,parts:m.parts,missingDps:m.incomplete};}).filter(x=>x.calc>0||x.review||x.missingDps).sort((a,b)=>Number(!!a.review)-Number(!!b.review)||Number(a.missingDps)-Number(b.missingDps)||(!a.missingDps&&!b.missingDps?b.calc-a.calc:0)||Number(a.id)-Number(b.id));
+ function draw(){result.replaceChildren();const effective=catalogRoleWeights(id,weights);if(caster&&!casterDamageWeight(effective)){result.append(node("p","法系輸出需至少一項正數法傷權重；不產生僅依回魔或智力的排名。"));return;}if(!catalogRankableWeights(effective)){result.append(node("p","此構築尚無全目錄支援的非零權重；不產生排名，請匯入專屬模擬資料。"));return;}if(!casterCatalogData){result.append(node("p",catalogLoadError?"裝備目錄載入失敗，不使用舊版候選產生排名。":"正在載入全來源裝備目錄…","gt-muted"));if(catalogLoadError)result.append(button("重新載入裝備目錄",refreshCatalog));return;}const hit=readRating();if(!hit){result.append(node("p","命中等級必須是非負有限數。"));return;}const omitted=catalogWeightCoverage(effective).filter(k=>!Object.values(catalogDpsKeys).includes(k)&&k!=="武器DPS");if(omitted.length)result.append(node("p","全目錄未計入權重："+omitted.join("、")+"；不自行換算百分比或其他未映射欄位。","gt-muted"));if(hit.cap!==null&&!(effective["命中等級"]>0))result.append(node("p","未設定正的命中等級權重；目前命中門檻不影響分數。","gt-muted"));const rows=catalogOptimizerRows(baseSpec,casterCatalogData,slot.value,effective,bisProfile,hit);
+ const sorted=rows.map(x=>{const m=x.optimizerScore;return {...x,review:x.review||auditRoleReview(id,x)||(!casterCatalogData||!x.catalogVerified?"尚未核對客戶端目錄，只供研究":""),calc:m.total,parts:m.parts,missingDps:m.incomplete};}).filter(x=>x.calc>0||x.review||x.missingDps).sort((a,b)=>Number(!!a.review)-Number(!!b.review)||Number(a.missingDps)-Number(b.missingDps)||(!a.missingDps&&!b.missingDps?b.calc-a.calc:0)||Number(a.id)-Number(b.id));
  if(!sorted.length){result.append(node("p","本站沒有符合此構築的候選裝備，請查證外部資料。"));return;}
  const ranked=sorted.filter(x=>!x.review&&!x.missingDps&&x.calc>0),reviewRows=sorted.filter(x=>x.review||x.missingDps);
  result.append(node("p","已核對此部位 "+rows.length+" 件合資格裝備；"+ranked.length+" 件純面板正分，"+reviewRows.length+" 件待複核，"+(rows.length-sorted.length)+" 件無正分且無已記錄特殊效果。"+(bisProfile==="budget"?"平民來源限制":"理論候選")+"；以下為面板比較，不是完整實戰 BiS。","gt-muted"));
@@ -531,8 +531,8 @@ function optimizer(){
  if(ranked.length){result.append(node("h3","純面板比較（"+ranked.length+"）"));renderGroup(result,ranked,false);}
  if(reviewRows.length){const group=node("details");group.open=true;group.append(node("summary","特殊效果／套裝／資料不完整（"+reviewRows.length+" 件，不列完整排名）"));result.append(group);renderGroup(group,reviewRows,true);}
 }
- slot.addEventListener("change",()=>{const h=saved?.hitBySlot?.[slot.value];current.value=String(h?.base??0);target.value=h?.cap??"";talentHit.value=String(h?.talent??0);draw();});for(const el of [current,target,talentHit])el.addEventListener("input",draw);
- add(out,specLabel(),node("p",research?"權重研究："+research[2]:"尚無研究資料","gt-muted"),node("p","構築："+(rogueProfiles[id]?.find(x=>x[0]===profile)?.[1]||"既有專精／待建立完整構築")),indicator,...(feralSpec(id)?[node("p","暴雪已確認永恆版貓／熊形態使用裝備武器DPS。請輸入適用構築的武器DPS權重；舊版未計武器DPS的模型不宜沿用。副手持有物與聖物不算武器DPS。","gt-muted")]:[]),field("比較部位",slot),field("其他部位命中 (%)；不含下方天賦命中",current),field("額外天賦命中 (%)；已包含於上方則填0",talentHit),...((referenceTalent(id)?.[1]?.Precision||0)>0?[button("套用參考配點的精準命中 +"+(referenceTalent(id)[1].Precision||0)+"%",()=>{talentHit.value=String(referenceTalent(id)[1].Precision||0);draw();})]:[]),field("命中目標 (%)",target),weightBox,node("p","各手位DPS權重可獨立輸入；通用DPS只映射至此職責適用欄位。法系／治療不計原始武器DPS，獸王／射擊只計遠程DPS。盾牌、法器、聖物不計武器DPS；若要研究魔杖或近戰特殊流派，請用原生模擬。未計套裝、觸發或完整循環。","gt-muted"),result,link("WoWSims Forever","https://wowsims.com/forever/"),node("p",""),link("VoidSim 屬性權重","https://voidsim.io/forever"));panel.append(out);if(casterCatalogData)draw();else refreshCatalog();
+ slot.addEventListener("change",()=>{const h=readRating();if(h)ratingDraft[previousSlot]=h;previousSlot=slot.value;loadRating();draw();});for(const el of [current,target])el.addEventListener("input",draw);
+ add(out,specLabel(),node("p",research?"權重研究："+research[2]:"尚無研究資料","gt-muted"),node("p","構築："+(rogueProfiles[id]?.find(x=>x[0]===profile)?.[1]||"既有專精／待建立完整構築")),indicator,...(feralSpec(id)?[node("p","暴雪已確認永恆版貓／熊形態使用裝備武器DPS。請輸入適用構築的武器DPS權重；舊版未計武器DPS的模型不宜沿用。副手持有物與聖物不算武器DPS。","gt-muted")]:[]),field("比較部位",slot),field("其他部位與額外來源命中等級（不含本部位）",current),field("總命中等級門檻（留空＝不限制）",target),node("p","命中門檻以同一等級單位計算，超過門檻的命中等級分數為0。天賦百分比須自行依已核對的換算率轉換；雙持普攻或混合命中門檻請留空或使用整套命中情境比較。本頁不改動舊百分比設定。","gt-muted"),...(Object.keys(saved?.hitBySlot||{}).length?[node("p","偵測到舊百分比設定；已保留原資料，不套用至命中等級，請重新輸入本頁門檻。","gt-muted")]:[]),weightBox,node("p","各手位DPS權重可獨立輸入；通用DPS只映射至此職責適用欄位。法系／治療不計原始武器DPS，獸王／射擊只計遠程DPS。盾牌、法器、聖物不計武器DPS；若要研究魔杖或近戰特殊流派，請用原生模擬。未計套裝、觸發或完整循環。","gt-muted"),result,link("WoWSims Forever","https://wowsims.com/forever/"),node("p",""),link("VoidSim 屬性權重","https://voidsim.io/forever"));panel.append(out);if(casterCatalogData)draw();else refreshCatalog();
 }
 // Saved simulation weights are local to the selected specialization and build.
 function savedModel(id){
@@ -1329,16 +1329,26 @@ function catalogRecordCard(item,position,data,source){
 }
 // The optimizer must use the entire eligible pool for the selected position,
 // not a shortlist computed with saved or default weights.
-function catalogOptimizerRows(spec,data,position,weights,profile="theory"){
+function catalogOptimizerScore(score,hit={}){
+ const base=hit.base??0,cap=hit.cap??null,parts={};let invalid=score.incomplete||!Number.isFinite(base)||base<0||cap!==null&&(!Number.isFinite(cap)||cap<0);
+ for(const p of score.parts){
+  if(p.label==="命中等級"&&p.value<0)invalid=true;
+  const qty=p.label==="命中等級"&&cap!==null&&!invalid?Math.min(p.value,Math.max(0,cap-base)):p.value;
+  const value=qty*p.weight;if(!Number.isFinite(value)){invalid=true;continue;}parts[p.label]=(parts[p.label]||0)+value;
+ }
+ const total=Object.values(parts).reduce((a,b)=>a+b,0);
+ return {total:Number.isFinite(total)?total:0,parts,incomplete:invalid||!Number.isFinite(total)};
+}
+function catalogOptimizerRows(spec,data,position,weights,profile="theory",hit={}){
  if(!data||!Object.values(gearSlotNames).includes(position))return [];
  const rows=[],seen=new Set();
  for(const item of data.items){
   const id=String(item?.id??"");
   if(!/^[1-9]\d{0,8}$/.test(id)||seen.has(id)||!catalogPlanSourceAllowed(item,{profile})||catalogRoleReason(spec.id,item)||!gearCatalogEligible(spec,item,data.prof,position))continue;
-  const score=catalogWeaponScore(item,position,weights),effect=catalogEffectReview(spec,item);
+  const score=catalogOptimizerScore(catalogPositionRankScore(item,position,weights,spec.id),hit),effect=catalogEffectReview(spec,item);
   const card=catalogRecordCard(item,position,data,"完整部位目錄，即時權重比較");
   const review=score.incomplete?"客戶端計分數值不完整，暫不排名":effect||(catalogHasSpecial(item)?"特殊效果、額外屬性或套裝收益未計入，僅供研究":"");
-  seen.add(id);rows.push({...card,review});
+  seen.add(id);rows.push({...card,review,optimizerScore:score});
  }
  return rows;
 }
