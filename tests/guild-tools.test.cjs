@@ -2584,3 +2584,35 @@ assert.ok(expansion.gearCatalogTags({source_summary:"Drop: named boss | World dr
 assert.deepEqual(expansion.gearCatalogTags({source_summary:"World drop: uncommon",source_types:["drop"]}),["世界掉落"]);
 console.log("PASS observed-but-unverified research isolation and mixed source tags");
 }
+
+
+{
+const stamp=new Date().toISOString();
+const base={id:99001,name:"Budget route audit",item_class:"Armor",slot:"Head",subclass:"Plate",source_summary:"Drop in dungeon",source_types:["drop"]};
+const row={...obsRow,lastSeen:stamp,sourceHint:{name:"Boss",zone:"Blackrock Depths",classicChance:25}};
+const rate={windows:100,drops:20,reporters:3,dataAsOf:stamp};
+for(const [label,change] of [
+ ["unidentified drop",{sourceHint:undefined}],
+ ["rare legacy route",{sourceHint:{...row.sourceHint,classicChance:1}}],
+ ["conflicting rate",{liveRateConflict:true}],
+ ["conflicting source",{sourceHintConflict:true,liveRate:rate}],
+ ["invalid sample",{liveRate:{...rate,reporters:2}}],
+ ["zero drops",{liveRate:{...rate,drops:0}}],
+ ["stale sample",{liveRate:{...rate,dataAsOf:"2026-11-05T00:00:00Z"}}]
+]){
+ const item=expansion.catalogApplyAvailability(base,true,[{...row,...change}]);
+ assert.equal(expansion.catalogPlanSourceAllowed(item),true,label+" remains theory candidate");
+ assert.equal(expansion.catalogPlanSourceAllowed(item,{profile:"budget"}),false,label);
+ assert.equal(item.observedRoutes.length,1,label+" evidence retained");
+}
+assert.equal(expansion.catalogPlanSourceAllowed(expansion.catalogApplyAvailability(base,true,[row]),{profile:"budget"}),true);
+assert.equal(expansion.catalogPlanSourceAllowed(expansion.catalogApplyAvailability(base,true,[{...row,liveRate:rate}]),{profile:"budget"}),true);
+assert.equal(expansion.catalogPlanSourceAllowed(expansion.catalogApplyAvailability(base,true,[{...row,liveRateConflict:true},{...row,sourceId:9999,sourceHint:{...row.sourceHint,name:"Other boss"}}]),{profile:"budget"}),true);
+const curated={...base,id:11631,name:"Stoneshell Guard"};
+const exact={...row,id:11631,sourceHint:{...row.sourceHint,name:"Lord Roccor"},liveRateConflict:true};
+assert.equal(expansion.catalogPlanSourceAllowed(expansion.catalogApplyAvailability(curated,true,[exact]),{profile:"budget"}),false);
+assert.equal(expansion.catalogPlanSourceAllowed(expansion.catalogApplyAvailability(curated,true,[{...exact,sourceHint:{...exact.sourceHint,name:"Other boss"}}]),{profile:"budget"}),true);
+const quest={...row,rel:"reward_from",kind:"quest",sourceId:42,sourceHint:{name:"Quest",zone:"Westfall",rank:"Alliance",questFaction:"Alliance",questMinLevel:20}};
+assert.equal(expansion.catalogPlanSourceAllowed(expansion.catalogApplyAvailability(base,true,[{...row,liveRateConflict:true},quest]),{profile:"budget"}),true);
+console.log("PASS: rejected route retention, conflicting samples, independent alternatives and exact boss identity");
+}
