@@ -1563,7 +1563,7 @@ function nativeSetTrialView(parent,id){
    const scenario=Object.hasOwn(guildScenarios,t.scenario)?guildScenarios[t.scenario]:null;
    const result=scenario?nativeSetComparison(t,role,scenario.duration):null,missingThresholds=combatMissingSetThresholds(Number(t.setId),14);
    if(missingThresholds.length)d.append(node("p","固定版引擎列有缺失套裝效果："+missingThresholds.join("／")+" 件；對照僅含已建模收益。","gt-stat-warning"));
-   if(t.researchOnly===true)d.append(node("p","研究型備援：保留上游基準原已穿著的套裝件，其取得資格未必確認；散裝對照通過初審。此結果不列當前BiS或正式套裝驗證進度。","gt-stat-warning"));else if(data.acquisitionAdmission!=="tomb-acquisition-admitted/1")d.append(node("p","舊套裝對照未套用當前取得資格，只供研究。","gt-stat-warning"));else d.append(node("p","替換件已通過當前取得初審；不變更的基準裝備仍須核對。","gt-muted"));
+   if(t.researchOnly===true)d.append(node("p",t.researchPool===true?"研究型候選池：使用已有取得觀測的固定版引擎裝備數值，台服數值及限制仍待核，結果不列當前BiS或正式套裝驗證進度。":"研究型備援：保留上游基準原已穿著的套裝件，其取得資格未必確認；散裝對照通過初審。此結果不列當前BiS或正式套裝驗證進度。","gt-stat-warning"));else if(data.acquisitionAdmission!=="tomb-acquisition-admitted/1")d.append(node("p","舊套裝對照未套用當前取得資格，只供研究。","gt-stat-warning"));else d.append(node("p","替換件已通過當前取得初審；不變更的基準裝備仍須核對。","gt-muted"));
    add(d,node("p","引擎登錄件數："+(Array.isArray(t.thresholds)?t.thresholds.join("／"):"未知")+" ｜ 基準："+(t.baseLabel||"")+"。"+(t.epProfile?"散件依上游部分EP權重挑選；":"散件以接近物品等級選取；")+(t.crossArmor?"同部位合法跨甲；":"同部位、同護甲類型；")+"換裝位置的附魔均清除，非全目錄最優。","gt-muted"));
    if(t.requiredProfession)d.append(node("p","效果啟動需要專業："+zhDisplay(t.requiredProfession),"gt-muted"));
    if(t.epProfile){d.append(node("p","參考權重："+t.epProfile.label+" ｜ "+Object.entries(t.epProfile.catalogWeights||{}).map(([k,v])=>(catalogWeightFields[k]||k)+" "+v).join("、")+"；未納入："+(t.epProfile.omitted||[]).join("、"),"gt-muted"));}

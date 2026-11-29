@@ -2,7 +2,7 @@
 const fs=require("node:fs");
 const js=fs.readFileSync("guild-tools.js","utf8");
 function section(a,b){const start=js.indexOf(a),end=js.indexOf(b,start+a.length);if(start<0||end<0)throw Error("missing "+a);return js.slice(start,end);}
-const api=new Function(section("const rogueProfiles=","function syncWeaponCards")+section("const expandedGear=","let gearCatalogPromise=")+section("function catalogHitZeroEligible(","function catalogHitEquipment(")+";return {normalizeGearCatalog,catalogAcquisitionCoverage,catalogObservedResearch,validGearCatalog,catalogPlanSourceAllowed};")();
+const api=new Function(section("const rogueProfiles=","function syncWeaponCards")+section("const expandedGear=","let gearCatalogPromise=")+section("function catalogHitZeroEligible(","function catalogHitEquipment(")+";return {normalizeGearCatalog,catalogAcquisitionCoverage,catalogObservedResearch,validGearCatalog,catalogPlanSourceAllowed,catalogRoleReason,gearCatalogEligible};")();
 const raw=JSON.parse(fs.readFileSync("gear-catalog.json","utf8")),snapshot=fs.existsSync("everloot-acquisition.json")?JSON.parse(fs.readFileSync("everloot-acquisition.json","utf8")):null;
 if(!api.validGearCatalog(raw))throw Error("invalid source catalog");
 const normalized=api.normalizeGearCatalog(raw,snapshot);
@@ -10,15 +10,29 @@ const admitted=normalized.items.filter(x=>api.catalogPlanSourceAllowed(x));
 fs.writeFileSync("acquisition-admitted.json",JSON.stringify({format:"tomb-acquisition-admitted/1",build:raw.meta.client_build,items:admitted})+"\n");
 const report=api.catalogAcquisitionCoverage(normalized,snapshot);
 const researchRows=api.catalogObservedResearch(normalized);
-let statAudit=null;
+let statAudit=null,nativeDb=null;
 if(process.argv[2])try{
  const mainDb=JSON.parse(fs.readFileSync(process.argv[2],"utf8"));
  let extra=[];if(process.argv[3])try{const db=JSON.parse(fs.readFileSync(process.argv[3],"utf8"));if(Array.isArray(db.items))extra=db.items;}catch(e){console.warn("Pinned leftover item data unavailable:",e.message);}
  const mainIds=new Set(mainDb.items.map(x=>x.id));
- statAudit=require("./import-everloot.cjs").pinnedStatAudit(researchRows.map(r=>r.item),{items:[...mainDb.items,...extra.filter(x=>!mainIds.has(x.id))]});
+ nativeDb={items:[...mainDb.items,...extra.filter(x=>!mainIds.has(x.id))]};
+ statAudit=require("./import-everloot.cjs").pinnedStatAudit(researchRows.map(r=>r.item),nativeDb);
  console.log("Observed estimated item pinned stat audit:",JSON.stringify({...statAudit,rows:undefined}));
 }catch(e){console.warn("Pinned stat research unavailable:",e.message);}
 const byStatId=new Map((statAudit?.rows||[]).map(r=>[String(r.id),r]));
+const nativeResearch=[];
+if(statAudit&&nativeDb){
+ const index=new Map(nativeDb.items.map(x=>[x.id,x])),convert=require("./import-everloot.cjs").nativeResearchArmor;
+ for(const {item:x} of researchRows){
+  // Bypass only estimated-number restriction for this separate research tier.
+  if(!api.catalogPlanSourceAllowed({...x,estimated:0})||!x.observedAcquisition?.length)continue;
+  const r=convert(x,byStatId.get(String(x.id)),index.get(Number(x.id)));if(!r)continue;
+  r.allowedSpecs=Array.from({length:28},(_,i)=>({id:"spec-"+(i+1)})).filter(spec=>!api.catalogRoleReason(spec.id,x)&&!api.catalogRoleReason(spec.id,r)&&api.gearCatalogEligible(spec,r,raw.prof)).map(spec=>spec.id);
+  if(r.allowedSpecs.length)nativeResearch.push(r);
+ }
+}
+fs.writeFileSync("acquisition-native-research.json",JSON.stringify({format:"tomb-native-research/1",build:raw.meta.client_build,commit:statAudit?.commit??null,scope:"simulation only; not TW verified or formal BiS",items:nativeResearch})+"\n");
+console.log("Native research armor candidates:",nativeResearch.length,"set pieces:",nativeResearch.filter(x=>x.item_set).length);
 const facts=snapshot?.itemFacts?.build===raw.meta.client_build&&Array.isArray(snapshot.itemFacts.rows)?snapshot.itemFacts.rows:[];
 const byFactId=new Map();
 for(const r of facts){const k=String(r.id),rows=byFactId.get(k)||[];rows.push(r);byFactId.set(k,rows);}

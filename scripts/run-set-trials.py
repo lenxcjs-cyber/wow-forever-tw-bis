@@ -130,7 +130,7 @@ def slot_candidates(index,slot,subclass,cross_armor=False):
         return [x for armor in ARMOR_ORDER for x in index.get((slot,armor),[])]
     return index.get((slot,subclass),[])
 
-def set_plan(request,spec_id,items,registry,excluded=(),prepared=None,ep=None,diagnostics=None,worn_research=False):
+def set_plan(request,spec_id,items,registry,excluded=(),prepared=None,ep=None,diagnostics=None,worn_research=False,research_pool=False):
     def note(reason):
         if diagnostics is not None:diagnostics[reason]=diagnostics.get(reason,0)+1
     p=player(request);gear=p.get("equipment",{}).get("items",[])
@@ -202,7 +202,7 @@ def set_plan(request,spec_id,items,registry,excluded=(),prepared=None,ep=None,di
             blocked=(reserved-{old_id})|used
             def compatible(x):
                 candidate_id=num(x["id"])
-                return candidate_id not in blocked and not quest_choice_conflict(candidate_id,blocked)
+                return candidate_id not in blocked and not quest_choice_conflict(candidate_id,blocked) and (not x.get("nativeResearchOnly") or spec_id in x.get("allowedSpecs",[]))
             if worn_research and not old_set:continue
             candidates=[x for x in slot_candidates(available,slot,old.get("subclass"),bool(weights)) if compatible(x)]
             if worn_research and old_set and compatible(old):
@@ -255,7 +255,7 @@ def set_plan(request,spec_id,items,registry,excluded=(),prepared=None,ep=None,di
             cases.append((count,req))
         if len(cases)!=1+len(possible)+len(adjacent):
             note("invalid_control_equipment");continue
-        return {"name":name,"setId":registered.get("id"),"source":registered.get("source"),"thresholds":possible,"registeredThresholds":thresholds,"adjacentCounts":adjacent,"cases":cases,"positions":[i for i,_,_,_ in positions],"crossArmor":bool(weights),"requiredProfession":registered.get("requiredProfession"),"researchOnly":worn_research,"epProfile":{k:ep[k] for k in ("label","source","declaration","catalogWeights","omitted") if k in ep} if weights else None,"items":[{"slot":SLOTS[i],"position":i,"setId":num(yes["id"]),"scatterId":num(no["id"]),"setArmor":yes.get("subclass"),"scatterArmor":no.get("subclass"),"setScore":ep_score(yes,weights) if weights else None,"scatterScore":ep_score(no,weights) if weights else None} for i,yes,no,_ in positions]}
+        return {"name":name,"setId":registered.get("id"),"source":registered.get("source"),"thresholds":possible,"registeredThresholds":thresholds,"adjacentCounts":adjacent,"cases":cases,"positions":[i for i,_,_,_ in positions],"crossArmor":bool(weights),"requiredProfession":registered.get("requiredProfession"),"researchOnly":worn_research or research_pool,"researchPool":research_pool,"epProfile":{k:ep[k] for k in ("label","source","declaration","catalogWeights","omitted") if k in ep} if weights else None,"items":[{"slot":SLOTS[i],"position":i,"setId":num(yes["id"]),"scatterId":num(no["id"]),"setArmor":yes.get("subclass"),"scatterArmor":no.get("subclass"),"setScore":ep_score(yes,weights) if weights else None,"scatterScore":ep_score(no,weights) if weights else None} for i,yes,no,_ in positions]}
     return None
 
 def profile_for(profiles,sid,label):
@@ -306,6 +306,14 @@ def run(cli,root,site):
     coverage=batch.load_effect_coverage(site/"engine-effect-coverage.json")
     metadata=set_trial_metadata(site)
     results=[];jobs=[];seen=set();prepared=prepare_catalog(catalog["items"],admitted["items"],metadata,registry["sets"]);ep_by_spec={}
+    research_prepared=None
+    try:
+        extra=read("acquisition-native-research.json")
+        if metadata is not None and extra.get("format")=="tomb-native-research/1" and extra.get("commit")==mod.COMMIT and extra.get("build")==catalog["meta"].get("client_build") and isinstance(extra.get("items"),list):
+            research_items=[x for x in extra["items"] if isinstance(x,dict) and x.get("nativeResearchOnly") is True and num(x.get("id"))>0 and num(x["id"]) not in allowed_ids and isinstance(x.get("allowedSpecs"),list)]
+            if research_items:
+                research_prepared=prepare_catalog(catalog["items"],admitted["items"]+research_items,metadata,registry["sets"])
+    except (ValueError,OSError,TypeError,KeyError):pass
     print("Native baseline-only catalog records:",sum(x.get("nativeBaselineOnly") is True for x in prepared[0].values()),flush=True)
     planning={f"spec-{i}:{scenario}":{"spec":f"spec-{i}","scenario":scenario,"requestsExamined":0,"planningErrors":0,"plans":0,"rejections":{}} for i in range(1,29) for scenario in ("guild-boss","guild-50k","guild-5x50k")}
     try:
@@ -325,13 +333,18 @@ def run(cli,root,site):
             request=read(file);excluded=set()
             for rank in range(3):
                 plan=set_plan(request,sid,catalog["items"],registry["sets"],excluded,prepared,profile_for(ep_by_spec,sid,case.get("label")),diagnostics=diagnostic["rejections"])
+                if not plan and rank==0 and research_prepared is not None:
+                    # No partial EP comparison between complete and incomplete stat records.
+                    plan=set_plan(request,sid,catalog["items"],registry["sets"],excluded,research_prepared,None,research_pool=True)
+                    if not plan:plan=set_plan(request,sid,catalog["items"],registry["sets"],excluded,research_prepared,None,worn_research=True,research_pool=True)
                 if not plan and rank==0 and metadata is not None:
                     plan=set_plan(request,sid,catalog["items"],registry["sets"],excluded,prepared,profile_for(ep_by_spec,sid,case.get("label")),diagnostics=None,worn_research=True)
                 if not plan:break
                 excluded.add(plan["name"])
                 row={"spec":sid,"scenario":scenario,"setName":plan["name"],"setId":plan["setId"],"source":plan["source"],"thresholds":plan["thresholds"],"registeredThresholds":plan["registeredThresholds"],"adjacentCounts":plan["adjacentCounts"],"positions":plan["positions"],"items":plan["items"],"epProfile":plan["epProfile"],"crossArmor":plan["crossArmor"],"requiredProfession":plan["requiredProfession"],"baseLabel":case.get("label"),"candidateRank":rank,"cases":[],"failed":[]}
                 row["researchOnly"]=plan["researchOnly"]
-                row["acquisitionScope"]="research only: original worn set pieces may be unadmitted; scatter controls admitted" if plan["researchOnly"] else "current-phase replacements; unchanged baseline items may be unverified"
+                row["researchPool"]=plan["researchPool"]
+                row["acquisitionScope"]="research only: pinned native numeric records with acquisition observations; TW stats unverified" if plan["researchPool"] else "research only: original worn set pieces may be unadmitted; scatter controls admitted" if plan["researchOnly"] else "current-phase replacements; unchanged baseline items may be unverified"
                 results.append(row);jobs.append((row,plan["cases"]));diagnostic["plans"]+=1
                 if plan["researchOnly"]:
                     diagnostic["researchPlans"]=diagnostic.get("researchPlans",0)+1

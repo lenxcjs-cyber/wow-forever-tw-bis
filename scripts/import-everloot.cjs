@@ -146,6 +146,21 @@ function pinnedStatAudit(research,db){
  }
  return {commit:PINNED_SOURCE_COMMIT,scope:"research-only; pinned engine stats, not TW client verification",examined,rejections,matches:result.length,phaseOne:result.filter(r=>r.phase==="phase-1").length,withDifferences:result.filter(r=>r.differences.length).length,rows:result.sort((a,b)=>a.id-b.id)};
 }
+// Independent simulation-only records: no inferred Classic stats enter this pool.
+function nativeResearchArmor(x,stat,native){
+ if(!x||!stat||!native||Number(x.id)!==stat.id||native.id!==stat.id||stat.phase!=="phase-1"||stat.layout!=="base-scaling-map"||x.item_class!=="Armor"||x.catalogConflict||x.required_reputation||x.required_skill||x.required_profession||stat.randomSuffixOptions||native.requiredProfession||native.limitCategory||native.sources?.some(v=>v?.rep||v?.pvp))return null;
+ if(![0,1].includes(native.factionRestriction??0))return null;
+ const slots={1:"Head",2:"Neck",3:"Shoulder",4:"Back",5:"Chest",6:"Wrist",7:"Hands",8:"Waist",9:"Legs",10:"Feet",11:"Finger",12:"Trinket"},armor={0:"Miscellaneous",1:"Cloth",2:"Leather",3:"Mail",4:"Plate"};
+ const slot=slots[native.type],subclass=armor[native.armorType??0],level=native.reqLvl??0;
+ if(!slot||!subclass||!(x.slot===slot||slot==="Chest"&&x.slot==="Robe")||!Number.isSafeInteger(level)||level<0||level>60||!Number.isSafeInteger(stat.itemLevel)||stat.itemLevel<=0)return null;
+ const classes=native.classAllowlist??[];
+ if(!Array.isArray(classes)||classes.some(c=>![1,2,3,4,5,7,8,9,11].includes(c)))return null;
+ const setName=native.setName??"",setId=native.setId??0;
+ if(typeof setName!=="string"||!Number.isSafeInteger(setId)||setId<0||!!setId!==!!setName.trim())return null;
+ const base=pinnedBaseStats(native);
+ if(!base)return null;
+ return {id:stat.id,name:stat.name,item_class:"Armor",slot,subclass,item_level:stat.itemLevel,quality:native.quality??0,required_level:level,class_mask:classes.reduce((m,c)=>m|(1<<(c-1)),0),item_set:setName,source_summary:x.source_summary,estimated:0,nativeResearchOnly:true,healing:base.stats[4]>base.stats[5]?base.stats[4]:0,...stat.stats};
+}
 function pinnedProcRates(db){
  if(!Array.isArray(db?.items))throw Error("invalid pinned item registry");
  const kinds={1:"ppm",2:"chance",ProcRateKindPpm:"ppm",ProcRateKindChance:"chance"};
@@ -249,5 +264,5 @@ async function run(){
  fs.writeFileSync(out,JSON.stringify(enriched,null,2)+"\n");
  console.log("Everloot observations:",result.rows.length,"pages:",result.pages,"complete:",result.complete,"reason:",result.reason||"none","as of:",result.dataAsOf);
 }
-module.exports={collect,parseEdge,attachSourceHints,attachPinnedVendorHints,attachPinnedQuestHints,pinnedProcRates,pinnedStatAudit,parseRate,collectRates,collectItemFacts};
+module.exports={collect,parseEdge,attachSourceHints,attachPinnedVendorHints,attachPinnedQuestHints,pinnedProcRates,pinnedStatAudit,nativeResearchArmor,parseRate,collectRates,collectItemFacts};
 if(require.main===module)run().catch(e=>{console.error(e.message);process.exitCode=1;});
