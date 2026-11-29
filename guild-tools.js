@@ -837,19 +837,40 @@ function catalogSourceRecorded(x){return !!x&&!x.catalogConflict&&!Number(x.esti
 function catalogVerifiedMace(x){
  return {...x,id:19323,name:"The Unstoppable Force",slot:"Two-Hand",item_class:"Weapon",subclass:"Two-Handed Mace",required_level:55,item_level:60,quality:4,strength:18,stamina:17,crit:28,min_damage:152,max_damage:255,speed:3.6,dps:56.5,dps_approx:0,source_summary:"聯盟｜雷矛衛隊／奧特蘭克山谷崇拜商人（台服公會回報已販售）",required_reputation:"Stormpike Guard Exalted",source_types:["vendor","reputation"],effects:"Chance on hit: Stuns target for 1 sec.",faction:"Alliance",availability:"台服公會回報已販售；1.60.1.71139 數值跨庫核對",verifiedSources:["https://foreverdiff.com/items/the-unstoppable-force-19323/","https://raiddex.com/en/wow-forever/items/the-unstoppable-force","https://foreverchanges.pro/zh-tw/item/19323/the-unstoppable-force"]};
 }
+const catalogPhaseCutoff="2026-11-29",catalogPhaseOfficial="https://news.blizzard.com/zh-tw/article/24303862",catalogCurrentEvidence=[[19323,"The Unstoppable Force","guild","台服公會回報雷矛衛隊崇拜商人已販售","https://foreverdiff.com/items/the-unstoppable-force-19323/"],[12592,"Blackblade of Shahram","official","11/25 正式服熱修確認物品效果；掉落位置仍須核對","https://news.blizzard.com/en-us/article/24315281/wow-forever-hotfixes-november-25-2026"],[2244,"Krol Blade","market","永恆正式服玩家拍賣掃描；世界掉落位置沿用待核資料","https://foreverdb.net/item/2244"],[811,"Axe of the Deep Woods","market","11/20 永恆正式服聯盟拍賣觀測","https://zugzugdb.com/item/811/axe-of-the-deep-woods"],[12532,"Spire of the Stoneshaper","market","11/11 正式服揭露，玩家拍賣掃描","https://foreverdb.net/item/12532"],[18044,"Hurley's Tankard","observed","11/8 正式服揭露；永恆黑石深淵掉落記錄","https://foreverdb.net/item/18044"]],catalogCurrentGuideNames=[["Lionheart Helm","crafted"],["Timbermaw Tunic","crafted"],["Devilsaur Gauntlets","crafted"],["Devilsaur Leggings","crafted"],["Dawn Armor","crafted"],["Black Dragonscale Helm","crafted"],["Robe of the Archmage","crafted"],["Mark of Fordring","quest"],["Theramore Epaulets","reputation"],["Theramore Pauldrons","reputation"],["Valiant's Waistguard","vendor"],["Cutthroat's Signet","vendor"],["Adaptive Combat Assistant","vendor"],["Ranger's Belt","vendor"],["Arcanoweave Cloak","vendor"],["Serenity Field","vendor"]];
+const catalogCurrentGuideRefs=["https://onlyfarms.gg/guides/wow-forever-pre-raid-bis/","https://fullboosts.com/blog/wow-forever/articles/wow-forever-pre-raid-bis-gear-every-class"];
+function catalogCurrentKey(s){return String(s||"").trim().toLowerCase().replace(/[’‘]/g,"'").replace(/\s+/g," ");}
+function catalogAvailabilityReason(x){return x?.releaseReview||"";}
+function catalogCurrentEvidenceFor(x,uniqueName){
+ const name=catalogCurrentKey(x.name);
+ const entry=catalogCurrentEvidence.find(e=>String(e[0])===String(x.id)&&catalogCurrentKey(e[1])===name);
+ if(entry)return {kind:entry[2],text:entry[3],refs:[entry[4]]};
+ // Two dated pre-raid guides corroborate named crafting, quest, reputation and vendor routes.
+ // Do not promote merely listed dungeon drops, world drops, or items with uncertain source.
+ if(uniqueName){const match=catalogCurrentGuideNames.find(e=>catalogCurrentKey(e[0])===name);
+ if(match){const tags=gearCatalogTags(x),types=catalogSourceTypes(x),source=String(x.source_summary||"");
+ const kind=match[1],ok=kind==="crafted"?(tags.includes("製作")||types.has("crafted")):kind==="quest"?(tags.includes("任務")||types.has("quest")):kind==="vendor"?(/pix xizzix|皮克斯|藏寶海灣|booty bay/i.test(source)):kind==="reputation"?(/theramore|塞拉摩/i.test(source)):false;
+ if(ok)return {kind:"corroborated",text:"11/12 與 11/28 永恆團本前攻略同時記載取得途徑；非台服實際掉落證明",refs:catalogCurrentGuideRefs};}}
+ return null;
+}
+function catalogApplyAvailability(x,uniqueName){
+ const phase=catalogPreRaidReason(x);
+ const e=phase?null:catalogCurrentEvidenceFor(x,uniqueName);
+ return {...x,releaseEvidence:e?.kind||"",releaseReview:phase||(!e?"當前永恆取得證據不足（資料庫存在或經典來源不等於已開放），不列 BiS 首選":""),availability:[x.availability,e?.text||""].filter(Boolean).join("｜"),verifiedSources:[...new Set([...(Array.isArray(x.verifiedSources)?x.verifiedSources:[]),...(e?.refs||[])])]};
+}
 function normalizeGearCatalog(d){
  const map=new Map();let invalid=0,duplicates=0,conflicts=0;
  for(const row of d.items){
   if(!row||typeof row!=="object"||Array.isArray(row)||!(typeof row.id==="number"||typeof row.id==="string")||!/^[1-9]\d{0,8}$/.test(String(row.id))){invalid++;continue;}
   const id=String(row.id),old=map.get(id);if(!old){map.set(id,row);continue;}duplicates++;
   if(!!Number(old.estimated)!==!!Number(row.estimated)){if(Number(old.estimated)&&!Number(row.estimated))map.set(id,row);continue;}
-  const fields=["item_class","slot","subclass","class_mask","required_level","quality","bonding","is_unique","required_reputation","dps","dps_approx","speed","min_damage","max_damage","item_set","effects","other_stats",...Object.keys(gearStatNames)];
+  const fields=["item_class","slot","subclass","class_mask","required_level","quality","bonding","is_unique","required_reputation","dps","dps_approx","speed","min_damage","max_damage","item_set","effects","other_stats","faction","required_faction","availability_status","source_status","phase","release_phase","available","obtainable","is_available","is_obtainable",...Object.keys(gearStatNames)];
   const value=(x,k)=>x[k]!=null&&typeof x[k]==="object"?JSON.stringify(x[k]):String(x[k]??"");
   const conflict=fields.some(k=>value(old,k)!==value(row,k));
   
   map.set(id,{...old,catalogConflict:!!old.catalogConflict||conflict,source_summary:[...new Set([old.source_summary,row.source_summary].filter(v=>typeof v==="string"&&v.trim()))].join("；"),source_types:[...new Set([...catalogSourceTypes(old),...catalogSourceTypes(row)])]});
  }
- if(!map.size)throw Error("裝備目錄沒有有效物品ID");const mace=map.get("19323");if(mace)map.set("19323",catalogVerifiedMace(mace));const items=[...map.values()];conflicts=items.filter(x=>x.catalogConflict).length;return {...d,items,catalogAudit:{invalid,duplicates,conflicts}};
+ if(!map.size)throw Error("裝備目錄沒有有效物品ID");const mace=map.get("19323");if(mace)map.set("19323",catalogVerifiedMace(mace));let items=[...map.values()];if(d.meta?.client_build){const counts=new Map();for(const x of items){const k=catalogCurrentKey(x.name);counts.set(k,(counts.get(k)||0)+1);}items=items.map(x=>catalogApplyAvailability(x,counts.get(catalogCurrentKey(x.name))===1));}conflicts=items.filter(x=>x.catalogConflict).length;return {...d,items,catalogAudit:{invalid,duplicates,conflicts}};
 }
 function validGearCatalog(d){return !!d&&Array.isArray(d.items)&&d.items.length>0&&!!d.prof&&typeof d.prof==="object"&&!Array.isArray(d.prof)&&gearCatalogClasses.every(cls=>!!(d.prof[cls]||d.prof[cls.toLowerCase()]))&&typeof d.meta?.client_build==="string"&&!!d.meta.client_build.trim();}
 function catalogSlotCheck(candidate,record){
@@ -887,9 +908,12 @@ function catalogHasEffect(value){
 function catalogHasSpecial(x){return !!catalogSetName(x)||catalogHasEffect(x.effects)||catalogHasEffect(x.other_stats);}
 // Explicit raid-only or unavailable source text is not an obtainable pre-raid candidate.
 function catalogPreRaidReason(x){
- const text=[x?.source_summary,x?.source,x?.availability,x?.source_status,x?.availability_status].filter(Boolean).join(" ");
- if(/\b(?:not yet released|not released in (?:the )?game|unreleased|not obtainable|unobtainable|not available yet|source unknown|unknown source)\b|尚未開放|尚未實裝|目前無法取得|未釋出/i.test(text))return "尚未開放或取得狀態明確不符";
- if(/\b(?:Molten Core|Blackwing Lair|Naxxramas|Zul['’]?Gurub|Ahn['’]?Qiraj|Onyxia['’]s Lair|Barrow Deeps|Hyjal Summit|Scarlet Enclave|The Tainted Scar)\b|熔火之心|黑翼之巢|納克薩瑪斯|祖爾格拉布|安其拉神廟|安其拉廢墟|奧妮克希亞的巢穴/i.test(text))return "含團本來源；團本前可取得資格須另證";
+ if(!x)return "";
+ const text=[x.source_summary,x.source,x.availability,x.source_status,x.availability_status,x.release_phase,x.phase_name,x.release_status,x.status,x.zone,x.instance,x.required_materials,x.materials].filter(v=>v!=null).map(v=>typeof v==="string"?v:JSON.stringify(v)).join(" ");
+ const unavailable=[x.available,x.obtainable,x.is_available,x.is_obtainable,x.released,x.is_released].some(v=>v===false||v===0||typeof v==="string"&&/^(?:false|0|no)$/i.test(v.trim()));
+ const stage=[x.phase,x.release_phase,x.required_phase,x.content_phase].some(v=>typeof v==="number"&&v>1||typeof v==="string"&&/^(?:(?:phase|stage|tier)\s*[-_:]?\s*)?[2-9]\d*$/i.test(v.trim()));
+ if(unavailable||stage||/\b(?:not (?:yet )?(?:released|available|obtainable|implemented|confirmed)|not in (?:the )?(?:live game|forever)|unreleased|unobtainable|removed|disabled|future (?:phase|content)|coming soon|beta.only|test.only|placeholder|unknown source|source unknown|drop unconfirmed|classic.only)\b|尚未開放|尚未實裝|未開放|未實裝|無法取得|不可取得|未釋出|未推出|測試限定|僅測試|已移除|未確認掉落/i.test(text))return "尚未開放、已移除或取得狀態明確不符";
+ if(/\b(?:Molten Core|Blackwing Lair|Naxxramas|Zul['’]?Gurub|Ahn['’]?Qiraj|Onyxia['’]s Lair|Barrow Deeps|Hyjal Summit|Scarlet Enclave|The Tainted Scar|Malleable Essence of Nature|Blackwing Descent|Ruins of Ahn.Qiraj|Temple of Ahn.Qiraj)\b|熔火之心|黑翼之巢|納克薩瑪斯|祖爾格拉布|安其拉神廟|安其拉廢墟|奧妮克希亞(?:的)?巢穴|地深獸穴|海加爾山之巔|可塑自然精華/i.test(text))return "團本或團本材料來源；台服首批團本 2026/12/10 才開放";
  return "";
 }
 function catalogRoleReason(id,x){
@@ -899,7 +923,7 @@ function catalogRoleReason(id,x){
  return "";
 }
 function catalogPlanSourceAllowed(x,options={}){
- if(!catalogSourceRecorded(x)||catalogPreRaidReason(x)||!catalogProfileAllows(x,options.profile))return false;
+ if(!catalogSourceRecorded(x)||catalogPreRaidReason(x)||catalogAvailabilityReason(x)||!catalogProfileAllows(x,options.profile))return false;
  const tags=gearCatalogTags(x);
  if(options.excludeReputation&&(catalogHasEffect(x.required_reputation)||tags.includes("聲望")))return false;
  if(options.boeOnly&&!tags.includes("裝綁"))return false;
@@ -1159,7 +1183,7 @@ function catalogPositionRankScore(x,position,weights,id=""){
  const score=catalogWeaponScore(x,position,id?catalogRoleWeights(id,weights):weights);
  const healingUnverified=!!id&&!!catalogRoleReason(id,x);
  const incomplete=healingUnverified||score.incomplete||!!id&&feralSpec(id)&&x.item_class==="Weapon"&&["主手","雙手武器"].includes(position)&&!feralDpsReady(id,weights);
- return {...score,incomplete,rankable:catalogSourceRecorded(x)&&!catalogPreRaidReason(x)&&!catalogFactionReason(x)&&!incomplete&&Number.isFinite(score.total)&&score.total>0};
+ return {...score,incomplete,rankable:catalogSourceRecorded(x)&&!catalogPreRaidReason(x)&&!catalogAvailabilityReason(x)&&!catalogFactionReason(x)&&!incomplete&&Number.isFinite(score.total)&&score.total>0};
 }
 // Rebuild the caster paper doll from the complete catalog; never fall back to legacy BiS cards.
 function casterCatalogSlots(spec,data,weights,limit=12,profile="theory"){
@@ -1172,7 +1196,7 @@ function casterCatalogSlots(spec,data,weights,limit=12,profile="theory"){
   const stats=Object.fromEntries(Object.entries(gearStatNames).filter(([k])=>Number.isFinite(Number(item[k]))&&Number(item[k])!==0).map(([k,v])=>[catalogWeightFields[k]||v,Number(item[k])]));
   const type=["Finger","Trinket","Neck","Back"].includes(item.slot)?slot:gearType(item);
   const wm={};if(item.item_class==="Weapon"){if(Number(item.dps)>0&&!Number(item.dps_approx))wm["每秒傷害"]=String(item.dps);if(Number(item.speed)>0)wm["速度（秒）"]=String(item.speed);if(Number(item.min_damage)>0&&Number(item.max_damage)>0)wm["傷害範圍"]=item.min_damage+"–"+item.max_damage;}
-  const x={id:String(item.id),name:String(item.name||"物品 "+item.id),url:"https://www.wowhead.com/forever/tw/item="+item.id,slot,type,stats,wm,source:item.source_summary||gearCatalogTags(item).join("、")+"（詳細出處待核）",note:"全來源同部位輸出面板候選；排除專用治療裝。未計完整實戰循環、觸發及套裝。",evidence:"客戶端 "+data.meta.client_build+"；來源文字非取得狀態驗證",review:"",rank:0,catalogScore:score.total,catalogCandidate:true,catalogVerified:true,effects:item.effects||"",otherStats:item.other_stats||"",setName:item.item_set||""};
+  const x={id:String(item.id),name:String(item.name||"物品 "+item.id),url:"https://www.wowhead.com/forever/tw/item="+item.id,slot,type,stats,wm,source:item.source_summary||gearCatalogTags(item).join("、")+"（詳細出處待核）",note:"全來源同部位輸出面板候選；排除專用治療裝。未計完整實戰循環、觸發及套裝。",evidence:"客戶端 "+data.meta.client_build+"；"+(item.availability||"來源文字非取得狀態驗證"),sourceRefs:item.verifiedSources||[],availability:item.availability||"",review:catalogAvailabilityReason(item),rank:0,catalogScore:score.total,catalogCandidate:true,catalogVerified:true,effects:item.effects||"",otherStats:item.other_stats||"",setName:item.item_set||""};
   if(!out.has(slot))out.set(slot,[]);out.get(slot).push(x);
  }
  for(const [slot,rows] of out)out.set(slot,rows.sort((a,b)=>b.catalogScore-a.catalogScore||Number(a.id)-Number(b.id)).slice(0,limit));
@@ -1210,6 +1234,7 @@ function referenceCatalogAudit(spec,sets,data){
    else if(catalogRoleReason(spec.id,item))reason=catalogRoleReason(spec.id,item);
    else if(catalogPreRaidReason(item))reason=catalogPreRaidReason(item);
    else if(!catalogSourceRecorded(item))reason="來源未確認、數值推定或資料衝突";
+   else if(catalogAvailabilityReason(item))reason=catalogAvailabilityReason(item);
    else if(ref.suffix||ref.randomSuffix)reason="隨機詞綴需核對實際屬性，不能以無詞綴物品計分";
    else if(seen.has(String(item.id))||questChoiceConflicts(item.id,seen))reason="重複、唯一群組或任務互斥";
    if(item&&!reason)seen.add(String(item.id));
@@ -1232,7 +1257,7 @@ function catalogLegacyReview(spec,slots,data,profile="theory"){
    const check=candidateCatalogCheck(x,record);
    const fresh=catalogRecordCard(record,position,data,"客戶端統一屬性欄位");
    const mismatch=check.differences.length>0;
-   return [{...x,...fresh,name:x.name||fresh.name,slot:x.slot,type:fresh.type,url:x.url,source:x.source||fresh.source,acquisition:[...new Set([...(String(x.acquisition||"").split(/\s+/).filter(Boolean)),...(String(fresh.acquisition||"").split(/\s+/).filter(Boolean))])].join(" "),bond:x.bond||fresh.bond,externalCandidate:x.externalCandidate,priority:x.priority,rank:x.rank,review:x.review||"",note:[x.note,mismatch?"舊版 "+check.differences.map(v=>v.label+" "+v.old+"→"+v.current).join("、")+"；已改用客戶端欄位，非實戰BiS。":"已統一使用客戶端數值欄位；未計套裝及特殊效果。"].filter(Boolean).join("｜"),catalogMismatch:mismatch,catalogVerified:true}];
+   return [{...x,...fresh,name:x.name||fresh.name,slot:x.slot,type:fresh.type,url:x.url,source:fresh.source||x.source,acquisition:[...new Set([...(String(x.acquisition||"").split(/\s+/).filter(Boolean)),...(String(fresh.acquisition||"").split(/\s+/).filter(Boolean))])].join(" "),bond:x.bond||fresh.bond,externalCandidate:x.externalCandidate,priority:x.priority,rank:x.rank,review:x.review||catalogAvailabilityReason(record),note:[x.note,mismatch?"舊版 "+check.differences.map(v=>v.label+" "+v.old+"→"+v.current).join("、")+"；已改用客戶端欄位，非實戰BiS。":"已統一使用客戶端數值欄位；未計套裝及特殊效果。"].filter(Boolean).join("｜"),catalogMismatch:mismatch,catalogVerified:true}];
   }));
  }
  return out;
@@ -1325,7 +1350,7 @@ function catalogRecordCard(item,position,data,source){
  const stats=Object.fromEntries(Object.entries(gearStatNames).filter(([k])=>Number.isFinite(Number(item[k]))&&Number(item[k])!==0).map(([k,v])=>[catalogWeightFields[k]||v,Number(item[k])]));
  const wm={};if(item.item_class==="Weapon"){if(Number(item.dps)>0&&!Number(item.dps_approx))wm["每秒傷害"]=String(item.dps);if(Number(item.speed)>0)wm["速度（秒）"]=String(item.speed);if(Number(item.min_damage)>0&&Number(item.max_damage)>0)wm["傷害範圍"]=item.min_damage+"–"+item.max_damage;}
  const tags=gearCatalogTags(item);
- return {id:String(item.id),name:String(item.name||"物品 "+item.id),url:"https://www.wowhead.com/forever/tw/item="+item.id,slot:position,type:gearType(item),stats,wm,source:item.source_summary||tags.join("、")+"（詳細出處待核）",sourceRefs:item.verifiedSources||[],availability:item.availability||"",note:source+"；未計全部套裝、觸發、循環、陣營及命中門檻。",evidence:"客戶端 "+data.meta.client_build+"；來源文字不等於當前可取得",rank:0,review:"",catalogCandidate:true,catalogVerified:true,acquisition:tags.join(" "),bond:item.bonding||"",effects:item.effects||"",otherStats:item.other_stats||"",setName:item.item_set||""};
+ return {id:String(item.id),name:String(item.name||"物品 "+item.id),url:"https://www.wowhead.com/forever/tw/item="+item.id,slot:position,type:gearType(item),stats,wm,source:item.source_summary||tags.join("、")+"（詳細出處待核）",sourceRefs:item.verifiedSources||[],availability:item.availability||"",note:source+"；未計全部套裝、觸發、循環、陣營及命中門檻。",evidence:"客戶端 "+data.meta.client_build+"；"+(item.releaseEvidence?"現階段取得證據類型："+item.releaseEvidence:"來源文字不等於當前可取得"),rank:0,review:catalogAvailabilityReason(item),catalogCandidate:true,catalogVerified:true,acquisition:tags.join(" "),bond:item.bonding||"",effects:item.effects||"",otherStats:item.other_stats||"",setName:item.item_set||""};
 }
 // The optimizer must use the entire eligible pool for the selected position,
 // not a shortlist computed with saved or default weights.
@@ -1962,10 +1987,10 @@ function audit(){
  const q=inp("搜尋裝備、部位、來源或物品 ID（可用空格分隔）"),mode=select([["all","全部部位"],["missing","僅顯示缺資料候選"]]),acq=select([["","全部取得方式"],["聲望","聲望"],["世界掉落","世界掉落"],["製作","專業製作"],["裝綁","裝備綁定／拍賣場"],["任務","任務"],["商人","商人／兌換"],["其他","其他（含副本）"]]),out=node("div");acq.id="gt-acquisition-filter";acq.setAttribute("aria-label","取得方式");
  const saved=savedModel(spec.id),model=auditCandidateModel(spec,saved,epReferenceData);
  const workspace=node("div",undefined,"gt-build-workspace"),left=node("section",undefined,"gt-build-column"),right=node("section",undefined,"gt-build-column"),gearScroll=node("div",undefined,"gt-gear-scroll"),gearFilters=node("div",undefined,"gt-gear-filters"),jump=select([["","跳至裝備部位"]]),compact=select([["full","完整屬性"],["compact","精簡裝備列表"]]);
- const caster=casterDpsSpec(spec.id),catalogStatus=node("p",casterCatalogData?"客戶端目錄已核對舊候選；不同來源或數值有衝突的物品不作首選。":"正在核對客戶端目錄；目前為舊候選，並非已驗證 BiS。","gt-muted gt-all-catalog-status"),casterStatus=node("p",casterCatalogData?"全來源輸出裝候選已重新計算｜客戶端 "+casterCatalogData.meta.client_build+"｜排除治療專用物品 "+casterCatalogData.items.filter(x=>casterHealingGear(x)).length+" 件（全目錄統計）。":"正在核對全來源裝備；舊版法系 BiS 已停用，不以治療裝補空欄。","gt-muted gt-caster-catalog-status");
+ const caster=casterDpsSpec(spec.id),catalogStatus=node("p",casterCatalogData?"目前台服團本前（首批12/10開放）；僅具現階段取得證據且數值無衝突的物品列入首選。缺證據保留研究，不補假BiS。":"正在核對客戶端目錄；目前為舊候選，並非已驗證 BiS。","gt-muted gt-all-catalog-status"),casterStatus=node("p",casterCatalogData?"全來源輸出裝候選已重新計算｜客戶端 "+casterCatalogData.meta.client_build+"｜排除治療專用物品 "+casterCatalogData.items.filter(x=>casterHealingGear(x)).length+" 件（全目錄統計）。":"正在核對全來源裝備；舊版法系 BiS 已停用，不以治療裝補空欄。","gt-muted gt-caster-catalog-status");
  catalogStatus.dataset.state=casterCatalogData?"ready":"loading";if(caster)casterStatus.dataset.state=casterCatalogData?"ready":"loading";
  const profile=activeBisProfile();
- const bisProfile=select([["theory","理論最佳 BiS（不計成本）"],["budget","平民配裝（取得難度篩選）"]]);bisProfile.value=profile;bisProfile.id="gt-bis-profile";bisProfile.setAttribute("aria-label","BiS 推薦標準");
+ const bisProfile=select([["theory","當前階段理論 BiS（不計成本）"],["budget","當前階段平民配裝"]]);bisProfile.value=profile;bisProfile.id="gt-bis-profile";bisProfile.setAttribute("aria-label","BiS 推薦標準");
  bisProfile.addEventListener("change",()=>{try{localStorage.setItem("gt-bis-profile-v1",bisProfile.value);}catch(e){}show("audit");});
  const candidateSlots=caster?casterCatalogSlots(spec,casterCatalogData,model?.weights,12,profile):expandCandidateSlots(spec,profile);
  const compare=(a,b)=>Number(!!a.review)-Number(!!b.review)||(model?(Number(a.model.incomplete)-Number(b.model.incomplete)||(!a.model.incomplete&&!b.model.incomplete?b.model.total-a.model.total:0)):0)||Number(!!b.priority)-Number(!!a.priority)||(a.rank||999)-(b.rank||999);

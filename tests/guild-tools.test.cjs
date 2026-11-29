@@ -123,7 +123,7 @@ const restored=new Function("localStorage",section("const rogueProfiles=","funct
 for(const id of ["spec-26","spec-27"]){assert.equal(restored.buildFor(id),"feral_onehand");assert.equal(restored.skillGate(id,{slot:"主手",type:"單手錘"}),"");assert.ok(restored.skillGate(id,{slot:"主手",type:"雙手錘"}));}
 console.log("PASS: feral alternative builds persist after reload");
 
-const expansion=new Function(section("const rogueProfiles=","function syncWeaponCards")+section("const expandedGear=","let gearCatalogPromise=")+section("function catalogHitZeroEligible(","function catalogHitEquipment(")+";return {expandedGear,expandCandidateSlots,gearCatalogEligible,gearCatalogTags,gearClassIndex,gearType,catalogDiff,catalogWeightScore,catalogWeightCoverage,catalogSameSlot,catalogCandidateFilter,catalogSourceRecorded,normalizeGearCatalog,validGearCatalog,catalogSlotCheck,candidateCatalogPosition,catalogHasSpecial,catalogPlanSourceAllowed,catalogArmorPlan,catalogSetPools,catalogSetOptions,catalogSetAlternative,catalogSetCounts,catalogSetTradeoff,catalogPlanText,catalogWeaponPlan,catalogWeaponScore,catalogRankableWeights,catalogPositionRankScore,catalogPositionCompare,casterCatalogSlots,casterHealingGear,catalogPreRaidReason,catalogRoleReason,referenceCatalogIndex,resolveReferenceItem,referenceCatalogAudit,catalogLegacyReview,catalogDefaultWeights,catalogEpWeights,catalogEpVariant,catalogOptimizerRows,catalogSupplementSlots,catalogEffectReview,catalogEffectCandidates,catalogWeaponEffectKind,catalogWeaponEffectRows,catalogVerifiedMace,catalogFactionReason,catalogBudgetReason,catalogProfileAllows,questChoiceGroup,questChoiceConflicts,effectiveGearWeights,omittedFeralWeights,feralDpsReady,weaponHandProfile,omittedRoleWeaponWeights,candidateCatalogCheck,acquisitionMatches,allowed,buildChoice};")();
+const expansion=new Function(section("const rogueProfiles=","function syncWeaponCards")+section("const expandedGear=","let gearCatalogPromise=")+section("function catalogHitZeroEligible(","function catalogHitEquipment(")+";return {expandedGear,expandCandidateSlots,gearCatalogEligible,gearCatalogTags,gearClassIndex,gearType,catalogDiff,catalogWeightScore,catalogWeightCoverage,catalogSameSlot,catalogCandidateFilter,catalogSourceRecorded,normalizeGearCatalog,validGearCatalog,catalogSlotCheck,candidateCatalogPosition,catalogHasSpecial,catalogPlanSourceAllowed,catalogArmorPlan,catalogSetPools,catalogSetOptions,catalogSetAlternative,catalogSetCounts,catalogSetTradeoff,catalogPlanText,catalogWeaponPlan,catalogWeaponScore,catalogRankableWeights,catalogPositionRankScore,catalogPositionCompare,casterCatalogSlots,casterHealingGear,catalogPreRaidReason,catalogApplyAvailability,catalogAvailabilityReason,catalogRoleReason,referenceCatalogIndex,resolveReferenceItem,referenceCatalogAudit,catalogLegacyReview,catalogDefaultWeights,catalogEpWeights,catalogEpVariant,catalogOptimizerRows,catalogSupplementSlots,catalogEffectReview,catalogEffectCandidates,catalogWeaponEffectKind,catalogWeaponEffectRows,catalogVerifiedMace,catalogFactionReason,catalogBudgetReason,catalogProfileAllows,questChoiceGroup,questChoiceConflicts,effectiveGearWeights,omittedFeralWeights,feralDpsReady,weaponHandProfile,omittedRoleWeaponWeights,candidateCatalogCheck,acquisitionMatches,allowed,buildChoice};")();
 const cat={id:"spec-26",slots:new Map([["主手 / 單手武器",[]],["雙手武器",[]],["戒指1",[]],["戒指2",[]],["胸部",[]]])};
 const catSlots=expansion.expandCandidateSlots(cat);
 assert.equal(catSlots.get("雙手武器").find(x=>x.id==="19323").wm["每秒傷害"],"56.5");
@@ -1565,3 +1565,24 @@ assert.equal(expansion.catalogOptimizerRows(hitSpec,optHit,"頭部",hitWeights,"
 assert.ok(expansion.catalogOptimizerRows(hitSpec,optHit,"頭部",hitWeights,"theory",{base:-1,cap:20})[0].optimizerScore.incomplete);
 assert.ok(expansion.catalogOptimizerRows(hitSpec,optHit,"頭部",hitWeights,"theory",{base:0,cap:NaN})[0].optimizerScore.incomplete);
 console.log("PASS: full catalog optimizer hit rating cap, zero cap, overcap, invalid inputs, no percentage conversion");
+
+// Production catalog admission: live acquisition evidence is separate from client stats and Classic source text.
+const phaseFixture={id:99001,name:"Unknown future item",source_summary:"Drop in dungeon",source_types:["drop"],item_class:"Armor",slot:"Head",subclass:"Plate",strength:100};
+for(const v of [{available:false},{is_obtainable:"false"},{release_phase:2},{phase:"Phase 3"},{availability_status:"not released"},{source_summary:"地深獸穴"},{source_summary:"海加爾山之巔"},{source_summary:"奧妮克希亞巢穴"},{required_materials:["Malleable Essence of Nature"]},{source_status:"drop unconfirmed"}])assert.ok(expansion.catalogPreRaidReason({...phaseFixture,...v}));
+const uncertain=expansion.catalogApplyAvailability(phaseFixture,true);
+assert.ok(expansion.catalogAvailabilityReason(uncertain));
+assert.equal(expansion.catalogPlanSourceAllowed(uncertain),false);
+const currentMace=expansion.catalogApplyAvailability(expansion.catalogVerifiedMace({}),true);
+assert.equal(expansion.catalogAvailabilityReason(currentMace),"");
+assert.ok(expansion.catalogPlanSourceAllowed(currentMace));
+const knownWorld=expansion.catalogApplyAvailability({id:2244,name:"Krol Blade",source_summary:"World drop",source_types:["world_drop"],bonding:"Binds when equipped"},true);
+assert.equal(expansion.catalogAvailabilityReason(knownWorld),"");
+assert.ok(expansion.catalogPlanSourceAllowed(knownWorld));
+assert.equal(expansion.catalogPlanSourceAllowed(knownWorld,{profile:"budget"}),false);
+assert.ok(expansion.catalogAvailabilityReason(expansion.catalogApplyAvailability({...knownWorld,availability_status:"unreleased"},true)));
+assert.ok(expansion.catalogAvailabilityReason(expansion.catalogApplyAvailability({...knownWorld,id:99999},true)));
+assert.ok(expansion.catalogAvailabilityReason(expansion.catalogApplyAvailability({...phaseFixture,name:"Lionheart Helm",source_summary:"Crafted: Blacksmithing"},false)));
+const craftedEvidence=expansion.catalogApplyAvailability({...phaseFixture,name:"Lionheart Helm",source_summary:"Crafted: Blacksmithing",source_types:["crafted"]},true);
+assert.equal(expansion.catalogAvailabilityReason(craftedEvidence),"");
+assert.ok(expansion.catalogPlanSourceAllowed(craftedEvidence));
+console.log("PASS: phase exclusions, exact live item evidence, source corroboration, budget and duplicate-name safety");
