@@ -572,7 +572,7 @@ const jewelryExport=expansion.catalogPlanText({total:10},[1,2].map(id=>({slot:"�
 assert.ok(jewelryExport.includes("飾品 1｜")&&jewelryExport.includes("飾品 2｜"));
 console.log("PASS: 16/17 physical battle positions, two rings and trinkets, shared ranged/relic, no repeated featured IDs and numbered export");
 
-const combat=new Function(section("function questChoiceGroup(","function questSourceText(")+section("const combatPaths=","function combatLab(")+";return {combatEngineURL,simulatePriority,combatBestPriority,combatResult,combatPresetCases,combatTimelineText,combatPresetCommit,combatPhaseMetrics,combatDurationSweep,combatTimingSweep,combatSkillStats,combatNativeGroups,combatTargetSweep,combatObjective,combatCoverage,combatRole,combatMetric,combatEquipmentSpec,combatApplyEquipment,combatRequestPath,combatReadJSON,combatNativeActions,combatEquipmentRows,combatPlanEquipment,combatGearTrial,combatEquipmentDiff,combatScenarioRequest,combatResultPlayers,combatResultDelta,combatSnapshotValid,combatFailureLabel,combatGuildScenario,combatGuildKill,combatNativeTargetRows,combatGuildBatch,combatGuildCoverage,combatSetPlanPair,combatSetPairValidate,combatSetPairBatch};")();
+const combat=new Function(section("function questChoiceGroup(","function questSourceText(")+section("const combatPaths=","function combatLab(")+";return {combatEngineURL,simulatePriority,combatBestPriority,combatResult,combatPresetCases,combatTimelineText,combatPresetCommit,combatPhaseMetrics,combatDurationSweep,combatTimingSweep,combatSkillStats,combatNativeGroups,combatTargetSweep,combatObjective,combatCoverage,combatRole,combatMetric,combatEquipmentSpec,combatApplyEquipment,combatRequestPath,combatReadJSON,combatNativeActions,combatEquipmentRows,combatPlanEquipment,combatGearTrial,combatEquipmentDiff,combatScenarioRequest,combatResultPlayers,combatResultDelta,combatSnapshotValid,combatFailureLabel,combatGuildScenario,combatGuildKill,combatNativeTargetRows,combatGuildBatch,combatGuildCoverage,combatSetPlanPair,combatSetPairValidate,combatSetPairBatch,combatSetQueueValidate,combatSetQueueAdd,combatSetQueueBatch};")();
 for(let i=1;i<=28;i++)assert.match(combat.combatEngineURL("spec-"+i),/^https:\/\/www\.wowsims\.com\/forever\//);
 assert.equal(combat.combatEngineURL("spec-26"),"https://www.wowsims.com/forever/druid/feralcat/");
 assert.equal(combat.combatEngineURL("spec-27"),"https://www.wowsims.com/forever/druid/feralbear/");
@@ -1155,6 +1155,28 @@ assert.throws(()=>combat.combatSetPairValidate(setPairBad),/固定武器/);
 setPairBad.candidate.equipment.items[14].id=906;setPairBad.candidate.equipment.items[0].enchant=123;
 assert.throws(()=>combat.combatSetPairValidate(setPairBad),/附魔/);
 console.log("PASS: controlled set pair native batch, identical context and immutable character");
+const queueSecond=combat.combatSetPlanPair(setPairArmorA,[{slot:"頭部",item:{id:910}},...setPairArmorB.slice(1)],setPairWeapon,"同名");
+const queueFirst={...setPair,label:"同名"};
+const queue=combat.combatSetQueueAdd(combat.combatSetQueueAdd(null,queueFirst),queueSecond);
+assert.equal(queue.pairs.length,2);
+const queueBefore=JSON.stringify(queue),queueBatch=combat.combatSetQueueBatch(batchSource,"spec-1",queue);
+assert.equal(queueBatch.cases.length,9);
+assert.equal(combat.combatSetQueueBatch(batchSource,"spec-1",queue,["guild-50k"]).cases.length,3);
+for(let i=0;i<9;i+=3){
+ const rows=queueBatch.cases.slice(i,i+3),players=rows.map(x=>x.request.raid.parties[0].players[0]);
+ assert.deepEqual(players.map(p=>p.equipment.items[0].id),[901,904,910]);
+ assert.equal(new Set(rows.map(x=>x.name)).size,3);
+ for(const p of players){assert.equal(p.equipment.items[14].id,906);assert.ok(p.equipment.items.every(x=>!x.enchant&&!x.randomSuffix));assert.deepEqual({...p,equipment:null},{...players[0],equipment:null});}
+}
+assert.equal(JSON.stringify(queue),queueBefore);assert.equal(JSON.stringify(batchSource),batchBefore);
+assert.throws(()=>combat.combatSetQueueAdd(queue,queueFirst),/重複/);
+const differentBase=combat.combatSetPlanPair(setPairArmorB,setPairArmorA,setPairWeapon,"不同基準");
+assert.throws(()=>combat.combatSetQueueAdd(queue,differentBase),/基準不同/);
+let maxQueue=queue;
+for(let i=0;i<3;i++)maxQueue=combat.combatSetQueueAdd(maxQueue,combat.combatSetPlanPair(setPairArmorA,[{slot:"頭部",item:{id:920+i}},...setPairArmorB.slice(1)],setPairWeapon,"候選"+i));
+assert.equal(combat.combatSetQueueBatch(batchSource,"spec-1",maxQueue).cases.length,18);
+assert.throws(()=>combat.combatSetQueueAdd(maxQueue,queueFirst),/1–5/);
+console.log("PASS: multi-set queue deduplicates exact gear and keeps immutable shared baseline");
 assert.throws(()=>combat.combatGuildBatch(batchSource,"spec-1",[]));
 assert.throws(()=>combat.combatGuildBatch(batchSource,"spec-1",[{name:"原始配裝",mode:"one",equipment:batchGear}]));
 assert.throws(()=>combat.combatGuildBatch(batchSource,"spec-1",[{name:"原始配裝 ",mode:"one",equipment:batchGear}]),/方案名稱/);
