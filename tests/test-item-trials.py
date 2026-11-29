@@ -113,4 +113,23 @@ class Trials(unittest.TestCase):
         self.assertEqual(m.candidate_plans(req,"spec-1",[item(2),item(2)],[],meta,admitted_pair=True),[])
         self.assertEqual(m.candidate_plans(req,"spec-1",[item(1),item(2)],[],meta,admitted_pair=True)[0][0]["baseId"],1)
 
+    def test_admitted_weapon_pair_keeps_family_and_hand(self):
+        gear=[{} for _ in range(17)];gear[14]={"id":1,"enchant":7};gear[15]={"id":2,"enchant":9}
+        req={"raid":{"parties":[{"players":[{"equipment":{"items":gear},"rotation":{"type":"TypeAPL"}}]}]}}
+        index={str(i):[13,2,2,0,0,60] for i in range(1,8)}
+        index["6"]=[13,2,9,0,0,60];index["7"]=[13,3,2,0,0,60]
+        meta={"items":index,"setIds":{i:0 for i in index},"baselineItems":{i:["Weapon "+i,60,3,""] for i in index}}
+        def item(i,**kw):
+            return {"id":i,"item_class":"Weapon","allowedSpecs":["spec-10"],"allowedWeaponPositions":{"spec-10":["主手"]},"quality":3,**kw}
+        pool=[item(3,pinnedProcRate=1),item(4),item(6),item(7),item(5,nativeResearchOnly=True)]
+        rows=m.weapon_plans(req,"spec-10",pool,meta,per_slot=2,admitted_pair=True,research=[item(5,nativeResearchOnly=True)])
+        self.assertEqual(len(rows),1)
+        r,a,b=rows[0]
+        self.assertEqual((r["baseId"],r["itemId"],r["referenceItemId"]),(3,4,1))
+        self.assertTrue(r["admittedPair"]);self.assertTrue(r["specialControl"]);self.assertFalse(r["specialCandidate"])
+        ga=m.sets.player(a)["equipment"]["items"];gb=m.sets.player(b)["equipment"]["items"]
+        self.assertEqual([i for i in range(17) if ga[i]!=gb[i]],[14])
+        self.assertEqual(ga[15],gear[15]);self.assertEqual(gb[15],gear[15])
+        self.assertEqual(m.weapon_plans(req,"spec-10",[item(3)],meta,per_slot=2,admitted_pair=True,research=[item(5,nativeResearchOnly=True)]),[])
+
 if __name__=="__main__":unittest.main()

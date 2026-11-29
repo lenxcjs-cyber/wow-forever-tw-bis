@@ -92,7 +92,7 @@ def candidate_plans(request,sid,formal,research,metadata,limit=2,allow_set_loss=
         plans.append(((set_loss,key[0],0 if slot=="Trinket" else 1,key[1],pos),record,control,variant))
     return [(r,a,b) for _,r,a,b in sorted(plans,key=lambda x:x[0])[:limit]]
 
-def weapon_plans(request,sid,formal,metadata,limit=3,research=(),per_slot=1):
+def weapon_plans(request,sid,formal,metadata,limit=3,research=(),per_slot=1,admitted_pair=False):
     """Keep weapon family, hand configuration, rotation and all other slots fixed."""
     if not isinstance(metadata,dict):return []
     p=sets.player(request);gear=p.get("equipment",{}).get("items",[])
@@ -125,10 +125,10 @@ def weapon_plans(request,sid,formal,metadata,limit=3,research=(),per_slot=1):
         a,d=base;label=position(a,pos)
         if label is None:continue
         blocked=set(ids)-{old};pool=[]
-        for x in [*formal,*research]:
+        for x in [*formal,*([] if admitted_pair else research)]:
             tier=x.get("nativeResearchOnly") is True
             i=sets.num(x.get("id"))
-            if i<=0 or i==old or i in blocked or sets.quest_choice_conflict(i,blocked) or x.get("item_class")!="Weapon" or sets.num(x.get("estimated")) or x.get("required_reputation") or x.get("required_skill") or x.get("required_profession") or sid not in x.get("allowedSpecs",[]) or label not in x.get("allowedWeaponPositions",{}).get(sid,[]):continue
+            if i<=0 or (i==old and not admitted_pair) or i in blocked or (admitted_pair and tier) or sets.quest_choice_conflict(i,blocked) or x.get("item_class")!="Weapon" or sets.num(x.get("estimated")) or x.get("required_reputation") or x.get("required_skill") or x.get("required_profession") or sid not in x.get("allowedSpecs",[]) or label not in x.get("allowedWeaponPositions",{}).get(sid,[]):continue
             new=data(i)
             if not new:continue
             b,e=new
@@ -151,12 +151,18 @@ def weapon_plans(request,sid,formal,metadata,limit=3,research=(),per_slot=1):
             # highest level. This is sampling, not a performance prediction.
             other=min(remaining,key=lambda v:(v[0][1]==first[0][1],v[0][0],-v[2][1],v[0][3],v[0][4]))
             chosen.append(other);unique.add(sets.num(other[1]["id"]))
+        control_id=old;control_detail=d
+        if admitted_pair:
+            # Same weapon family/hand, both alternatives admitted. Do not
+            # let an unverified original weapon determine the local winner.
+            control_id=sets.num(first[1]["id"]);control_detail=first[2]
+            chosen=chosen[1:]
         for rank,(key,x,e) in enumerate(chosen):
             i=sets.num(x["id"])
             control=copy.deepcopy(request);variant=copy.deepcopy(request)
-            sets.player(control)["equipment"]["items"][pos]={"id":old}
+            sets.player(control)["equipment"]["items"][pos]={"id":control_id}
             sets.player(variant)["equipment"]["items"][pos]={"id":i}
-            row={"spec":sid,"slot":label,"position":pos,"baseId":old,"baseName":d[0],"itemId":i,"itemName":e[0],"researchCandidate":key[0],"baseIlvl":d[1],"itemIlvl":e[1],"weaponTrial":True,"specialCandidate":not key[1],"candidateIndex":rank+1}
+            row={"spec":sid,"slot":label,"position":pos,"baseId":control_id,"baseName":control_detail[0],"itemId":i,"itemName":e[0],"researchCandidate":key[0],"baseIlvl":control_detail[1],"itemIlvl":e[1],"weaponTrial":True,"specialCandidate":not key[1],"candidateIndex":rank+1,"admittedPair":admitted_pair,"referenceItemId":old if admitted_pair else None,"specialControl":not first[0][1] if admitted_pair else None}
             plans.append((rank,pos,row,control,variant))
     # Give each occupied weapon position its first trial before any second.
     return [(row,a,b) for _,_,row,a,b in sorted(plans,key=lambda v:v[:2])[:limit]]
@@ -190,7 +196,7 @@ def run(cli,root,site):
     for n in range(1,29):
         sid="spec-"+str(n)
         if sid in mod.HEALERS:continue
-        best=[];best_weapons=[];best_pairs=[];fallback=[];diagnostic={};requests=0
+        best=[];best_weapons=[];best_pairs=[];best_weapon_pairs=[];fallback=[];diagnostic={};requests=0
         for c in snapshot.get("cases",[]):
             file=c.get("requestFile")
             if c.get("spec")!=sid or c.get("scenario")!="guild-boss" or not isinstance(file,str) or not file.startswith("combat-requests/"+sid+"-") or ".." in file:continue
@@ -200,17 +206,20 @@ def run(cli,root,site):
                 reserve=candidate_plans(request,sid,formal,research,metadata,limit=3,allow_set_loss=True) if not plans else []
                 weapons=weapon_plans(request,sid,formal,metadata,limit=5,per_slot=2,research=[x for x in research if x.get("nativeResearchOnly") is True])
                 pairs=candidate_plans(request,sid,formal,[],metadata,limit=3,allow_set_loss=True,admitted_pair=True)
-                for row,a,b in plans+weapons+reserve+pairs:row.update(scenario="guild-boss",baseLabel=c.get("label"),researchOnly=True)
+                weapon_pairs=weapon_plans(request,sid,formal,metadata,limit=3,per_slot=2,admitted_pair=True)
+                for row,a,b in plans+weapons+reserve+pairs+weapon_pairs:row.update(scenario="guild-boss",baseLabel=c.get("label"),researchOnly=True)
                 if len(pairs)>len(best_pairs):best_pairs=pairs
+                if len(weapon_pairs)>len(best_weapon_pairs):best_weapon_pairs=weapon_pairs
                 if len(reserve)>len(fallback):fallback=reserve
                 if len(plans)>len(best) or len(plans)==len(best) and sum(not x[0]["researchCandidate"] for x in plans)>sum(not x[0]["researchCandidate"] for x in best):best=plans
                 if len(weapons)>len(best_weapons) or len(weapons)==len(best_weapons) and sum(x[0]["specialCandidate"] for x in weapons)>sum(x[0]["specialCandidate"] for x in best_weapons):best_weapons=weapons
             except (ValueError,TypeError,KeyError,OSError):continue
         if not best:best=fallback
-        planning.append({"spec":sid,"requests":requests,"armorPlans":len(best)+len(best_pairs),"admittedPairPlans":len(best_pairs),"weaponPlans":len(best_weapons),"setLossPlans":sum(x[0].get("setLoss") is True for x in best),"rejections":diagnostic})
+        planning.append({"spec":sid,"requests":requests,"armorPlans":len(best)+len(best_pairs),"admittedPairPlans":len(best_pairs)+len(best_weapon_pairs),"admittedWeaponPairPlans":len(best_weapon_pairs),"weaponPlans":len(best_weapons)+len(best_weapon_pairs),"setLossPlans":sum(x[0].get("setLoss") is True for x in best),"rejections":diagnostic})
         # Interleave weapon and armor comparisons rather than crowding out either family.
-        for j in range(max(len(best),len(best_weapons),len(best_pairs))):
+        for j in range(max(len(best),len(best_weapons),len(best_pairs),len(best_weapon_pairs))):
             if j<len(best_pairs):jobs.append(best_pairs[j])
+            if j<len(best_weapon_pairs):jobs.append(best_weapon_pairs[j])
             if j<len(best):jobs.append(best[j])
             if j<len(best_weapons):jobs.append(best_weapons[j])
     # Round-robin specs within the shared time budget.
@@ -256,6 +265,6 @@ def run(cli,root,site):
             row["error"]=mod.failure_kind(e)
         rows.append(row);save(False)
     save(len(rows)==len(jobs))
-    print("Item trial results:",json.dumps({"planned":len(jobs),"success":sum("variant" in r and not r.get("error") for r in rows),"failed":sum(bool(r.get("error")) for r in rows),"attempted":len(rows),"reusedControls":cache_hits,"admittedPairSuccess":sum(r.get("admittedPair") is True and "variant" in r and not r.get("error") for r in rows),"weaponPlanned":sum(j[0].get("weaponTrial") is True for j in jobs),"weaponSuccess":sum(r.get("weaponTrial") is True and "variant" in r and not r.get("error") for r in rows),"weaponSpecs":sorted({r["spec"] for r in rows if r.get("weaponTrial") is True and "variant" in r and not r.get("error")})}),flush=True)
+    print("Item trial results:",json.dumps({"planned":len(jobs),"success":sum("variant" in r and not r.get("error") for r in rows),"failed":sum(bool(r.get("error")) for r in rows),"attempted":len(rows),"reusedControls":cache_hits,"admittedPairSuccess":sum(r.get("admittedPair") is True and "variant" in r and not r.get("error") for r in rows),"admittedWeaponPairSuccess":sum(r.get("admittedPair") is True and r.get("weaponTrial") is True and "variant" in r and not r.get("error") for r in rows),"weaponPlanned":sum(j[0].get("weaponTrial") is True for j in jobs),"weaponSuccess":sum(r.get("weaponTrial") is True and "variant" in r and not r.get("error") for r in rows),"weaponSpecs":sorted({r["spec"] for r in rows if r.get("weaponTrial") is True and "variant" in r and not r.get("error")})}),flush=True)
 
 if __name__=="__main__":run(*sys.argv[1:])
