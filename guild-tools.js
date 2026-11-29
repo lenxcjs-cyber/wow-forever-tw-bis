@@ -3217,6 +3217,10 @@ function nativeWeaponVariants(before,after,meta,id=""){
   catch(e){skipped.push(name+"："+e.message);}
  }
  for(const g of groups)addVariant(g,g.length===2?"主副手整組轉換":g[0]===14?(isTwo(b)?"只換雙手武器":"只換主手"):g[0]===15?"只換副手":"只換遠程／聖物");
+ // When all three weapon slots change, isolate the combined melee result
+ // from the ranged stat stick. This also salvages a legal hand exchange
+ // when both individual swaps would duplicate an equipped weapon.
+ if(groups.length===3)addVariant([14,15],"主副手整組變更（保留遠程／聖物）");
  if(groups.length>1)addVariant([14,15,16],"全部武器欄變更");
  if(!variants.length)throw Error(skipped.join("；")||"沒有合法的武器候選");
  return {variants,skipped};
