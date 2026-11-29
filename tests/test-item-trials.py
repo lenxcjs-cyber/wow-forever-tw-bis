@@ -180,4 +180,20 @@ class Trials(unittest.TestCase):
         draft["slots"][0]["originalId"]=1;draft["slots"][0]["status"]="unresolved"
         self.assertIsNone(m.seed_comparison_requests(req,draft))
 
+    def test_draft_can_use_verified_set_pieces_but_not_in_single_scatter_trial(self):
+        gear=[{} for _ in range(17)];gear[0]={"id":1};gear[2]={"id":2};gear[4]={"id":5}
+        req={"raid":{"parties":[{"players":[{"equipment":{"items":gear},"rotation":{"type":"TypeAPL"}}]}]}}
+        meta={"items":{"1":[1,0,0,2,0,60],"2":[3,0,0,2,0,60],"3":[1,0,0,2,0,60],"4":[3,0,0,2,0,60],"5":[5,0,0,2,0,60]},"setIds":{"1":0,"2":0,"3":9,"4":9,"5":0},"baselineItems":{"1":["Old head",60,3,""],"2":["Old shoulder",60,3,""],"3":["Set head",60,3,"Fixture"],"4":["Set shoulder",60,3,"Fixture"],"5":["Old chest",60,3,""]}}
+        def item(i,slot):return {"id":i,"item_class":"Armor","slot":slot,"subclass":"Leather","source_summary":"fixture","allowedSpecs":["spec-1"]}
+        formal=[item(3,"Head"),item(4,"Shoulder")]
+        self.assertEqual(m.candidate_plans(req,"spec-1",formal,[],meta),[])
+        draft=m.admitted_seed(req,"spec-1",formal,meta)
+        self.assertEqual(draft["admitted"],2)
+        self.assertEqual([x["id"] for x in draft["slots"]],[3,4,5])
+        self.assertEqual([x["setName"] for x in draft["slots"]],["Fixture","Fixture",""])
+        self.assertEqual(draft["slots"][-1]["reason"],"no-admitted-slot-candidate")
+        a,b=m.seed_comparison_requests(req,draft)
+        self.assertEqual(m.sets.player(b)["equipment"]["items"][0],{"id":3})
+        self.assertEqual(m.sets.player(b)["equipment"]["items"][2],{"id":4})
+
 if __name__=="__main__":unittest.main()

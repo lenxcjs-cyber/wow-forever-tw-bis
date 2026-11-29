@@ -255,7 +255,20 @@ def admitted_seed(request,sid,formal,metadata,trial_rows=()):
     def compatible(pos,i):
         other={x["id"] for j,x in enumerate(gear) if j!=pos and x.get("id")}|{x["id"] for x in swaps}
         return admitted(pos,i) and i not in other and not sets.quest_choice_conflict(i,other)
-    statuses={}
+    def armor_draft_options(pos,old):
+        # Unlike a single-scatter trial, a positional draft may contain set
+        # pieces. Their thresholds are checked in the subsequent full sim.
+        base=details.get(str(old))
+        if not isinstance(base,list) or len(base)!=4 or type(base[1]) is not int:return []
+        options=[]
+        for i,x in formal_by_id.items():
+            if i==old or not compatible(pos,i) or not sets.eligible(x,cls):continue
+            d=details.get(str(i));setid=metadata.get("setIds",{}).get(str(i))
+            if not isinstance(d,list) or len(d)!=4 or type(d[1]) is not int or d[1]<=0 or not isinstance(d[3],str) or type(setid) is not int or setid<0 or bool(setid)!=bool(d[3].strip()):continue
+            # Coverage draft only; item level is not a DPS prediction.
+            options.append((abs(d[1]-base[1]),-sets.num(x.get("quality")),i))
+        return [i for _,_,i in sorted(options)]
+    statuses={};reasons={}
     for pos,old in enumerate(original):
         if not old:continue # empty offhand with two-hander is not a missing item
         current_ok=admitted(pos,old)
@@ -273,19 +286,23 @@ def admitted_seed(request,sid,formal,metadata,trial_rows=()):
             # Re-plan against already chosen slots, so duplicate/exclusive
             # gear cannot be silently selected. No estimated/research pool.
             if pos<14:
-                options=candidate_plans(req,sid,list(formal_by_id.values()),[],metadata,limit=14,allow_set_loss=True)
+                options=armor_draft_options(pos,old)
             else:
-                options=weapon_plans(req,sid,list(formal_by_id.values()),metadata,limit=3)
-            options=[r for r,_,_ in options if r["position"]==pos and compatible(pos,r["itemId"])]
-            chosen=options[0]["itemId"] if options else old
+                options=[r["itemId"] for r,_,_ in weapon_plans(req,sid,list(formal_by_id.values()),metadata,limit=3) if r["position"]==pos and compatible(pos,r["itemId"])]
+            chosen=options[0] if options else old
             statuses[pos]="unmeasured-candidate" if options else "unresolved"
+            if not options:
+                if pos>=14 and swaps:reasons[pos]="weapon-swap-fixed"
+                elif pos>=14:reasons[pos]="no-controlled-weapon-replacement"
+                elif any(admitted(pos,i) for i in formal_by_id):reasons[pos]="candidate-conflict-or-restriction"
+                else:reasons[pos]="no-admitted-slot-candidate"
         if chosen!=old:gear[pos]={"id":chosen}
     slots=[]
     for pos,entry in enumerate(gear):
         i=entry.get("id",0)
         if not i:continue
         d=details.get(str(i),[])
-        slots.append({"position":pos,"slot":label(pos,i),"id":i,"name":d[0] if d else str(i),"originalId":original[pos],"status":statuses[pos]})
+        slots.append({"position":pos,"slot":label(pos,i),"id":i,"name":d[0] if d else str(i),"originalId":original[pos],"status":statuses[pos],"setName":d[3] if len(d)==4 else None,"reason":reasons.get(pos)})
     swap_ids=[x["id"] for x in swaps]
     # Swap equipment isn't replaced in this draft; unknown role/position
     # eligibility must not be upgraded just because an ID is globally admitted.
