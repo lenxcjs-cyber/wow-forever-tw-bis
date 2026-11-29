@@ -14,5 +14,8 @@ fs.writeFileSync("acquisition-research.json",JSON.stringify({format:"tomb-acquis
 console.log("Observed research records:",research.length);
 fs.writeFileSync("acquisition-coverage.json",JSON.stringify(report,null,2)+"\n");
 console.log("Acquisition coverage:",JSON.stringify({...report,specs:undefined}));
-for(const s of report.specs)console.log(s.spec,"eligible",s.theory,"budget",s.budget,"position categories",s.positions.length);
+for(const s of report.specs){
+ console.log(s.spec,"eligible",s.theory,"budget",s.budget,"position categories",s.positions.length);
+ console.log(s.spec,"all-build union",s.anyBuildTheory,"budget",s.anyBuildBudget,"variants",JSON.stringify(s.variants.map(v=>({build:v.build,theory:v.theory,budget:v.budget,positions:v.positions.length,budgetPositions:v.budgetPositions.length}))));
+}
 if(process.env.GITHUB_STEP_SUMMARY)fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,"### Current-phase acquisition coverage (not full BiS)\n\nCatalog: "+report.total+"; observed item IDs: "+report.observedItemIds+"; matched IDs: "+report.observedCatalogMatches+"; admitted: "+report.theory+"; budget: "+report.budget+"\n\n| Spec | Theory | Budget | Position categories |\n|---|---:|---:|---:|\n"+report.specs.map(s=>"| "+s.spec+" | "+s.theory+" | "+s.budget+" | "+s.positions.length+" |").join("\n")+"\n");

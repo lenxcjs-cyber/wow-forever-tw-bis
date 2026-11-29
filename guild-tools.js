@@ -963,9 +963,30 @@ function catalogAcquisitionCoverage(data,snapshot=null){
  const kinds={},budgetExcluded={},observedExcluded={};for(const x of eligible){const k=x.releaseEvidence||"unclassified";kinds[k]=(kinds[k]||0)+1;const reason=catalogBudgetReason(x);if(reason)budgetExcluded[reason]=(budgetExcluded[reason]||0)+1;}
  const observed=catalogObservedIndex(snapshot),catalogIds=new Set(items.map(x=>String(x.id))),matched=[...observed.keys()].filter(id=>catalogIds.has(id)).length;
  for(const x of items){if(!observed.has(String(x.id))||catalogPlanSourceAllowed(x))continue;const reason=catalogObservedExclusion(x);observedExcluded[reason]=(observedExcluded[reason]||0)+1;}
- const specs=Array.from({length:28},(_,i)=>{const spec={id:"spec-"+(i+1)},positions=new Set();let theory=0,affordable=0;
- for(const item of eligible){if(catalogRoleReason(spec.id,item))continue;const slots=item.slot==="One-Hand"?[gearSlotNames[item.slot],"副手"]:[gearSlotNames[item.slot]];const usable=slots.filter(p=>p&&gearCatalogEligible(spec,item,data.prof,p));if(!usable.length)continue;theory++;if(catalogPlanSourceAllowed(item,{profile:"budget"}))affordable++;for(const p of usable)positions.add(p);}
- return {spec:spec.id,theory,budget:affordable,positions:[...positions].sort()};});
+ const budgetIds=new Set(budget.map(x=>String(x.id)));
+ const specs=Array.from({length:28},(_,i)=>{
+  const spec={id:"spec-"+(i+1)},previous=buildChoice[spec.id],had=Object.hasOwn(buildChoice,spec.id),defaultBuild=rogueProfiles[spec.id]?.[0]?.[0]||"general",unionTheory=new Set(),unionBudget=new Set();
+  const variants=[];
+  try{
+   for(const [key,label] of rogueProfiles[spec.id]||[[defaultBuild,defaultBuild]]){
+    // Audit every build independently, without persisting a browser selection.
+    buildChoice[spec.id]=key;
+    const positions=new Set(),budgetPositions=new Set();let theory=0,affordable=0;
+    for(const item of eligible){
+     if(catalogRoleReason(spec.id,item))continue;
+     const slots=item.slot==="One-Hand"?[gearSlotNames[item.slot],"副手"]:[gearSlotNames[item.slot]];
+     const usable=[...new Set(slots.filter(p=>p&&gearCatalogEligible(spec,item,data.prof,p)))];
+     if(!usable.length)continue;
+     const id=String(item.id);theory++;unionTheory.add(id);
+     for(const p of usable)positions.add(p);
+     if(budgetIds.has(id)){affordable++;unionBudget.add(id);for(const p of usable)budgetPositions.add(p);}
+    }
+    variants.push({build:key,label,theory,budget:affordable,positions:[...positions].sort(),budgetPositions:[...budgetPositions].sort()});
+   }
+  }finally{if(had)buildChoice[spec.id]=previous;else delete buildChoice[spec.id];}
+  const base=variants.find(x=>x.build===defaultBuild);
+  return {spec:spec.id,defaultBuild,theory:base.theory,budget:base.budget,positions:base.positions,budgetPositions:base.budgetPositions,anyBuildTheory:unionTheory.size,anyBuildBudget:unionBudget.size,variants};
+ });
  return {format:"tomb-acquisition-coverage/1",build:data.meta.client_build,total:items.length,observedItemIds:observed.size,observedCatalogMatches:matched,theory:eligible.length,budget:budget.length,budgetExcluded,observedExcluded,questRoutes:eligible.filter(x=>x.observedRoutes?.some(catalogQuestRouteHint)).length,dungeonRoutes:eligible.filter(x=>x.observedRoutes?.some(catalogDungeonRouteHint)||catalogCuratedDungeonBudget(x)).length,curatedDungeonObserved:eligible.filter(x=>!!catalogCuratedDungeon(x)).length,measuredRoutes:eligible.filter(x=>x.observedRoutes?.some(r=>catalogMeasuredRoute(r))).length,qualifiedMeasuredRoutes:eligible.filter(x=>x.observedRoutes?.some(r=>catalogMeasuredRoute(r)?.qualified)).length,rateAudit:snapshot?.rateAudit||null,kinds,specs};
 }
 function catalogSlotCheck(candidate,record){
