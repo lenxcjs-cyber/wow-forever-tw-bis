@@ -1473,3 +1473,15 @@ assert.equal(expansion.catalogEffectCandidates({id:"spec-2"},new Map(),procData)
 assert.ok(expansion.catalogEffectCandidates({id:"spec-2"},new Map(),procData).get("主手")[0].review);
 assert.equal(expansion.catalogWeaponEffectRows({id:"spec-20"},procData).length,0);
 console.log("PASS: verified AV mace and complete proc candidate enumeration for both hands");
+
+
+// Main BiS and combat gear use the same visible-card safety gate.
+const sharedCard=new Function("auditRoleReview","modelScore",section("function auditCandidateCard(","function auditCandidateModel(")+"return auditCandidateCard;")((id,x)=>x.bad?"職責不符":"",(x,w,h)=>({total:w.test+(h?.base||0)}));
+const sharedModel={weights:{test:2},hitBySlot:{腿部:{base:1}}};
+assert.equal(sharedCard("spec-12",{catalogVerified:true,bad:true},sharedModel,"腿部",true).review,"職責不符");
+assert.equal(sharedCard("spec-12",{catalogVerified:true},sharedModel,"腿部",true).model.total,3);
+assert.ok(sharedCard("spec-12",{catalogVerified:false},sharedModel,"腿部",true).review);
+assert.ok(sharedCard("spec-12",{catalogVerified:true},null,"腿部",true).review);
+assert.ok(sharedCard("spec-12",{catalogVerified:true},sharedModel,"腿部",false).review);
+assert.equal(sharedCard("spec-12",{catalogVerified:true,review:"效果待核"},sharedModel,"腿部",true).review,"效果待核");
+console.log("PASS: shared visible and combat candidate role and evidence gates");
