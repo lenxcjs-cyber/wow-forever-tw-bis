@@ -1,0 +1,12 @@
+"use strict";
+const fs=require("node:fs");
+const js=fs.readFileSync("guild-tools.js","utf8");
+function section(a,b){const start=js.indexOf(a),end=js.indexOf(b,start+a.length);if(start<0||end<0)throw Error("missing "+a);return js.slice(start,end);}
+const api=new Function(section("const rogueProfiles=","function syncWeaponCards")+section("const expandedGear=","let gearCatalogPromise=")+section("function catalogHitZeroEligible(","function catalogHitEquipment(")+";return {normalizeGearCatalog,catalogAcquisitionCoverage,validGearCatalog};")();
+const raw=JSON.parse(fs.readFileSync("gear-catalog.json","utf8")),snapshot=fs.existsSync("everloot-acquisition.json")?JSON.parse(fs.readFileSync("everloot-acquisition.json","utf8")):null;
+if(!api.validGearCatalog(raw))throw Error("invalid source catalog");
+const report=api.catalogAcquisitionCoverage(api.normalizeGearCatalog(raw,snapshot),snapshot);
+fs.writeFileSync("acquisition-coverage.json",JSON.stringify(report,null,2)+"\n");
+console.log("Acquisition coverage:",JSON.stringify({...report,specs:undefined}));
+for(const s of report.specs)console.log(s.spec,"eligible",s.theory,"budget",s.budget,"position categories",s.positions.length);
+if(process.env.GITHUB_STEP_SUMMARY)fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,"### Current-phase acquisition coverage (not full BiS)\n\nCatalog: "+report.total+"; observed item IDs: "+report.observedItemIds+"; matched IDs: "+report.observedCatalogMatches+"; admitted: "+report.theory+"; budget: "+report.budget+"\n\n| Spec | Theory | Budget | Position categories |\n|---|---:|---:|---:|\n"+report.specs.map(s=>"| "+s.spec+" | "+s.theory+" | "+s.budget+" | "+s.positions.length+" |").join("\n")+"\n");

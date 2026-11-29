@@ -125,6 +125,9 @@ jobs:
             rm -f everloot-acquisition.json
             echo "::warning::Everloot snapshot unavailable; existing acquisition evidence remains in force."
           fi
+      - name: Audit current-phase acquisition coverage across all 28 specs
+        run: |
+          if test -s gear-catalog.json; then node scripts/audit-acquisition.cjs; else echo "::warning::No local catalog for coverage report."; fi
       - name: Import official zhTW client names
         run: |
           dir="$RUNNER_TEMP/zh-tw-client"
