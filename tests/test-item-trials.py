@@ -24,6 +24,23 @@ class Trials(unittest.TestCase):
         m.sets.player(req)["enableItemSwap"]=True
         self.assertEqual(m.candidate_plans(req,"spec-1",[item(2)],[],meta),[])
 
+    def test_preserved_weapon_swap_armor_control(self):
+        gear=[{} for _ in range(17)];gear[0]={"id":1};gear[14]={"id":3}
+        swap=[{} for _ in range(17)];swap[14]={"id":4,"enchant":7}
+        p={"equipment":{"items":gear},"itemSwap":{"items":swap},"enableItemSwap":True,"rotation":{"type":"TypeAPL","priorityList":[{"action":{"itemSwap":{"swapSet":"Swap1"}}}]}}
+        req={"raid":{"parties":[{"players":[p]}]}}
+        meta={"items":{"1":[1,0,0,4,0,60],"2":[1,0,0,2,0,60],"3":[13,4,4,0,0,60],"4":[13,4,4,0,0,60]},"setIds":{"1":0,"2":0,"3":0,"4":0},"baselineItems":{"1":["Old",60,3,""],"2":["New",60,3,""],"3":["Main",60,3,""],"4":["Swap",60,3,""]}}
+        item={"id":2,"item_class":"Armor","slot":"Head","subclass":"Leather","source_summary":"fixture","allowedSpecs":["spec-1"]}
+        result=m.candidate_plans(req,"spec-1",[item],[],meta)
+        self.assertEqual(len(result),1)
+        r,a,b=result[0];self.assertTrue(r["preservedWeaponSwap"]);self.assertEqual(r["swapItemIds"],[4])
+        self.assertEqual(m.sets.player(a)["itemSwap"],p["itemSwap"])
+        self.assertEqual(m.sets.player(b)["itemSwap"],p["itemSwap"])
+        self.assertEqual(m.sets.player(a)["rotation"],m.sets.player(b)["rotation"])
+        self.assertEqual(m.weapon_plans(req,"spec-1",[],meta),[])
+        swap[0]={"id":2}
+        self.assertEqual(m.candidate_plans(req,"spec-1",[item],[],meta),[])
+
     def test_set_loss_fallback_is_separate(self):
         gear=[{} for _ in range(17)];gear[0]={"id":1,"enchant":7};gear[2]={"id":3}
         req={"raid":{"parties":[{"players":[{"equipment":{"items":gear},"rotation":{"type":"TypeAPL"}}]}]}}

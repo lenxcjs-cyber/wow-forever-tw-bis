@@ -6,6 +6,26 @@ sets=importlib.util.module_from_spec(loader);loader.loader.exec_module(sets)
 mod=sets.mod
 SLOT_TYPES=[1,2,3,4,5,6,7,8,9,10,11,11,12,12]
 
+def controlled_weapon_swap_items(player,metadata):
+    """Pinned engine supports one swap set. Preserve it, and never change its slots.
+    Only weapon-slot swaps are admitted for armor trials; unknown shapes fail closed."""
+    if not sets.batch.has_item_swap(player):return []
+    if "item_swap" in player or "enable_item_swap" in player:return None
+    swap=player.get("itemSwap")
+    if not isinstance(swap,dict) or set(swap)-{"items","prepullBonusStats"}:return None
+    rows=swap.get("items")
+    if not isinstance(rows,list) or len(rows)!=17 or any(not isinstance(x,dict) for x in rows):return None
+    index=metadata.get("items",{})
+    for pos,x in enumerate(rows):
+        if not x.get("id"):
+            if any(x.values()):return None
+            continue
+        if pos<14 or type(x["id"]) is not int or x["id"]<=0:return None
+        a=index.get(str(x["id"]))
+        if not isinstance(a,list) or len(a)<6 or a[0]!=(14 if pos==16 else 13):return None
+    if not any(x.get("id") for x in rows):return None
+    return [x for x in rows if x.get("id")]
+
 def candidate_plans(request,sid,formal,research,metadata,limit=2,allow_set_loss=False,diagnostics=None):
     """Keep all other equipment/APL fixed; optionally study removal of one worn set piece."""
     def note(key):
@@ -14,7 +34,10 @@ def candidate_plans(request,sid,formal,research,metadata,limit=2,allow_set_loss=
     p=sets.player(request)
     gear=p.get("equipment",{}).get("items",[])
     if len(gear)!=17 or any(not isinstance(x,dict) for x in gear):note("invalid_slot_count");return []
-    if sets.batch.has_item_swap(p):note("active_or_configured_item_swap");return []
+    swaps=controlled_weapon_swap_items(p,metadata)
+    if swaps is None:note("unsupported_item_swap");return []
+    if swaps:note("preserved_weapon_swap")
+    swap_ids={x["id"] for x in swaps}
     ids=[sets.num(x.get("id")) for x in gear if x.get("id")]
     if not sets.compatible_gear_ids(ids):note("duplicate_or_exclusive_baseline");return []
     index=metadata.get("items",{});setids=metadata.get("setIds",{});details=metadata.get("baselineItems",{})
@@ -36,7 +59,7 @@ def candidate_plans(request,sid,formal,research,metadata,limit=2,allow_set_loss=
             if old:note("set_or_unverified_baseline_slot")
             continue
         set_loss=bool(setids.get(str(old)))
-        blocked=set(ids)-{old}
+        blocked=(set(ids)-{old})|swap_ids
         pool=[]
         for tier,items in enumerate((formal,research)):
             for x in items:
@@ -53,7 +76,7 @@ def candidate_plans(request,sid,formal,research,metadata,limit=2,allow_set_loss=
         control=copy.deepcopy(request);variant=copy.deepcopy(request)
         sets.player(control)["equipment"]["items"][pos]={"id":old}
         sets.player(variant)["equipment"]["items"][pos]={"id":i}
-        record={"spec":sid,"slot":slot,"position":pos,"baseId":old,"baseName":base[0],"itemId":i,"itemName":d[0],"researchCandidate":bool(key[0]),"baseIlvl":base[1],"itemIlvl":d[1],"setLoss":set_loss,"removedSet":base[3] if set_loss else None,"removedSetId":setids.get(str(old)) if set_loss else None}
+        record={"spec":sid,"slot":slot,"position":pos,"baseId":old,"baseName":base[0],"itemId":i,"itemName":d[0],"researchCandidate":bool(key[0]),"baseIlvl":base[1],"itemIlvl":d[1],"setLoss":set_loss,"removedSet":base[3] if set_loss else None,"removedSetId":setids.get(str(old)) if set_loss else None,"preservedWeaponSwap":bool(swaps),"swapItemIds":sorted(swap_ids)}
         # Include trinkets early because their effects are not captured by panel stats.
         plans.append(((set_loss,key[0],0 if slot=="Trinket" else 1,key[1],pos),record,control,variant))
     return [(r,a,b) for _,r,a,b in sorted(plans,key=lambda x:x[0])[:limit]]
@@ -167,8 +190,18 @@ def run(cli,root,site):
                 raw=mod.invoke(cli,root,["sim","--infile",str(f)])
         metrics,duration,_=mod.direct_metrics(raw,sid,allow_zero=variant)
         if sid in mod.TANKS and not all(mod.finite(metrics.get(k)) for k in ("tps","dtps","death")):raise ValueError("Missing tank metrics")
-        gear=sets.player(req)["equipment"]["items"]
-        return {"metrics":metrics,"duration":duration,"iterations":raw["iterationsDone"],"requestFile":mod.write_request_file(site,sid,req),"unverifiedItemIds":sorted({sets.num(x.get("id")) for x in gear if x.get("id")}-allowed),**sets.set_trial_effect_coverage(gear,coverage,metadata)}
+        p=sets.player(req);gear=p["equipment"]["items"]
+        swaps=controlled_weapon_swap_items(p,metadata)
+        if swaps is None:raise ValueError("Unsupported swap during measurement")
+        all_items=gear+swaps
+        effect=sets.set_trial_effect_coverage(gear,coverage,metadata)
+        if swaps:
+            # Item/enchant omissions include the alternate weapons; set thresholds
+            # from a concatenated inventory are invalid, so report unknown there.
+            swap_effect=sets.set_trial_effect_coverage(all_items,coverage,metadata)
+            effect.update({k:swap_effect[k] for k in ("missingEffectItemIds","missingEffectEnchantIds")})
+            effect["missingSetThresholds"]=None
+        return {"metrics":metrics,"duration":duration,"iterations":raw["iterationsDone"],"requestFile":mod.write_request_file(site,sid,req),"unverifiedItemIds":sorted({sets.num(x.get("id")) for x in all_items if x.get("id")}-allowed),**effect}
     save(False)
     for row,a,b in jobs:
         if time.monotonic()-start>=300:break
