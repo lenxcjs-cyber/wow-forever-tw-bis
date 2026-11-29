@@ -1860,7 +1860,13 @@ assert.deepEqual(visible("all","9802"),[9802]);
 assert.deepEqual(visible("missing","9803",["9801"]),[9801,9803]);
 assert.equal(expansion.catalogWeaponEffectRows({id:"spec-2"},compareData,"theory",new Set([9803])).some(x=>x.item.id===9803),true);
 
-const missingCatalog=expansion.normalizeGearCatalog({items:[{...plainWeapon,engineMissingEffect:true},{...missingTextWeapon,engineMissingEffect:false}],prof:wp,meta:{client_build:"fixture"}},null,new Set([9803]));
+const missingInput={items:[{...plainWeapon,engineMissingEffect:true},{...missingTextWeapon,engineMissingEffect:false}],prof:wp,meta:{client_build:"fixture"}};
+const blockedMissingCatalog=expansion.normalizeGearCatalog(missingInput,null,new Set([9803]));
+assert.equal(blockedMissingCatalog.items.find(x=>x.id===9803).engineMissingEffect,true);
+assert.equal(expansion.catalogWeaponEffectRows({id:"spec-2"},blockedMissingCatalog).length,0,"missing effect cannot bypass release-evidence gate");
+// Isolate the classification/candidate test from the release admission gate.
+// A catalog without a client build is only a unit-test input, not a live catalog.
+const missingCatalog={...expansion.normalizeGearCatalog({...missingInput,meta:{}},null,new Set([9803])),meta:missingInput.meta};
 const ordinary=missingCatalog.items.find(x=>x.id===9802),missing=missingCatalog.items.find(x=>x.id===9803);
 assert.equal(ordinary.engineMissingEffect,false);
 assert.equal(missing.engineMissingEffect,true);
