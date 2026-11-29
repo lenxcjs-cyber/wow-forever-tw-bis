@@ -230,6 +230,67 @@ def combination_plans(rows,requests,allowed,metadata):
         if sid not in plans or len(changes)>len(plans[sid][0]["changes"]):plans[sid]=(rec,a,b)
     return list(plans.values())
 
+def admitted_seed(request,sid,formal,metadata,trial_rows=()):
+    """A positional draft, not a simulated optimum. Keep unresolved slots visible."""
+    req=copy.deepcopy(request);p=sets.player(req);gear=p.get("equipment",{}).get("items",[])
+    if len(gear)!=17 or any(not isinstance(x,dict) for x in gear):return None
+    original=[x.get("id",0) for x in gear]
+    if any(type(i) is not int or i<0 for i in original) or not sets.compatible_gear_ids([i for i in original if i]):return None
+    swaps=controlled_weapon_swap_items(p,metadata)
+    if swaps is None:return None
+    index=metadata.get("items",{});details=metadata.get("baselineItems",{})
+    formal_by_id={sets.num(x.get("id")):x for x in formal if sid in x.get("allowedSpecs",[]) and x.get("nativeResearchOnly") is not True}
+    def label(pos,i):
+        if pos<14:return sets.SLOTS[pos]
+        if pos==16:return "聖物" if index.get(str(i),[0,0,0,0,0])[4:5]==[6] else "遠程"
+        if pos==15:return "副手"
+        a=index.get(str(i),[])
+        return "雙手武器" if len(a)>1 and a[1]==4 else "主手"
+    def admitted(pos,i):
+        x=formal_by_id.get(i);a=index.get(str(i))
+        if not x or not isinstance(a,list) or len(a)<6:return False
+        if pos<14:return a[0]==SLOT_TYPES[pos] and sets.slot_matches(x,sets.SLOTS[pos])
+        return a[0]==(14 if pos==16 else 13) and label(pos,i) in x.get("allowedWeaponPositions",{}).get(sid,[])
+    def compatible(pos,i):
+        other={x["id"] for j,x in enumerate(gear) if j!=pos and x.get("id")}|{x["id"] for x in swaps}
+        return admitted(pos,i) and i not in other and not sets.quest_choice_conflict(i,other)
+    statuses={}
+    for pos,old in enumerate(original):
+        if not old:continue # empty offhand with two-hander is not a missing item
+        current_ok=admitted(pos,old)
+        # Pair evidence is local to the exact original request and slot.
+        tested=[]
+        for r in trial_rows:
+            if r.get("spec")!=sid or r.get("position")!=pos or r.get("referenceItemId")!=old:continue
+            winner=measured_winner(r)
+            if winner and (not current_ok or old in winner) and compatible(pos,winner[0]):tested.append(winner[0])
+        if len(set(tested))==1:
+            chosen=tested[0];statuses[pos]="local-winner"
+        elif current_ok:
+            chosen=old;statuses[pos]="retained-admitted"
+        else:
+            # Re-plan against already chosen slots, so duplicate/exclusive
+            # gear cannot be silently selected. No estimated/research pool.
+            if pos<14:
+                options=candidate_plans(req,sid,list(formal_by_id.values()),[],metadata,limit=14,allow_set_loss=True)
+            else:
+                options=weapon_plans(req,sid,list(formal_by_id.values()),metadata,limit=3)
+            options=[r for r,_,_ in options if r["position"]==pos and compatible(pos,r["itemId"])]
+            chosen=options[0]["itemId"] if options else old
+            statuses[pos]="unmeasured-candidate" if options else "unresolved"
+        if chosen!=old:gear[pos]={"id":chosen}
+    slots=[]
+    for pos,entry in enumerate(gear):
+        i=entry.get("id",0)
+        if not i:continue
+        d=details.get(str(i),[])
+        slots.append({"position":pos,"slot":label(pos,i),"id":i,"name":d[0] if d else str(i),"originalId":original[pos],"status":statuses[pos]})
+    swap_ids=[x["id"] for x in swaps]
+    # Swap equipment isn't replaced in this draft; unknown role/position
+    # eligibility must not be upgraded just because an ID is globally admitted.
+    unresolved_swap=[i for i in swap_ids if i not in formal_by_id]
+    return {"spec":sid,"slots":slots,"occupied":len(slots),"admitted":sum(x["status"]!="unresolved" for x in slots),"unresolvedSwapIds":unresolved_swap,"swapPositionReview":bool(swap_ids),"researchOnly":True}
+
 def run(cli,root,site):
     site=Path(site).resolve();root=Path(root).resolve();cli=Path(cli).resolve()
     def read(name):return json.loads((site/name).read_text(encoding="utf-8"))
@@ -278,10 +339,10 @@ def run(cli,root,site):
     # Round-robin specs within the shared time budget.
     jobs=round_robin_jobs(jobs)
     print("Item trial planning:",json.dumps(planning,ensure_ascii=False),flush=True)
-    rows=[];combos=[];combo_planned=0;start=time.monotonic();control_cache={};cache_hits=0
+    rows=[];combos=[];seeds=[];combo_planned=0;start=time.monotonic();control_cache={};cache_hits=0
     def save(finished):
         out=site/"item-trials.json";temp=out.with_suffix(".tmp")
-        temp.write_text(json.dumps({"format":"tomb-item-trials/1","commit":mod.COMMIT,"build":build,"finished":finished,"planned":len(jobs),"planning":planning,"trials":rows,"combinationPlanned":combo_planned,"combinations":combos},ensure_ascii=False,allow_nan=False),encoding="utf-8");temp.replace(out)
+        temp.write_text(json.dumps({"format":"tomb-item-trials/1","commit":mod.COMMIT,"build":build,"finished":finished,"planned":len(jobs),"planning":planning,"trials":rows,"combinationPlanned":combo_planned,"combinations":combos,"admittedSeeds":seeds},ensure_ascii=False,allow_nan=False),encoding="utf-8");temp.replace(out)
     def measure(req,sid,variant):
         with tempfile.TemporaryDirectory() as tmp:
             f=Path(tmp)/"request.json";f.write_text(json.dumps(req),encoding="utf-8")
@@ -332,6 +393,17 @@ def run(cli,root,site):
         except (OSError,ValueError,TypeError,KeyError,mod.subprocess.SubprocessError) as e:
             row["error"]=mod.failure_kind(e)
         combos.append(row);save(len(rows)==len(jobs))
+    # Publish one most-covered positional draft per spec, not an optimum.
+    best_seeds={}
+    for file,req in source_requests.items():
+        sid=file.split("/")[1].rsplit("-",1)[0]
+        draft=admitted_seed(req,sid,formal,metadata,[r for r in rows if r.get("sourceRequestFile")==file])
+        if not draft:continue
+        draft["sourceRequestFile"]=file
+        key=(draft["admitted"],-len(draft["unresolvedSwapIds"]),sum(x["status"]=="local-winner" for x in draft["slots"]))
+        if sid not in best_seeds or key>best_seeds[sid][0]:best_seeds[sid]=(key,draft)
+    seeds.extend(x[1] for x in best_seeds.values());save(len(rows)==len(jobs))
+    print("Admitted seed coverage:",json.dumps([{"spec":x["spec"],"admitted":x["admitted"],"occupied":x["occupied"],"unresolvedSwapIds":x["unresolvedSwapIds"]} for x in seeds]),flush=True)
     print("Combination trial results:",json.dumps({"planned":combo_planned,"attempted":len(combos),"successful":sum("variant" in r and not r.get("error") for r in combos)}),flush=True)
     print("Item trial results:",json.dumps({"planned":len(jobs),"success":sum("variant" in r and not r.get("error") for r in rows),"failed":sum(bool(r.get("error")) for r in rows),"attempted":len(rows),"reusedControls":cache_hits,"admittedPairSuccess":sum(r.get("admittedPair") is True and "variant" in r and not r.get("error") for r in rows),"admittedWeaponPairSuccess":sum(r.get("admittedPair") is True and r.get("weaponTrial") is True and "variant" in r and not r.get("error") for r in rows),"weaponPlanned":sum(j[0].get("weaponTrial") is True for j in jobs),"weaponSuccess":sum(r.get("weaponTrial") is True and "variant" in r and not r.get("error") for r in rows),"weaponSpecs":sorted({r["spec"] for r in rows if r.get("weaponTrial") is True and "variant" in r and not r.get("error")})}),flush=True)
 

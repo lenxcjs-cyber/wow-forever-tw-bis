@@ -1561,6 +1561,18 @@ function nativeItemTrialView(parent,id){
    if(!total)c.append(node("p",plan.requests?"沒有符合本次嚴格對照條件的候選組。":"沒有可用首領基準請求。","gt-stat-warning"));
   }
   if(data.finished===false)c.append(node("p","本批全專精單件試驗尚未全部執行；以下僅為已產出案例。","gt-stat-warning"));
+  if(Array.isArray(data.admittedSeeds)){
+   const seed=data.admittedSeeds.find(x=>x?.spec===id);
+   if(seed&&Array.isArray(seed.slots)){
+    const section=node("details");section.append(node("summary","當前版本逐部位研究配裝"));
+    section.append(node("p","取得初審覆蓋 "+seed.admitted+"／"+seed.occupied+" 個原有裝備欄位；未測候選不代表最佳，未核實裝備仍保留作為缺口。空欄不計入分母。","gt-stat-warning"));
+    const names={"local-winner":"本部位研究對照勝出","retained-admitted":"保留已初審裝備","unmeasured-candidate":"取得初審／尚未實測","unresolved":"仍缺合資格替換"};
+    for(const x of seed.slots){if(!Number.isSafeInteger(x.id)||x.id<=0||!Object.hasOwn(names,x.status))continue;const line=node("p",(gearSlotNames[x.slot]||x.slot)+"：");line.append(link(zhDisplay(x.name||String(x.id)),"https://www.wowhead.com/forever/tw/item="+x.id),node("span","｜"+names[x.status]));section.append(line);}
+    if(seed.swapPositionReview===true)section.append(node("p","原始戰鬥武器切換未改動；備用裝備手別與資格仍需驗證。","gt-stat-warning"));
+    if(Array.isArray(seed.unresolvedSwapIds)&&seed.unresolvedSwapIds.length)section.append(node("p","待核備用物品："+seed.unresolvedSwapIds.join("、"),"gt-stat-warning"));
+    c.append(section);
+   }
+  }
   if(Array.isArray(data.combinations)){
    const section=node("details");section.append(node("summary","多部位裝備聯合實戰比較"));
    section.append(node("p","同一原始角色請求中，合資格單件對照超出近似波動的勝出件共同穿戴，重新模擬與對照組比較，不加總單件收益。非全域最佳；其餘裝備仍可能待核。","gt-stat-warning"));

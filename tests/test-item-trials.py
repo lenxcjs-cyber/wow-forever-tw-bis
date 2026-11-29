@@ -151,4 +151,16 @@ class Trials(unittest.TestCase):
         rows[1]["variant"]=result(100)
         self.assertEqual(m.combination_plans(rows,{"same":req},{3,4,5,6},{}),[])
 
+    def test_admitted_seed_preserves_unknown_slots_and_avoids_duplicate(self):
+        gear=[{} for _ in range(17)];gear[0]={"id":1,"enchant":7};gear[10]={"id":2};gear[11]={"id":3};gear[14]={"id":4}
+        req={"raid":{"parties":[{"players":[{"equipment":{"items":gear},"rotation":{"type":"TypeAPL"}}]}]}}
+        index={"1":[1,0,0,2,0,60],"2":[11,0,0,0,0,60],"3":[11,0,0,0,0,60],"4":[13,4,4,0,0,60],"5":[1,0,0,2,0,60],"6":[11,0,0,0,0,60],"7":[13,4,4,0,0,60]}
+        meta={"items":index,"setIds":{i:0 for i in index},"baselineItems":{i:["Item "+i,60,3,""] for i in index}}
+        def armor(i,slot,sub="Leather"):return {"id":i,"item_class":"Armor","slot":slot,"subclass":sub,"source_summary":"fixture","allowedSpecs":["spec-1"]}
+        formal=[armor(5,"Head"),armor(6,"Finger","Miscellaneous"),{"id":7,"item_class":"Weapon","allowedSpecs":["spec-1"],"allowedWeaponPositions":{"spec-1":["雙手武器"]}}]
+        draft=m.admitted_seed(req,"spec-1",formal,meta)
+        self.assertEqual((draft["admitted"],draft["occupied"]),(3,4))
+        self.assertEqual([(x["position"],x["id"],x["status"]) for x in draft["slots"]],[(0,5,"unmeasured-candidate"),(10,6,"unmeasured-candidate"),(11,3,"unresolved"),(14,7,"unmeasured-candidate")])
+        self.assertEqual(m.sets.player(req)["equipment"]["items"][0],{"id":1,"enchant":7})
+
 if __name__=="__main__":unittest.main()
