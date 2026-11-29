@@ -1277,6 +1277,17 @@ assert.throws(()=>nativeImport.nativeBrowserBatchJobs({...scopedAB,scenarios:["g
 assert.throws(()=>combat.combatGuildBatch(imported.request,"spec-1",[sameGearVariant],["guild-50k","guild-boss"]));
 const scopedResult={...batchOut(completeBatch.slice(0,2)),scenarios:["guild-50k"],expectedCases:2,finished:true};
 const scopedSummary=batchImport.combatGuildBatchResults(scopedResult,"spec-1");
+const procPolicy={position:"雙手武器",removedEnchant:99,policy:"tested-slot-unenchanted"};
+assert.equal(scopedSummary.procComparison,null);
+assert.deepEqual(batchImport.combatGuildBatchResults({...scopedResult,procComparison:procPolicy},"spec-1").procComparison,procPolicy);
+for(const invalid of [{...procPolicy,removedEnchant:"99"},{...procPolicy,position:"頭部"},{...procPolicy,policy:"unknown"}])assert.throws(()=>batchImport.combatGuildBatchResults({...scopedResult,procComparison:invalid},"spec-1"),/附魔比較標記/);
+assert.throws(()=>nativeImport.nativeBrowserBatchJobs({...scopedAB,procComparison:procPolicy},"spec-1",metadata,200),/特殊武器比較須/);
+const genuineProc=JSON.parse(JSON.stringify(scopedAB));
+genuineProc.procComparison=procPolicy;
+for(const row of genuineProc.cases){const eq=row.request.raid.parties[0].players[0].equipment;delete eq.items[14].enchant;if(row.variant){eq.items[0]={...nativeGear.items[0]};eq.items[14]={id:13};}}
+assert.equal(nativeImport.nativeBrowserBatchJobs(genuineProc,"spec-1",weaponMeta,200).length,2);
+genuineProc.cases[1].request.raid.parties[0].players[0].equipment.items[14].enchant=99;
+assert.throws(()=>nativeImport.nativeBrowserBatchJobs(genuineProc,"spec-1",weaponMeta,200),/特殊武器比較須/);
 assert.equal(scopedSummary.groups.length,1);
 assert.equal(scopedSummary.finished,true);
 assert.equal(scopedSummary.groups[0].best.name,"方案A");
@@ -1524,6 +1535,8 @@ assert.deepEqual(zeroHitWeapons.melee.picks.map(p=>p.item.id),[9911,9912]);asser
 const hitScenario=new Function(section("function catalogHitScenarioScore(","function catalogHitCoverage(")+";return catalogHitScenarioScore;")();
 const hitPick=(hit,total)=>({item:{hit},score:{total}});
 assert.deepEqual(hitScenario([hitPick(20,100)],15,5,2,0),{hit:20,needed:10,shortfall:0,excess:10,total:80});
+assert.deepEqual(hitScenario([hitPick("20",100)],15,5,2,0),{hit:20,needed:10,shortfall:0,excess:10,total:80});
+assert.deepEqual(hitScenario([hitPick(" 20.5 ",101)],15,5,2,0),{hit:20.5,needed:10,shortfall:0,excess:10.5,total:80});
 for(const bad of [true,[],{}, "", "0x10", "1e2", -1, Infinity])assert.equal(hitScenario([hitPick(bad,100)],15,5,2,0),null);
 assert.equal(hitScenario([hitPick(1e308,1e308)],15,5,2,0),null);
 console.log("PASS: zero-hit weight preserves eligible armor and weapon coverage; rejects invalid hit numbers");

@@ -1558,7 +1558,7 @@ function catalogHitScenarioScore(picks,cap,other,weight,after){
  let hit=0,total=0;
  for(const p of picks){
   const raw=p.item.hit??0,v=Number(raw),score=p.score.total;
-  if(!(typeof raw==="number"||typeof raw==="string"&&/^\\d+(?:\\.\\d+)?$/.test(raw.trim()))||!Number.isFinite(v)||v<0||!Number.isFinite(score))return null;
+  if(!(typeof raw==="number"||typeof raw==="string"&&/^\d+(?:\.\d+)?$/.test(raw.trim()))||!Number.isFinite(v)||v<0||!Number.isFinite(score))return null;
   hit+=v;total+=score;
  }
  const needed=Math.max(0,cap-other),effective=Math.min(hit,needed),excess=Math.max(0,hit-needed);
@@ -2592,10 +2592,18 @@ function combatGuildBatch(request,id,variants,scenarios=null){
  }
  return {format:"tomb-guild-batch/1",commit:combatPresetCommit,spec:id,...(scenarios==null?{}:{scenarios:keys}),cases};
 }
+function combatProcComparisonPolicy(value){
+ if(value==null)return null;
+ if(typeof value!=="object"||Array.isArray(value)||value.policy!=="tested-slot-unenchanted"||!["主手","副手","雙手武器","遠程"].includes(value.position)||!Number.isSafeInteger(value.removedEnchant)||value.removedEnchant<0||value.removedEnchant>2147483647)throw Error("特殊武器附魔比較標記不合法");
+ return {position:value.position,removedEnchant:value.removedEnchant,policy:value.policy};
+}
+function combatProcComparisonText(p){
+ return "特殊武器本體比較： "+p.position+" 基準與候選均不含附魔"+(p.removedEnchant?"（基準暫移除附魔 ID "+p.removedEnchant+"）":"")+"；非完整附魔配裝比較。";
+}
 function combatGuildBatchResults(data,id){
  if(!data||data.format!=="tomb-guild-results/1"||data.commit!==combatPresetCommit||data.spec!==id||!Array.isArray(data.cases)||data.cases.length>18||!combatEngineURL(id))throw Error("批次結果格式、版本或專精不符");
  const role=combatRole(id),metric=role==="tank"?"tps":role==="heal"?"hps":"dps",seen=new Set(),groups=[],variantNames=new Map(),nameVariants=new Map();
- const keys=combatBatchScenarios(data.scenarios),possible=[2,3,4,5,6].map(n=>n*keys.length);
+ const procComparison=combatProcComparisonPolicy(data.procComparison),keys=combatBatchScenarios(data.scenarios),possible=[2,3,4,5,6].map(n=>n*keys.length);
  if(data.expectedCases!=null&&(!possible.includes(data.expectedCases)||data.cases.length>data.expectedCases))throw Error("預定批次案例數不合法");
  for(const key of keys){const cfg=guildScenarios[key];
   const rows=[];
@@ -2622,7 +2630,7 @@ function combatGuildBatchResults(data,id){
  if(seen.size!==data.cases.length)throw Error("包含未知遭遇");
  const planned=data.expectedCases??variantNames.size*keys.length,variants=planned/keys.length;
  const complete=[2,3,4,5,6].includes(variants)&&data.cases.length===planned&&groups.every(g=>g.rows.length===variants&&Array.from({length:variants},(_,i)=>i).every(i=>g.rows.some(x=>x.variant===i)));
- return {role,metric,groups,finished:data.finished===true&&complete&&data.expectedCases!=null,expectedCases:data.expectedCases??null,scenarios:keys};
+ return {role,metric,groups,finished:data.finished===true&&complete&&data.expectedCases!=null,expectedCases:data.expectedCases??null,scenarios:keys,procComparison};
 }
 function combatGuildBatchResultView(parent,id){
  const c=box(parent,"多方案原生批次結果匯入","匯入站內或本機批次工具的結果，分開比較所選標準遭遇。只接受對應專精及固定版本格式；本站不能證明外部檔案未遭修改。");
@@ -2630,6 +2638,7 @@ function combatGuildBatchResultView(parent,id){
  area.addEventListener("input",()=>{out.replaceChildren();msg.textContent="結果資料已變更，請重新比較。";});
  const render=()=>{out.replaceChildren();try{
   const data=combatGuildBatchResults(combatReadJSON(area.value),id);
+  if(data.procComparison)out.append(node("p",combatProcComparisonText(data.procComparison)+" 匯入檔案自述條件，本站無法獨立核對。","gt-stat-warning"));
   for(const g of data.groups){
    const section=box(out,g.cfg.label,"各自比較原始配裝與候選；不跨遭遇排名。");
    if(!g.base){section.append(node("p","未取得成功原始配裝，不排名。","gt-muted"));continue;}
@@ -3037,7 +3046,7 @@ function combatActionDelta(a,b,metric,duration){
 }
 function nativeBrowserBatchJobs(batch,id,meta,n){
  if(batch?.format!=="tomb-guild-batch/1"||batch.commit!==combatPresetCommit||batch.spec!==id||!Array.isArray(batch.cases))throw Error("無效配裝批次");
- const keys=combatBatchScenarios(batch.scenarios),expected=batch.cases.length/keys.length,seen=new Set(),jobs=[];
+ const procComparison=combatProcComparisonPolicy(batch.procComparison),keys=combatBatchScenarios(batch.scenarios),expected=batch.cases.length/keys.length,seen=new Set(),jobs=[];
  if(![2,3,4,5,6].includes(expected))throw Error("無效配裝批次案例數");
  for(const x of batch.cases){
   if(!x||!keys.includes(x.scenario)||!Number.isInteger(x.variant)||x.variant<0||x.variant>=expected||typeof x.name!=="string"||!x.name.trim()||x.name!==x.name.trim()||x.name.length>80||seen.has(x.scenario+":"+x.variant))throw Error("無效或重複配裝案例");
@@ -3057,6 +3066,9 @@ function nativeBrowserBatchJobs(batch,id,meta,n){
  for(const k of keys){
   const rows=jobs.filter(x=>x.scenario===k),base=rows.find(x=>x.variant===0);
   if(rows.length!==expected||base?.name!=="原始配裝"||rows.some(x=>signature(x.request)!==signature(base.request)))throw Error("批次比較條件不一致");
+  if(procComparison){const index=({"主手":14,"副手":15,"雙手武器":14,"遠程":16})[procComparison.position],gear=combatRequestPlayer(base.request,id).equipment;
+   if(rows.some(x=>{const g=combatRequestPlayer(x.request,id).equipment;if(g.items[index]?.enchant)return true;if(!x.variant)return false;const diff=combatEquipmentDiff(gear,g);return diff.length!==1||diff[0].index!==index||diff[0].before.id===diff[0].after.id;}))throw Error("特殊武器比較須只變更測試手位，且雙方均無附魔");
+  }
  }
  return jobs.sort((a,b)=>keys.indexOf(a.scenario)-keys.indexOf(b.scenario)||a.variant-b.variant);
 }
@@ -3122,7 +3134,7 @@ function nativeBrowserView(parent,id){
    const payload={format:"tomb-guild-results/1",commit:combatPresetCommit,spec:id,effectCoverageCommit:combatPresetCommit,...(batch.scenarios?{scenarios:combatBatchScenarios(batch.scenarios)}:{}),cases:batchRows,expectedCases:jobs.length,finished:batchRows.length===jobs.length,...(batch.procComparison?{procComparison:batch.procComparison}:{})};
    const part=box(results,batch.scenarios?.length===1?"單一遭遇原生 A／B 配裝比較":"三遭遇原生配裝比較","各遭遇獨立排名；同一迭代數、天賦、消耗品及 APL。"+(payload.finished?"":"｜部分快照 "+batchRows.length+"／"+jobs.length+"，未完成候選不得視為落敗。"));
    const summary=combatGuildBatchResults(payload,id);
-   if(batch.procComparison?.policy==="tested-slot-unenchanted")part.append(node("p","特殊武器本體比較： "+batch.procComparison.position+" 基準與候選均不含附魔"+(batch.procComparison.removedEnchant?"（基準暫移除附魔 ID "+batch.procComparison.removedEnchant+"）":"")+"；未修改原角色資料。","gt-stat-warning"));
+   if(summary.procComparison)part.append(node("p",combatProcComparisonText(summary.procComparison)+" 未修改原角色資料。","gt-stat-warning"));
    part.append(node("p","排名僅代表固定版引擎已建模的整體配裝收益；缺失觸發、套裝及附魔不能視為0。","gt-stat-warning"),link("固定版本缺失效果清單","https://github.com/wowsims/forever/blob/"+combatPresetCommit+"/ui/sim/constants/missing_effects_auto_gen.ts"));
    for(const group of summary.groups){
     part.append(node("h5",group.cfg.label));
