@@ -546,7 +546,8 @@ const server=http.createServer((req,res)=>{
   await handButton.click();
   const reportBtn=lab.getByRole("button",{name:"下載武器逐技能比較報告",exact:true});
   await reportBtn.waitFor({state:"visible"});
-  await lab.getByText("只換雙手武器｜逐技能貢獻與事件差異",{exact:true}).click();
+  const actionDetail=lab.locator("details").filter({has:page.getByText("只換雙手武器｜逐技能貢獻與事件差異",{exact:true})}).filter({has:page.getByLabel("技能比較指標",{exact:true})}).last();
+  await actionDetail.getByText("只換雙手武器｜逐技能貢獻與事件差異",{exact:true}).click();
   assert.ok(await lab.getByText(/成功配對 1｜僅原始 0｜僅候選 0/).isVisible());
   const handReportDownload=page.waitForEvent("download");await reportBtn.click();
   const handReport=JSON.parse(fs.readFileSync(await (await handReportDownload).path(),"utf8"));
@@ -555,7 +556,7 @@ const server=http.createServer((req,res)=>{
   assert.equal(handReport.comparisons[0].metrics.damage.unit,"每秒");
   assert.equal(handReport.comparisons[0].metrics.hits.unit,"目標事件／分鐘");
   assert.equal(handReport.comparisons[0].metrics.hits.rows[0].delta,6);
-  await lab.getByLabel("技能比較指標",{exact:true}).selectOption("hits");
+  await actionDetail.getByLabel("技能比較指標",{exact:true}).selectOption("hits");
   assert.ok(await lab.getByText(/6\.00 → 12\.00（\+6\.00 目標事件／分鐘）/).isVisible());
   await lab.getByText("只換雙手武器｜實際換裝 1 格",{exact:true}).click();
   assert.ok(await lab.getByText("主手武器｜ID 19323 → ID 19106",{exact:true}).isVisible());
