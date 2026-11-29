@@ -132,4 +132,23 @@ class Trials(unittest.TestCase):
         self.assertEqual(ga[15],gear[15]);self.assertEqual(gb[15],gear[15])
         self.assertEqual(m.weapon_plans(req,"spec-10",[item(3)],meta,per_slot=2,admitted_pair=True,research=[item(5,nativeResearchOnly=True)]),[])
 
+    def test_combination_same_context_and_no_duplicate(self):
+        gear=[{} for _ in range(17)];gear[0]={"id":1};gear[2]={"id":2};gear[3]={"id":9}
+        req={"raid":{"parties":[{"players":[{"equipment":{"items":gear},"rotation":{"type":"TypeAPL"}}]}]}}
+        def result(v):return {"duration":180,"iterations":1000,"metrics":{"dps":v,"dpsStdev":1}}
+        def row(pos,old,a,b,file="same"):
+            return {"spec":"spec-1","sourceRequestFile":file,"admittedPair":True,"position":pos,"slot":"Head","referenceItemId":old,"baseId":a,"itemId":b,"control":result(100),"variant":result(110)}
+        rows=[row(0,1,3,4),row(2,2,5,6)]
+        plans=m.combination_plans(rows,{"same":req},{3,4,5,6}, {})
+        self.assertEqual(len(plans),1)
+        r,a,b=plans[0]
+        self.assertEqual(len(r["changes"]),2)
+        ga=m.sets.player(a)["equipment"]["items"];gb=m.sets.player(b)["equipment"]["items"]
+        self.assertEqual([ga[i]["id"] for i in (0,2,3)],[3,5,9])
+        self.assertEqual([gb[i]["id"] for i in (0,2,3)],[4,6,9])
+        self.assertEqual(m.combination_plans([rows[0],row(2,2,5,4)],{"same":req},{3,4,5},{}),[])
+        self.assertEqual(m.combination_plans([rows[0],row(2,2,5,6,"other")],{"same":req,"other":req},{3,4,5,6},{}),[])
+        rows[1]["variant"]=result(100)
+        self.assertEqual(m.combination_plans(rows,{"same":req},{3,4,5,6},{}),[])
+
 if __name__=="__main__":unittest.main()

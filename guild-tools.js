@@ -1561,6 +1561,22 @@ function nativeItemTrialView(parent,id){
    if(!total)c.append(node("p",plan.requests?"沒有符合本次嚴格對照條件的候選組。":"沒有可用首領基準請求。","gt-stat-warning"));
   }
   if(data.finished===false)c.append(node("p","本批全專精單件試驗尚未全部執行；以下僅為已產出案例。","gt-stat-warning"));
+  if(Array.isArray(data.combinations)){
+   const section=node("details");section.append(node("summary","多部位裝備聯合實戰比較"));
+   section.append(node("p","同一原始角色請求中，合資格單件對照超出近似波動的勝出件共同穿戴，重新模擬與對照組比較，不加總單件收益。非全域最佳；其餘裝備仍可能待核。","gt-stat-warning"));
+   const combinations=data.combinations.filter(r=>r?.spec===id);
+   if(!combinations.length)section.append(node("p","尚無本專精聯合試驗結果（可能缺少同一基準的兩個可比部位或運算未完成）。","gt-muted"));
+   for(const r of combinations){
+    const a=r.control,b=r.variant,x=a?.metrics?.[metric],y=b?.metrics?.[metric];
+    if(!Array.isArray(r.changes)||r.changes.length<2||r.error||!Number.isFinite(x)||x<=0||!Number.isFinite(y)||y<0||![a.duration,b.duration].every(v=>Number.isFinite(v)&&Math.abs(v-180)<=1e-6)||!Number.isSafeInteger(a.iterations)||a.iterations<=0||a.iterations!==b.iterations){section.append(node("p","聯合試驗未成功或不可比。","gt-stat-warning"));continue;}
+    for(const change of r.changes){if(![change.controlId,change.variantId].every(v=>Number.isSafeInteger(v)&&v>0))continue;const line=node("p",(gearSlotNames[change.slot]||change.slot)+"：");line.append(link(String(change.controlId),"https://www.wowhead.com/forever/tw/item="+change.controlId),node("span"," → "),link(String(change.variantId),"https://www.wowhead.com/forever/tw/item="+change.variantId));section.append(line);}
+    const u=nativeSetUncertainty(a,b,metric),delta=y-x;
+    section.append(node("p",metric.toUpperCase()+" "+x.toFixed(2)+" → "+y.toFixed(2)+"｜差值 "+delta.toFixed(2)+(u===null?"；波動未知":"；近似波動 ±"+u.toFixed(2)),"gt-muted"));
+    if(role==="tank"){const valid=["dtps","death"].every(k=>[a.metrics[k],b.metrics[k]].every(v=>Number.isFinite(v)&&v>=0&&(k!=="death"||v<=1)));section.append(node("p",valid?"承傷 "+a.metrics.dtps.toFixed(2)+" → "+b.metrics.dtps.toFixed(2)+"；死亡率 "+(100*a.metrics.death).toFixed(1)+"% → "+(100*b.metrics.death).toFixed(1)+"%":"生存資料不足，不判定勝出。","gt-stat-warning"));}
+    for(const [label,row] of [["對照",a],["組合",b]]){section.append(node("p",label+"未驗證取得："+(Array.isArray(row.unverifiedItemIds)?row.unverifiedItemIds.join("、")||"無已知項目":"未知"),"gt-muted"));const path=combatRequestPath(row.requestFile,id);if(path)section.append(link("下載"+label+"請求",path));for(const [field,format] of [["missingEffectItemIds",combatEffectCoverageText],["missingEffectEnchantIds",combatMissingEnchantText],["missingSetThresholds",combatMissingSetCoverageText]])section.append(node("p",format(row[field]),"gt-muted"));}
+   }
+   c.append(section);
+  }
   if(!rows.length){c.append(node("p","尚無可用單件對照；未測不等於無收益。","gt-muted"));return;}
   for(const r of rows){
    if(![r.baseId,r.itemId].every(v=>Number.isSafeInteger(v)&&v>0))continue;

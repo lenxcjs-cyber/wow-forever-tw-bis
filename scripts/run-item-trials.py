@@ -1,5 +1,5 @@
 """Bounded, controlled single-slot armor/trinket and weapon trials, not optimized BiS."""
-import copy, importlib.util, json, sys, tempfile, time
+import copy, importlib.util, json, math, sys, tempfile, time
 from pathlib import Path
 loader=importlib.util.spec_from_file_location("set_trials",Path(__file__).with_name("run-set-trials.py"))
 sets=importlib.util.module_from_spec(loader);loader.loader.exec_module(sets)
@@ -177,6 +177,59 @@ def control_cache_key(req,sid):
     # Exact request identity, including rotation, swap, encounter and seed.
     return sid,json.dumps(req,sort_keys=True,separators=(",",":"),allow_nan=False)
 
+def measured_winner(row):
+    """Only select a local winner beyond conservative sampling uncertainty."""
+    if row.get("error") or row.get("admittedPair") is not True:return None
+    a,b=row.get("control",{}),row.get("variant",{})
+    metric="tps" if row["spec"] in mod.TANKS else "dps"
+    n=a.get("iterations");x=a.get("metrics",{});y=b.get("metrics",{})
+    if type(n) is not int or n<30 or n!=b.get("iterations"):return None
+    if not all(mod.finite(z) and abs(z-180)<=1e-6 for z in (a.get("duration"),b.get("duration"))):return None
+    values=[x.get(metric),y.get(metric),x.get(metric+"Stdev"),y.get(metric+"Stdev")]
+    if not all(mod.finite(z) and z>=0 for z in values):return None
+    delta=values[1]-values[0];bound=1.96*(values[2]+values[3])/math.sqrt(n)
+    if abs(delta)<=max(1e-8,bound):return None
+    win,lose=(y,x) if delta>0 else (x,y)
+    if metric=="tps":
+        if not all(mod.finite(z.get(k)) and z[k]>=0 and (k!="death" or z[k]<=1) for z in (win,lose) for k in ("dtps","death")):return None
+        if any(win[k]>lose[k]+1e-8 for k in ("dtps","death")):return None
+    return (row["itemId"],row["baseId"]) if delta>0 else (row["baseId"],row["itemId"])
+
+def combination_plans(rows,requests,allowed,metadata):
+    """Combine only distinct-slot winners from the exact same original request.
+    Re-simulate all winners versus all losers; never sum single-item deltas."""
+    groups={}
+    for row in rows:
+        result=measured_winner(row)
+        file=row.get("sourceRequestFile")
+        if not result or file not in requests or not all(i in allowed for i in result):continue
+        groups.setdefault((row["spec"],file),[]).append((row,result))
+    plans={}
+    for (sid,file),choices in groups.items():
+        original=requests[file]
+        swaps=controlled_weapon_swap_items(sets.player(original),metadata)
+        if swaps is None:continue
+        a=copy.deepcopy(original);b=copy.deepcopy(original)
+        ga=sets.player(a)["equipment"]["items"];gb=sets.player(b)["equipment"]["items"]
+        used=set();changes=[]
+        for row,(win,lose) in sorted(choices,key=lambda x:x[0]["position"]):
+            pos=row["position"]
+            if type(pos) is not int or not 0<=pos<17 or pos in used or ga[pos].get("id")!=row.get("referenceItemId"):continue
+            # Pair planners already checked hand, family, class, and acquisition.
+            # Re-check cross-slot duplicate/exclusive conflicts on both arms.
+            olda,oldb=ga[pos],gb[pos]
+            ga[pos]={"id":lose};gb[pos]={"id":win}
+            def valid(gear):
+                ids=[x["id"] for x in gear if x.get("id")]
+                if not sets.compatible_gear_ids(ids):return False
+                return not any(x["id"] in {z["id"] for z in swaps} or sets.quest_choice_conflict(x["id"],{z["id"] for z in swaps}) for x in (gear[pos],))
+            if not valid(ga) or not valid(gb):ga[pos],gb[pos]=olda,oldb;continue
+            used.add(pos);changes.append({"position":pos,"slot":row["slot"],"controlId":lose,"variantId":win})
+        if len(changes)<2:continue
+        rec={"spec":sid,"scenario":"guild-boss","sourceRequestFile":file,"baseLabel":choices[0][0].get("baseLabel"),"changes":changes,"researchOnly":True}
+        if sid not in plans or len(changes)>len(plans[sid][0]["changes"]):plans[sid]=(rec,a,b)
+    return list(plans.values())
+
 def run(cli,root,site):
     site=Path(site).resolve();root=Path(root).resolve();cli=Path(cli).resolve()
     def read(name):return json.loads((site/name).read_text(encoding="utf-8"))
@@ -192,7 +245,7 @@ def run(cli,root,site):
             research=[x for x in r.get("items",[]) if x.get("nativeResearchOnly") is True and sets.num(x["id"]) not in allowed]
     except (OSError,ValueError,TypeError,KeyError):pass
     coverage=sets.batch.load_effect_coverage(site/"engine-effect-coverage.json")
-    jobs=[];planning=[]
+    jobs=[];planning=[];source_requests={}
     for n in range(1,29):
         sid="spec-"+str(n)
         if sid in mod.HEALERS:continue
@@ -201,13 +254,13 @@ def run(cli,root,site):
             file=c.get("requestFile")
             if c.get("spec")!=sid or c.get("scenario")!="guild-boss" or not isinstance(file,str) or not file.startswith("combat-requests/"+sid+"-") or ".." in file:continue
             try:
-                request=read(file);requests+=1
+                request=read(file);requests+=1;source_requests[file]=request
                 plans=candidate_plans(request,sid,formal,research,metadata,limit=3,diagnostics=diagnostic)
                 reserve=candidate_plans(request,sid,formal,research,metadata,limit=3,allow_set_loss=True) if not plans else []
                 weapons=weapon_plans(request,sid,formal,metadata,limit=5,per_slot=2,research=[x for x in research if x.get("nativeResearchOnly") is True])
                 pairs=candidate_plans(request,sid,formal,[],metadata,limit=3,allow_set_loss=True,admitted_pair=True)
                 weapon_pairs=weapon_plans(request,sid,formal,metadata,limit=3,per_slot=2,admitted_pair=True)
-                for row,a,b in plans+weapons+reserve+pairs+weapon_pairs:row.update(scenario="guild-boss",baseLabel=c.get("label"),researchOnly=True)
+                for row,a,b in plans+weapons+reserve+pairs+weapon_pairs:row.update(scenario="guild-boss",baseLabel=c.get("label"),sourceRequestFile=file,researchOnly=True)
                 if len(pairs)>len(best_pairs):best_pairs=pairs
                 if len(weapon_pairs)>len(best_weapon_pairs):best_weapon_pairs=weapon_pairs
                 if len(reserve)>len(fallback):fallback=reserve
@@ -225,14 +278,14 @@ def run(cli,root,site):
     # Round-robin specs within the shared time budget.
     jobs=round_robin_jobs(jobs)
     print("Item trial planning:",json.dumps(planning,ensure_ascii=False),flush=True)
-    rows=[];start=time.monotonic();control_cache={};cache_hits=0
+    rows=[];combos=[];combo_planned=0;start=time.monotonic();control_cache={};cache_hits=0
     def save(finished):
         out=site/"item-trials.json";temp=out.with_suffix(".tmp")
-        temp.write_text(json.dumps({"format":"tomb-item-trials/1","commit":mod.COMMIT,"build":build,"finished":finished,"planned":len(jobs),"planning":planning,"trials":rows},ensure_ascii=False,allow_nan=False),encoding="utf-8");temp.replace(out)
+        temp.write_text(json.dumps({"format":"tomb-item-trials/1","commit":mod.COMMIT,"build":build,"finished":finished,"planned":len(jobs),"planning":planning,"trials":rows,"combinationPlanned":combo_planned,"combinations":combos},ensure_ascii=False,allow_nan=False),encoding="utf-8");temp.replace(out)
     def measure(req,sid,variant):
         with tempfile.TemporaryDirectory() as tmp:
             f=Path(tmp)/"request.json";f.write_text(json.dumps(req),encoding="utf-8")
-            with mod.invocation_budget(max(0,min(30,300-(time.monotonic()-start)))):
+            with mod.invocation_budget(max(0,min(30,deadline-(time.monotonic()-start)))):
                 raw=mod.invoke(cli,root,["sim","--infile",str(f)])
         metrics,duration,_=mod.direct_metrics(raw,sid,allow_zero=variant)
         if sid in mod.TANKS and not all(mod.finite(metrics.get(k)) for k in ("tps","dtps","death")):raise ValueError("Missing tank metrics")
@@ -248,6 +301,7 @@ def run(cli,root,site):
             effect.update({k:swap_effect[k] for k in ("missingEffectItemIds","missingEffectEnchantIds")})
             effect["missingSetThresholds"]=None
         return {"metrics":metrics,"duration":duration,"iterations":raw["iterationsDone"],"requestFile":mod.write_request_file(site,sid,req),"unverifiedItemIds":sorted({sets.num(x.get("id")) for x in all_items if x.get("id")}-allowed),**effect}
+    deadline=300
     save(False)
     for row,a,b in jobs:
         if time.monotonic()-start>=300:break
@@ -264,7 +318,21 @@ def run(cli,root,site):
         except (OSError,ValueError,TypeError,KeyError,mod.subprocess.SubprocessError) as e:
             row["error"]=mod.failure_kind(e)
         rows.append(row);save(False)
-    save(len(rows)==len(jobs))
+    # A separate final minute is reserved for multi-slot re-simulation.
+    deadline=360
+    combo_jobs=combination_plans(rows,source_requests,allowed,metadata)
+    combo_planned=len(combo_jobs);save(len(rows)==len(jobs))
+    for row,a,b in combo_jobs:
+        if time.monotonic()-start>=deadline:break
+        try:
+            row["control"]=measure(a,row["spec"],False)
+            row["variant"]=measure(b,row["spec"],True)
+            if row["control"]["iterations"]!=row["variant"]["iterations"] or abs(row["control"]["duration"]-row["variant"]["duration"])>1e-6:raise ValueError("Incomparable encounter")
+            print("Combination trial:",json.dumps(row,ensure_ascii=False,allow_nan=False),flush=True)
+        except (OSError,ValueError,TypeError,KeyError,mod.subprocess.SubprocessError) as e:
+            row["error"]=mod.failure_kind(e)
+        combos.append(row);save(len(rows)==len(jobs))
+    print("Combination trial results:",json.dumps({"planned":combo_planned,"attempted":len(combos),"successful":sum("variant" in r and not r.get("error") for r in combos)}),flush=True)
     print("Item trial results:",json.dumps({"planned":len(jobs),"success":sum("variant" in r and not r.get("error") for r in rows),"failed":sum(bool(r.get("error")) for r in rows),"attempted":len(rows),"reusedControls":cache_hits,"admittedPairSuccess":sum(r.get("admittedPair") is True and "variant" in r and not r.get("error") for r in rows),"admittedWeaponPairSuccess":sum(r.get("admittedPair") is True and r.get("weaponTrial") is True and "variant" in r and not r.get("error") for r in rows),"weaponPlanned":sum(j[0].get("weaponTrial") is True for j in jobs),"weaponSuccess":sum(r.get("weaponTrial") is True and "variant" in r and not r.get("error") for r in rows),"weaponSpecs":sorted({r["spec"] for r in rows if r.get("weaponTrial") is True and "variant" in r and not r.get("error")})}),flush=True)
 
 if __name__=="__main__":run(*sys.argv[1:])
