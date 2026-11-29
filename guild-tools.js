@@ -1891,20 +1891,32 @@ function auditRoleReview(id,x){
  }
  return "";
 }
+// Share the same candidate review and score model between visible BiS and combat export.
+function auditCandidateCard(id,x,model,slot,catalogReady){
+ const review=x.review||auditRoleReview(id,x)||(!catalogReady?"客戶端目錄尚未載入，暫不列首選":!x.catalogVerified?"尚未核對客戶端資料，暫不列首選":!model?"缺少此構築計分權重，暫不列首選":"");
+ return {...x,review,...(model?{model:modelScore(x,model.weights,model.hitBySlot?.[slot],id)}:{})};
+}
+function auditCandidateModel(spec,saved,ep){
+ const selected=catalogSelectedWeights(spec,saved?.weights,ep),weights=catalogRoleWeights(spec.id,selected?.weights||{});
+ return selected&&catalogRankableWeights(weights)?{source:selected.source,weights,hitBySlot:saved?.hitBySlot}:null;
+}
+function activeBisProfile(){
+ try{return localStorage.getItem("gt-bis-profile-v1")==="budget"?"budget":"theory";}catch(e){return "theory";}
+}
 function audit(){
  panel.replaceChildren();
  const spec=bySpec.get(getSpec());if(!spec)return;
  const q=inp("搜尋裝備、部位、來源或物品 ID（可用空格分隔）"),mode=select([["all","全部部位"],["missing","僅顯示缺資料候選"]]),acq=select([["","全部取得方式"],["聲望","聲望"],["世界掉落","世界掉落"],["製作","專業製作"],["裝綁","裝備綁定／拍賣場"],["任務","任務"],["商人","商人／兌換"],["其他","其他（含副本）"]]),out=node("div");acq.id="gt-acquisition-filter";acq.setAttribute("aria-label","取得方式");
- const saved=savedModel(spec.id),selectedWeights=catalogSelectedWeights(spec,saved?.weights,epReferenceData),effective=catalogRoleWeights(spec.id,selectedWeights?.weights||{}),model=selectedWeights&&catalogRankableWeights(effective)?{source:selectedWeights.source,weights:effective,hitBySlot:saved?.hitBySlot}:null;
+ const saved=savedModel(spec.id),model=auditCandidateModel(spec,saved,epReferenceData);
  const workspace=node("div",undefined,"gt-build-workspace"),left=node("section",undefined,"gt-build-column"),right=node("section",undefined,"gt-build-column"),gearScroll=node("div",undefined,"gt-gear-scroll"),gearFilters=node("div",undefined,"gt-gear-filters"),jump=select([["","跳至裝備部位"]]),compact=select([["full","完整屬性"],["compact","精簡裝備列表"]]);
  const caster=casterDpsSpec(spec.id),catalogStatus=node("p",casterCatalogData?"客戶端目錄已核對舊候選；不同來源或數值有衝突的物品不作首選。":"正在核對客戶端目錄；目前為舊候選，並非已驗證 BiS。","gt-muted gt-all-catalog-status"),casterStatus=node("p",casterCatalogData?"全來源輸出裝候選已重新計算｜客戶端 "+casterCatalogData.meta.client_build+"｜排除治療專用物品 "+casterCatalogData.items.filter(x=>casterHealingGear(x)).length+" 件（全目錄統計）。":"正在核對全來源裝備；舊版法系 BiS 已停用，不以治療裝補空欄。","gt-muted gt-caster-catalog-status");
  catalogStatus.dataset.state=casterCatalogData?"ready":"loading";if(caster)casterStatus.dataset.state=casterCatalogData?"ready":"loading";
- let profile="theory";try{if(localStorage.getItem("gt-bis-profile-v1")==="budget")profile="budget";}catch(e){}
+ const profile=activeBisProfile();
  const bisProfile=select([["theory","理論最佳 BiS（不計成本）"],["budget","平民配裝（取得難度篩選）"]]);bisProfile.value=profile;bisProfile.id="gt-bis-profile";bisProfile.setAttribute("aria-label","BiS 推薦標準");
  bisProfile.addEventListener("change",()=>{try{localStorage.setItem("gt-bis-profile-v1",bisProfile.value);}catch(e){}show("audit");});
  const candidateSlots=caster?casterCatalogSlots(spec,casterCatalogData,model?.weights,12,profile):expandCandidateSlots(spec,profile);
  const compare=(a,b)=>Number(!!a.review)-Number(!!b.review)||(model?(Number(a.model.incomplete)-Number(b.model.incomplete)||(!a.model.incomplete&&!b.model.incomplete?b.model.total-a.model.total:0)):0)||Number(!!b.priority)-Number(!!a.priority)||(a.rank||999)-(b.rank||999);
- const slots=[...candidateSlots].sort((a,b)=>auditSlotOrder(a[0])-auditSlotOrder(b[0])).map(([name,items])=>({name,items:items.filter(x=>allowed(spec.id,x)).map(x=>({...x,review:x.review||auditRoleReview(spec.id,x)||(!casterCatalogData?"客戶端目錄尚未載入，暫不列首選":!x.catalogVerified?"尚未核對客戶端資料，暫不列首選":!model?"缺少此構築計分權重，暫不列首選":"")})).map(x=>model?{...x,model:modelScore(x,model.weights,model.hitBySlot?.[name],spec.id)}:x).sort(compare)}));
+ const slots=[...candidateSlots].sort((a,b)=>auditSlotOrder(a[0])-auditSlotOrder(b[0])).map(([name,items])=>({name,items:items.filter(x=>allowed(spec.id,x)).map(x=>auditCandidateCard(spec.id,x,model,name,!!casterCatalogData)).sort(compare)}));
  const excluded=[...legacyCandidateSlots(spec).values()].flat().filter(x=>!allowed(spec.id,x));
  if(feralWeaponMode(spec.id)==="twohand"){for(let i=slots.length-1;i>=0;i--){if(/副手|盾牌|單手|主手/.test(slots[i].name)&&!slots[i].items.length)slots.splice(i,1);}}
  const partition=auditWeaponGroups(slots,compare),weaponMode=select(partition.modes.map(m=>[m,m==="two"?"雙手武器":"單手＋副手（或雙持）"]));
@@ -2526,9 +2538,10 @@ function combatFileInput(area,status,label){
 function combatGearView(parent,id,build,nativeView){
  const spec=bySpec.get(id);if(!spec)return;
  const c=box(parent,"配裝匯出與原生模擬串接","由本站候選選擇裝備，匯出固定 17 格 EquipmentSpec，或替換已取得的個人 RaidSimRequest 的裝備；不自動宣稱 BiS。");
- const saved=savedModel(id),weights=effectiveGearWeights(id,saved?.weights||{}),hasModel=!!saved&&Object.values(weights).some(v=>v>0);
- const compare=(a,b)=>Number(!!a.review)-Number(!!b.review)||(hasModel?Number(a.model.incomplete)-Number(b.model.incomplete)||(!a.model.incomplete&&!b.model.incomplete?b.model.total-a.model.total:0):0)||Number(!!b.priority)-Number(!!a.priority)||(a.rank||999)-(b.rank||999);
- const slots=[...expandCandidateSlots(spec)].map(([name,items])=>({name,items:items.filter(x=>allowed(id,x)).map(x=>hasModel?{...x,model:modelScore(x,weights,saved.hitBySlot?.[name],id)}:x).sort(compare)}));
+ const saved=savedModel(id),model=auditCandidateModel(spec,saved,epReferenceData),profile=activeBisProfile();
+ c.append(node("p","本站首列候選沿用主介面："+(profile==="budget"?"平民配裝":"理論最佳候選")+"｜"+(model?.source||"缺少構築權重")+"；未核對物品不自動選取，仍可手動匯入。","gt-muted"));
+ const compare=(a,b)=>Number(!!a.review)-Number(!!b.review)||(model?Number(a.model.incomplete)-Number(b.model.incomplete)||(!a.model.incomplete&&!b.model.incomplete?b.model.total-a.model.total:0):0)||Number(!!b.priority)-Number(!!a.priority)||(a.rank||999)-(b.rank||999);
+ const slots=[...expandCandidateSlots(spec,profile)].sort((a,b)=>auditSlotOrder(a[0])-auditSlotOrder(b[0])).map(([name,items])=>({name,items:items.filter(x=>allowed(id,x)).map(x=>auditCandidateCard(id,x,model,name,!!casterCatalogData)).sort(compare)}));
  const partition=auditWeaponGroups(slots,compare),mode=select((partition.modes.length?partition.modes:["one"]).map(m=>[m,m==="two"?"雙手武器":"單手／副手"]));
  const key="gt-combat-gear-v1:"+id+":"+build,output=node("textarea"),request=node("textarea"),msg=node("p","","gt-muted"),editor=node("div"),selected=new Map(),modifiers=new Map();
  let stored={};try{stored=JSON.parse(localStorage.getItem(key)||"{}")||{};}catch(e){}
@@ -2614,7 +2627,7 @@ function combatGearView(parent,id,build,nativeView){
    msg.textContent="比較 "+result.changes.length+" 個裝備位置；下載的是同一基準設定的 A／B 請求，並非模擬結果。";
   }catch(e){msg.textContent="比較失敗："+e.message;}
  }
- add(details,node("summary","選擇配裝與匯出（17 格）"),pendingBox,field("武器配置",mode),importBox,button("載入本站首列候選（非已驗證 BiS）",()=>{const rows=auditEquipmentChoices(auditEquipmentSlots(partition,mode.value,compare));for(const x of rows){selected.get(x.name).value=x.featured?String(x.featured.id):"";modifiers.get(x.name).enchant.value="";modifiers.get(x.name).randomSuffix.value="";}refresh();}),editor,button("儲存此構築配裝",save),output,button("下載 EquipmentSpec JSON",()=>{try{combatDownloadJSON(current(),"tomb-"+id+"-equipment.json");}catch(e){msg.textContent=e.message;}}),node("h4","套用至原生個人模擬請求"),node("p","匯入成功案例的完整請求或自行準備的請求。保留請求中的天賦、技能策略、消耗品與遭遇；預設未選欄位清空原裝備，也可改為保留。同職業不同專精可能共用引擎欄位，請手動核對天賦與武器。可將替換配裝送回上方站內原生模擬。","gt-muted"),request,combatFileInput(request,msg,"上傳原生模擬請求 JSON"),scenario,add(node("label",undefined,"gt-check"),keep,node("span","保留同欄同 ID 原有附魔及詞綴")),add(node("label",undefined,"gt-check"),preserve,node("span","未選欄位保留原裝備（單件替換模式）")),button("預覽 A／B 配裝變更",compareGear),button("在本站執行所選標準遭遇 A／B",()=>{try{if(!nativeView)throw Error("站內引擎介面未載入");if(!guildPick.value||durationPick.value)throw Error("請選公會標準目標，並將名義戰鬥時間設為沿用原遭遇；自訂時間請使用請求匯出。");if(!trial().changes.length)throw Error("裝備、附魔與詞綴均未變更，不需要重複運算 A／B。");const batch=combatGuildBatch(combatReadJSON(request.value),id,[{name:"目前替換配裝",mode:mode.value,equipment:current(),keepMatching:keep.checked,preserveEmpty:preserve.checked}],[guildPick.value]);nativeView.runBatch(batch);}catch(e){msg.textContent=e.message;}}),preview,button("只比較主手／副手／遠程技能差異",()=>{try{
+ add(details,node("summary","選擇配裝與匯出（17 格）"),pendingBox,field("武器配置",mode),importBox,button("載入本站首列候選（非已驗證 BiS）",()=>{const rows=auditEquipmentChoices(auditEquipmentSlots(partition,mode.value,compare));if(!rows.some(x=>x.featured)){msg.textContent="目前沒有已核對且可計分的首列候選，保留現有配裝；請先在主介面確認裝備目錄及構築權重。";return;}for(const x of rows){if(!x.featured)continue;const el=selected.get(x.name);if(el.value!==String(x.featured.id)){el.value=String(x.featured.id);modifiers.get(x.name).enchant.value="";modifiers.get(x.name).randomSuffix.value="";}}refresh();msg.textContent+=" 未取得首選的欄位保留現有選擇；請檢查重複與唯一限制。";}),editor,button("儲存此構築配裝",save),output,button("下載 EquipmentSpec JSON",()=>{try{combatDownloadJSON(current(),"tomb-"+id+"-equipment.json");}catch(e){msg.textContent=e.message;}}),node("h4","套用至原生個人模擬請求"),node("p","匯入成功案例的完整請求或自行準備的請求。保留請求中的天賦、技能策略、消耗品與遭遇；預設未選欄位清空原裝備，也可改為保留。同職業不同專精可能共用引擎欄位，請手動核對天賦與武器。可將替換配裝送回上方站內原生模擬。","gt-muted"),request,combatFileInput(request,msg,"上傳原生模擬請求 JSON"),scenario,add(node("label",undefined,"gt-check"),keep,node("span","保留同欄同 ID 原有附魔及詞綴")),add(node("label",undefined,"gt-check"),preserve,node("span","未選欄位保留原裝備（單件替換模式）")),button("預覽 A／B 配裝變更",compareGear),button("在本站執行所選標準遭遇 A／B",()=>{try{if(!nativeView)throw Error("站內引擎介面未載入");if(!guildPick.value||durationPick.value)throw Error("請選公會標準目標，並將名義戰鬥時間設為沿用原遭遇；自訂時間請使用請求匯出。");if(!trial().changes.length)throw Error("裝備、附魔與詞綴均未變更，不需要重複運算 A／B。");const batch=combatGuildBatch(combatReadJSON(request.value),id,[{name:"目前替換配裝",mode:mode.value,equipment:current(),keepMatching:keep.checked,preserveEmpty:preserve.checked}],[guildPick.value]);nativeView.runBatch(batch);}catch(e){msg.textContent=e.message;}}),preview,button("只比較主手／副手／遠程技能差異",()=>{try{
   if(!nativeView||!guildPick.value)throw Error("請選擇公會標準遭遇及站內原生引擎");
   const t=trial(),plan=nativeView.runWeaponBatch(t.baseline,t.candidate,guildPick.value);
   msg.textContent="武器專項候選："+plan.variants.map(v=>v.name).join("、")+(plan.skipped.length?"；無法獨立替換："+plan.skipped.join("；"):"")+"；其他14格、天賦與戰鬥設定固定。";
