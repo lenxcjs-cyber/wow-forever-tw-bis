@@ -572,7 +572,7 @@ const jewelryExport=expansion.catalogPlanText({total:10},[1,2].map(id=>({slot:"�
 assert.ok(jewelryExport.includes("飾品 1｜")&&jewelryExport.includes("飾品 2｜"));
 console.log("PASS: 16/17 physical battle positions, two rings and trinkets, shared ranged/relic, no repeated featured IDs and numbered export");
 
-const combat=new Function(section("function questChoiceGroup(","function questSourceText(")+section("const combatPaths=","function combatLab(")+";return {combatEngineURL,simulatePriority,combatBestPriority,combatResult,combatPresetCases,combatTimelineText,combatPresetCommit,combatPhaseMetrics,combatDurationSweep,combatTimingSweep,combatSkillStats,combatNativeGroups,combatTargetSweep,combatObjective,combatCoverage,combatRole,combatMetric,combatEquipmentSpec,combatApplyEquipment,combatRequestPath,combatReadJSON,combatNativeActions,combatEquipmentRows,combatPlanEquipment,combatGearTrial,combatEquipmentDiff,combatScenarioRequest,combatResultPlayers,combatResultDelta,combatSnapshotValid,combatFailureLabel,combatGuildScenario,combatGuildKill,combatNativeTargetRows,combatGuildBatch,combatGuildCoverage};")();
+const combat=new Function(section("function questChoiceGroup(","function questSourceText(")+section("const combatPaths=","function combatLab(")+";return {combatEngineURL,simulatePriority,combatBestPriority,combatResult,combatPresetCases,combatTimelineText,combatPresetCommit,combatPhaseMetrics,combatDurationSweep,combatTimingSweep,combatSkillStats,combatNativeGroups,combatTargetSweep,combatObjective,combatCoverage,combatRole,combatMetric,combatEquipmentSpec,combatApplyEquipment,combatRequestPath,combatReadJSON,combatNativeActions,combatEquipmentRows,combatPlanEquipment,combatGearTrial,combatEquipmentDiff,combatScenarioRequest,combatResultPlayers,combatResultDelta,combatSnapshotValid,combatFailureLabel,combatGuildScenario,combatGuildKill,combatNativeTargetRows,combatGuildBatch,combatGuildCoverage,combatSetPlanPair,combatSetPairValidate,combatSetPairBatch};")();
 for(let i=1;i<=28;i++)assert.match(combat.combatEngineURL("spec-"+i),/^https:\/\/www\.wowsims\.com\/forever\//);
 assert.equal(combat.combatEngineURL("spec-26"),"https://www.wowsims.com/forever/druid/feralcat/");
 assert.equal(combat.combatEngineURL("spec-27"),"https://www.wowsims.com/forever/druid/feralbear/");
@@ -1131,6 +1131,30 @@ assert.deepEqual(batch.cases.map(x=>x.request.encounter.targets.length),[1,1,1,1
 assert.equal(batch.cases[1].request.raid.parties[0].players[0].equipment.items[0].id,123456);
 assert.equal(batch.cases[1].request.raid.parties[0].players[0].equipment.items[0].enchant,99);
 assert.equal(JSON.stringify(batchSource),batchBefore);
+const setPairArmorA=[{slot:"頭部",item:{id:901}},{slot:"戒指",item:{id:902}},{slot:"戒指",item:{id:903}}];
+const setPairArmorB=[{slot:"頭部",item:{id:904}},{slot:"戒指",item:{id:902}},{slot:"戒指",item:{id:905}}];
+const setPairWeapon=[{position:"雙手武器",item:{id:906}}];
+const setPair=combat.combatSetPlanPair(setPairArmorA,setPairArmorB,setPairWeapon,"三套裝測試");
+const pairBatch=combat.combatSetPairBatch(batchSource,"spec-1",setPair);
+assert.equal(pairBatch.cases.length,6);
+for(let i=0;i<6;i+=2){
+ const a=pairBatch.cases[i].request,b=pairBatch.cases[i+1].request;
+ const ap=a.raid.parties[0].players[0],bp=b.raid.parties[0].players[0];
+ assert.equal(ap.equipment.items[0].id,901);assert.equal(bp.equipment.items[0].id,904);
+ assert.equal(ap.equipment.items[14].id,906);assert.equal(bp.equipment.items[14].id,906);
+ assert.ok([...ap.equipment.items,...bp.equipment.items].every(x=>!x.enchant&&!x.randomSuffix));
+ assert.deepEqual({...ap,equipment:null},{...bp,equipment:null});
+ assert.deepEqual(a.encounter,b.encounter);assert.deepEqual(a.simOptions,b.simOptions);
+}
+assert.equal(JSON.stringify(batchSource),batchBefore);
+assert.equal(combat.combatSetPairBatch(batchSource,"spec-1",setPair,["guild-50k"]).cases.length,2);
+assert.throws(()=>combat.combatSetPlanPair(setPairArmorA,setPairArmorA,setPairWeapon,"相同"),/相同/);
+assert.throws(()=>combat.combatSetPlanPair(setPairArmorA,setPairArmorB.slice(0,2),setPairWeapon,"缺戒指"),/覆蓋/);
+const setPairBad=JSON.parse(JSON.stringify(setPair));setPairBad.candidate.equipment.items[14].id=907;
+assert.throws(()=>combat.combatSetPairValidate(setPairBad),/固定武器/);
+setPairBad.candidate.equipment.items[14].id=906;setPairBad.candidate.equipment.items[0].enchant=123;
+assert.throws(()=>combat.combatSetPairValidate(setPairBad),/附魔/);
+console.log("PASS: controlled set pair native batch, identical context and immutable character");
 assert.throws(()=>combat.combatGuildBatch(batchSource,"spec-1",[]));
 assert.throws(()=>combat.combatGuildBatch(batchSource,"spec-1",[{name:"原始配裝",mode:"one",equipment:batchGear}]));
 assert.throws(()=>combat.combatGuildBatch(batchSource,"spec-1",[{name:"原始配裝 ",mode:"one",equipment:batchGear}]),/方案名稱/);
