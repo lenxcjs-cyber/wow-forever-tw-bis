@@ -496,6 +496,26 @@ class PresetTests(unittest.TestCase):
         self.assertTrue(plan["researchOnly"])
         self.assertTrue(plan["researchPool"])
 
+    def test_research_cross_armor_and_formal_role_eligibility(self):
+        loader=importlib.util.spec_from_file_location("set_trials",SCRIPT.with_name("run-set-trials.py"))
+        sets=importlib.util.module_from_spec(loader);loader.loader.exec_module(sets)
+        def item(i,slot,sub,name="",specs=None):
+            r={"id":i,"slot":slot,"item_class":"Armor","subclass":sub,"item_set":name,"source_summary":"fixture","item_level":60,"quality":3,"required_level":60}
+            if specs is not None:r["allowedSpecs"]=specs
+            return r
+        items=[item(1,"Head","Plate"),item(2,"Shoulder","Plate"),item(3,"Head","Leather","Fixture",["spec-1"]),item(4,"Shoulder","Mail","Fixture",["spec-1"])]
+        gear=[{} for _ in range(17)];gear[0]={"id":1};gear[2]={"id":2}
+        req={"raid":{"parties":[{"players":[{"equipment":{"items":gear},"rotation":{"type":"TypeAPL"}}]}]}}
+        registry=[{"name":"Fixture","bonuses":[{"pieces":2}]}]
+        prep=sets.prepare_catalog(items,items)
+        self.assertIsNone(sets.set_plan(req,"spec-1",items,registry,prepared=prep))
+        plan=sets.set_plan(req,"spec-1",items,registry,prepared=prep,research_pool=True)
+        self.assertIsNotNone(plan)
+        self.assertTrue(plan["crossArmor"])
+        self.assertTrue(plan["researchOnly"])
+        items[3]["allowedSpecs"]=["spec-2"]
+        self.assertIsNone(sets.set_plan(req,"spec-1",items,registry,prepared=sets.prepare_catalog(items,items),research_pool=True))
+
     def test_set_trial_full_effect_coverage_and_metadata(self):
         import hashlib
         loader=importlib.util.spec_from_file_location("set_trials",SCRIPT.with_name("run-set-trials.py"))

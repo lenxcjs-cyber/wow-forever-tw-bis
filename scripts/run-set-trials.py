@@ -156,6 +156,7 @@ def set_plan(request,spec_id,items,registry,excluded=(),prepared=None,ep=None,di
     # Merge their pools before ranking, and reject ambiguous alias ownership.
     names=Counter(item_set(x) for x in current if x and item_set(x))
     weights=ep.get("catalogWeights",{}) if ep else {}
+    cross_armor=bool(weights) or research_pool
     def aliases(row):
         group={v.strip() for v in (row.get("name"),row.get("alternativeName")) if isinstance(v,str) and v.strip()}
         if type(row.get("id")) is int and row["id"]>0:group.add(set_id_key(row["id"]))
@@ -177,7 +178,7 @@ def set_plan(request,spec_id,items,registry,excluded=(),prepared=None,ep=None,di
             for key,rows in sets.get(alias,{}).items():available.setdefault(key,[]).extend(rows)
         worn_count=sum(names[a] for a in group)
         class_count=sum(class_sets[a] for a in group)
-        generic=sum(bool(slot_candidates(available,SLOTS[i],old.get("subclass"),bool(weights))) for i,old in enumerate(current) if old)
+        generic=sum(bool(slot_candidates(available,SLOTS[i],old.get("subclass"),cross_armor)) for i,old in enumerate(current) if old)
         if worn_research and worn_count<min(thresholds):continue
         if worn_count or class_count or generic>=min(thresholds):
             order.append(((-worn_count,-class_count,-generic,name),registered,group,thresholds,available))
@@ -202,9 +203,9 @@ def set_plan(request,spec_id,items,registry,excluded=(),prepared=None,ep=None,di
             blocked=(reserved-{old_id})|used
             def compatible(x):
                 candidate_id=num(x["id"])
-                return candidate_id not in blocked and not quest_choice_conflict(candidate_id,blocked) and (not x.get("nativeResearchOnly") or spec_id in x.get("allowedSpecs",[]))
+                return candidate_id not in blocked and not quest_choice_conflict(candidate_id,blocked) and (spec_id in x.get("allowedSpecs",[]) if "allowedSpecs" in x or x.get("nativeResearchOnly") else True)
             if worn_research and not old_set:continue
-            candidates=[x for x in slot_candidates(available,slot,old.get("subclass"),bool(weights)) if compatible(x)]
+            candidates=[x for x in slot_candidates(available,slot,old.get("subclass"),cross_armor) if compatible(x)]
             if worn_research and old_set and compatible(old):
                 # Research can retain an original worn piece, never introduce
                 # a new unadmitted item. The scatter control remains admitted.
@@ -221,9 +222,9 @@ def set_plan(request,spec_id,items,registry,excluded=(),prepared=None,ep=None,di
             # The original non-set item is only a positional reference.
             # Both tested alternatives may be admitted even if that original
             # item is not. Never use the unadmitted item as the control.
-            old_admitted=eligible(old,cls) and (allowed is None or old_id in allowed)
+            old_admitted=eligible(old,cls) and compatible(old) and (allowed is None or old_id in allowed)
             if old_set or weights or not old_admitted:
-                alternatives=[x for x in slot_candidates(scatter,slot,old.get("subclass"),bool(weights)) if compatible(x)]
+                alternatives=[x for x in slot_candidates(scatter,slot,old.get("subclass"),cross_armor) if compatible(x)]
                 if not old_set and old_admitted and compatible(old):alternatives.append(old)
                 if not alternatives:
                     note("missing_scatter_control");continue
@@ -255,7 +256,7 @@ def set_plan(request,spec_id,items,registry,excluded=(),prepared=None,ep=None,di
             cases.append((count,req))
         if len(cases)!=1+len(possible)+len(adjacent):
             note("invalid_control_equipment");continue
-        return {"name":name,"setId":registered.get("id"),"source":registered.get("source"),"thresholds":possible,"registeredThresholds":thresholds,"adjacentCounts":adjacent,"cases":cases,"positions":[i for i,_,_,_ in positions],"crossArmor":bool(weights),"requiredProfession":registered.get("requiredProfession"),"researchOnly":worn_research or research_pool,"researchPool":research_pool,"epProfile":{k:ep[k] for k in ("label","source","declaration","catalogWeights","omitted") if k in ep} if weights else None,"items":[{"slot":SLOTS[i],"position":i,"setId":num(yes["id"]),"scatterId":num(no["id"]),"setArmor":yes.get("subclass"),"scatterArmor":no.get("subclass"),"setScore":ep_score(yes,weights) if weights else None,"scatterScore":ep_score(no,weights) if weights else None} for i,yes,no,_ in positions]}
+        return {"name":name,"setId":registered.get("id"),"source":registered.get("source"),"thresholds":possible,"registeredThresholds":thresholds,"adjacentCounts":adjacent,"cases":cases,"positions":[i for i,_,_,_ in positions],"crossArmor":cross_armor,"requiredProfession":registered.get("requiredProfession"),"researchOnly":worn_research or research_pool,"researchPool":research_pool,"epProfile":{k:ep[k] for k in ("label","source","declaration","catalogWeights","omitted") if k in ep} if weights else None,"items":[{"slot":SLOTS[i],"position":i,"setId":num(yes["id"]),"scatterId":num(no["id"]),"setArmor":yes.get("subclass"),"scatterArmor":no.get("subclass"),"setScore":ep_score(yes,weights) if weights else None,"scatterScore":ep_score(no,weights) if weights else None} for i,yes,no,_ in positions]}
     return None
 
 def profile_for(profiles,sid,label):
@@ -361,7 +362,7 @@ def run(cli,root,site):
     print("Set trial planning:",json.dumps({"admittedItems":len(allowed_ids),"plans":len(jobs),"researchPlans":sum(row.get("researchOnly") is True for row,_ in jobs),"plannedCases":planned_cases,"requestsExamined":sum(x["requestsExamined"] for x in planning.values()),"planningErrors":sum(x["planningErrors"] for x in planning.values())}),flush=True)
     def save(finished=False,stop_reason=""):
         dest=site/"set-trials.json";temp=dest.with_suffix(".tmp")
-        temp.write_text(json.dumps({"commit":mod.COMMIT,"release":mod.RELEASE,"catalogBuild":catalog["meta"].get("client_build"),"acquisitionAdmission":"tomb-acquisition-admitted/1","effectCoverageCommit":mod.COMMIT if coverage is not None else None,"scope":"同部位原生套裝控制比較；有上游EP時依可核對的部分面板權重挑選合法跨甲散件，否則同護甲類型、接近物品等級；替換件須通過當前階段取得初審，未變更基準裝備仍可能未驗證；每專精遭遇最多3套候選，不代表全目錄最佳散件或完整BiS。研究型備援僅保留原已穿著套裝件與取得初審散件比較，不列當前BiS。","finished":finished,"stopReason":stop_reason,"planning":list(planning.values()),"plannedCases":planned_cases,"successfulCases":sum(len(x["cases"]) for x in results),"failedCases":sum(len(x["failed"]) for x in results),"elapsedSeconds":round(time.monotonic()-start,1),"trials":results},ensure_ascii=False,allow_nan=False),encoding="utf-8");temp.replace(dest)
+        temp.write_text(json.dumps({"commit":mod.COMMIT,"release":mod.RELEASE,"catalogBuild":catalog["meta"].get("client_build"),"acquisitionAdmission":"tomb-acquisition-admitted/1","effectCoverageCommit":mod.COMMIT if coverage is not None else None,"scope":"同部位原生套裝控制比較；有上游EP時依可核對的部分面板權重挑選合法跨甲散件，否則接近物品等級（研究型候選允許合法跨甲）；替換件須通過當前階段取得初審，未變更基準裝備仍可能未驗證；每專精遭遇最多3套候選，不代表全目錄最佳散件或完整BiS。研究型備援僅保留原已穿著套裝件與取得初審散件比較，不列當前BiS。","finished":finished,"stopReason":stop_reason,"planning":list(planning.values()),"plannedCases":planned_cases,"successfulCases":sum(len(x["cases"]) for x in results),"failedCases":sum(len(x["failed"]) for x in results),"elapsedSeconds":round(time.monotonic()-start,1),"trials":results},ensure_ascii=False,allow_nan=False),encoding="utf-8");temp.replace(dest)
     save()
     def execute(row,count,request):
         try:
