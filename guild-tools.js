@@ -1275,6 +1275,49 @@ function catalogWeaponSetShortlist(pools,weaponPools,effects,baseline,fixed){
  }
  return rows.sort((a,b)=>a.required-b.required||b.total-a.total||a.threshold-b.threshold);
 }
+// Same-set paired melee candidates. Preserve the current legal physical layout;
+// for each registered set retain the highest scoring compatible pair with both hands changed.
+function catalogPairedWeaponSetShortlist(pools,weaponPools,effects,baseline,fixed){
+ if(!Array.isArray(effects)||!Array.isArray(baseline)||!Array.isArray(fixed))return [];
+ const main=fixed.find(p=>p.position==="主手"),off=fixed.find(p=>p.position==="副手");
+ if(!main||!off||fixed.some(p=>p.position==="雙手武器"))return [];
+ const extra=fixed.filter(p=>p!==main&&p!==off),aliases=catalogSetAliasIndex(effects),canonical=p=>({...p,item:catalogSetCanonicalItem(p.item,aliases)}),counts=rows=>new Map(catalogSetCounts(rows.map(canonical))),oldCounts=counts([...baseline,...fixed]);
+ const baseTotal=[...baseline,...fixed].reduce((n,p)=>n+p.score.total,0),extraIds=new Set(extra.map(p=>String(p.item.id)));
+ if(!Number.isFinite(baseTotal))return [];
+ pools=catalogSetCanonicalPools(pools,aliases);
+ const valid=p=>p&&p.item&&Number.isFinite(p.score?.total)&&!p.score.incomplete&&!extraIds.has(String(p.item.id))&&!questChoiceConflicts(p.item.id,extraIds);
+ const bySet=(position,old)=>{const groups=new Map();for(const raw of weaponPools.get(position)||[]){if(!valid(raw)||String(raw.item.id)===String(old.item.id))continue;const p=canonical(raw),name=catalogSetName(p.item);if(!name||aliases.blocked.has(name))continue;if(!groups.has(name))groups.set(name,[]);groups.get(name).push(p);}for(const rows of groups.values())rows.sort(catalogPickOrder);return groups;};
+ const mains=bySet("主手",main),offs=bySet("副手",off),rows=[],seen=new Set();
+ for(const effect of effects){
+  const name=typeof effect?.name==="string"?effect.name.trim():"";
+  if(!name||aliases.blocked.has(name)||!mains.has(name)||!offs.has(name)||!Array.isArray(effect.bonuses)||!effect.bonuses.length||!effect.bonuses.every(b=>b&&Number.isInteger(b.pieces)&&b.pieces>=1&&b.pieces<=14)||new Set(effect.bonuses.map(b=>b.pieces)).size!==effect.bonuses.length)continue;
+  let best=null;
+  for(const m of mains.get(name)){
+   const o=offs.get(name).find(x=>String(x.item.id)!==String(m.item.id)&&!questChoiceConflicts(x.item.id,[m.item.id]));
+   if(!o)continue;const picks=[m,o],total=m.score.total+o.score.total;
+   if(Number.isFinite(total)&&catalogPlanBetter(picks,total,best))best={picks,total};
+  }
+  if(!best)continue;
+  const weapons=[...best.picks,...extra],fixedCount=counts(weapons).get(name)||0;
+  const weaponIds=new Set(weapons.map(p=>String(p.item.id)));
+  const compatible=p=>!weaponIds.has(String(p.item.id))&&!questChoiceConflicts(p.item.id,weaponIds);
+  const filtered=new Map([...pools].map(([slot,ps])=>[slot,ps.filter(compatible)]));
+  for(const {pieces:threshold} of effect.bonuses){
+   if((oldCounts.get(name)||0)>=threshold)continue;
+   const minimum=Math.max(0,threshold-fixedCount),armorCount=counts(baseline).get(name)||0;
+   const armor=minimum<=armorCount&&baseline.every(compatible)?{picks:baseline,total:baseline.reduce((n,p)=>n+p.score.total,0)}:minimum>0?catalogMultiSetAlternative(filtered,[{name,minimum}],baseline):null;
+   if(!armor||!catalogSameCoverage(baseline,armor.picks))continue;
+   const all=[...armor.picks,...weapons],ids=new Set();let legal=true;
+   for(const p of all){const id=String(p.item.id);if(ids.has(id)||questChoiceConflicts(id,ids)){legal=false;break;}ids.add(id);}
+   const total=all.reduce((n,p)=>n+p.score.total,0),activation=catalogSetActivationDelta([...baseline,...fixed],all,effects);
+   if(!legal||!Number.isFinite(total)||!activation.gained.some(x=>x.name===name&&x.pieces===threshold))continue;
+   const key=all.map(p=>(p.position||p.slot)+":"+p.item.id).sort().join("|");
+   if(seen.has(key))continue;seen.add(key);
+   rows.push({name,threshold,position:"主副手",old:[main,off],candidate:best.picks,armor:armor.picks,weapons,armorTotal:armor.total,total,required:Math.max(0,baseTotal-total),activation,profession:effect.requiredProfession||null});
+  }
+ }
+ return rows.sort((a,b)=>a.required-b.required||b.total-a.total||a.threshold-b.threshold);
+}
 let setEffectsPromise=null;
 function loadSetEffects(){
  if(!setEffectsPromise)setEffectsPromise=fetch("set-effects.json",{cache:"no-cache"}).then(r=>{if(!r.ok)throw Error("套裝資料未生成");return r.json();}).then(d=>d?.commit===combatPresetCommit&&Array.isArray(d.sets)?d.sets.filter(x=>x&&typeof x.name==="string"&&Array.isArray(x.bonuses)&&x.bonuses.length>0&&x.bonuses.every(b=>b&&Number.isInteger(b.pieces)&&b.pieces>=1&&b.pieces<=14)&&new Set(x.bonuses.map(b=>b.pieces)).size===x.bonuses.length):[]).catch(()=>[]);
@@ -2123,9 +2166,9 @@ function catalogArmorPlanView(spec,displayMode=()=> "auto",profile="theory"){
     const joint=node("div",undefined,"gt-set-weapon-shortlist");
     add(setPanel,button("掃描武器＋防具套裝候選",()=>{try{
      if(weapon.missingFeralDps)throw Error("缺少本形態武器DPS權重");
-     const candidates=catalogWeaponSetShortlist(pools,catalogWeaponPools(spec,data.items,data.prof,weights,options),effectRows,baseline,weaponPicks);
-     joint.replaceChildren(node("p","找到 "+candidates.length+" 組候選；每次只替換一個現有武器／聖物手位，每手位每套保留最高面板相容武器，防具重新最佳化。最多顯示前30組；未計實際效果，非全域BiS。","gt-muted"));
-     for(const row of candidates.slice(0,30)){const label=zhDisplay(row.name)+" "+row.threshold+" 件｜"+row.position+" "+zhItem(row.candidate.item),describe=xs=>xs.map(x=>zhDisplay(x.name)+" "+x.pieces+"件").join("、")||"無已登錄變動",card=node("div",undefined,"gt-card");add(card,node("p",label+"｜面板合計 "+row.total.toFixed(2)),node("p","替換 "+zhItem(row.old.item)+"；需額外淨效果超過 "+row.required.toFixed(2)+" 分"+(row.profession?"｜專業要求："+zhDisplay(row.profession):""),"gt-muted"),node("p","新增門檻："+describe(row.activation.gained)+"｜失去門檻："+describe(row.activation.lost),"gt-muted"),button("匯出此武器＋防具方案",()=>exportPlan(row.armor,label,row.armorTotal,row.weapons)));joint.append(card);}
+     const weaponPools=catalogWeaponPools(spec,data.items,data.prof,weights,options),single=catalogWeaponSetShortlist(pools,weaponPools,effectRows,baseline,weaponPicks),paired=catalogPairedWeaponSetShortlist(pools,weaponPools,effectRows,baseline,weaponPicks),candidates=[...single,...paired].sort((a,b)=>a.required-b.required||b.total-a.total);
+     joint.replaceChildren(node("p","找到 "+candidates.length+" 組候選（單手位 "+single.length+" 組；同套裝主副手成對 "+paired.length+" 組）。保留現有武器模式，每套保留最高面板相容武器／武器對，重新選防具。最多顯示前30組；未計實際效果，非全域BiS。","gt-muted"));
+     for(const row of candidates.slice(0,30)){const names=ps=>(Array.isArray(ps)?ps:[ps]).map(p=>zhItem(p.item)).join("＋"),label=zhDisplay(row.name)+" "+row.threshold+" 件｜"+row.position+" "+names(row.candidate),describe=xs=>xs.map(x=>zhDisplay(x.name)+" "+x.pieces+"件").join("、")||"無已登錄變動",card=node("div",undefined,"gt-card");add(card,node("p",label+"｜面板合計 "+row.total.toFixed(2)),node("p", "替換 "+names(row.old)+"；需額外淨效果超過 "+row.required.toFixed(2)+" 分"+(row.profession?"｜專業要求："+zhDisplay(row.profession):""),"gt-muted"),node("p","新增門檻："+describe(row.activation.gained)+"｜失去門檻："+describe(row.activation.lost),"gt-muted"),button("匯出此武器＋防具方案",()=>exportPlan(row.armor,label,row.armorTotal,row.weapons)));joint.append(card);}
     }catch(e){joint.replaceChildren(node("p","聯合掃描失敗："+e.message,"gt-stat-warning"));}}),joint);
     if(sets.length){
      const describeActivation=change=>{const describe=rows=>rows.map(x=>zhDisplay(x.name)+" "+x.pieces+"件").join("、")||"無已登錄變動";return "新增啟動："+describe(change.gained)+"｜失去啟動："+describe(change.lost)+"（含固定武器／聖物；僅已登錄門檻，尚未驗證專業及效果收益）";};

@@ -2786,3 +2786,30 @@ assert.equal(jointSet.catalogWeaponSetShortlist(armor,candidates,[...effects,{na
 assert.equal(JSON.stringify({base,fixed,armor:[...armor],candidates:[...candidates]}),original);
 console.log("PASS: joint weapon and armor threshold research, alias resolution, duplicate rejection, and lost bonuses");
 }
+
+const pairedSet=new Function(section("function questChoiceGroup(","function questSourceText(")+section("const catalogArmorGroups=","function catalogPlanText(")+";return {catalogPairedWeaponSetShortlist};")();
+
+{
+const p=(id,name,total,position)=>({item:{id,item_set:name},score:{total},slot:position,position});
+const armor=new Map([["頭部",[p(99001,"",10,"頭部"),p(99002,"A",8,"頭部")]],["胸部",[p(99003,"Old",10,"胸部")]]]);
+const baseline=[armor.get("頭部")[0],armor.get("胸部")[0]],fixed=[p(99005,"Old",20,"主手"),p(99006,"",15,"副手"),p(99011,"",3,"遠程")];
+const wp=new Map([["主手",[p(99007,"A alias",19,"主手"),p(99008,"A",18,"主手"),p(99011,"A",100,"主手"),p(99005,"A",99,"主手")]],["副手",[p(99007,"A",18,"副手"),p(99009,"A",17.5,"副手"),p(99006,"A",99,"副手")]],["雙手武器",[p(99010,"A",100,"雙手武器")]]]);
+const effects=[{name:"A",alternativeName:"A alias",bonuses:[{pieces:2},{pieces:3},{pieces:4}]},{name:"Old",bonuses:[{pieces:2}]}];
+const prior=JSON.stringify({baseline,fixed,armor:[...armor],wp:[...wp]});
+const rows=pairedSet.catalogPairedWeaponSetShortlist(armor,wp,effects,baseline,fixed),two=rows.find(x=>x.threshold===2),three=rows.find(x=>x.threshold===3);
+assert.equal(rows.length,2);
+assert.deepEqual(two.candidate.map(p=>p.item.id),[99007,99009]);
+assert.deepEqual(two.weapons.map(p=>p.item.id),[99007,99009,99011]);
+assert.equal(two.total,59.5);assert.equal(two.required,0);
+assert.deepEqual(two.armor,baseline);
+assert.deepEqual(two.activation,{gained:[{name:"A",pieces:2}],lost:[{name:"Old",pieces:2}]});
+assert.equal(three.total,57.5);assert.equal(three.required,.5);
+assert.deepEqual(three.armor.map(p=>p.item.id),[99002,99003]);
+assert.deepEqual(three.activation.gained,[{name:"A",pieces:2},{name:"A",pieces:3}]);
+assert.equal(rows.some(x=>x.threshold===4),false);
+assert.equal(pairedSet.catalogPairedWeaponSetShortlist(armor,wp,effects,baseline,[fixed[0],fixed[2]]).length,0);
+assert.equal(pairedSet.catalogPairedWeaponSetShortlist(armor,wp,effects,baseline,[p(99901,"",40,"雙手武器"),fixed[2]]).length,0);
+assert.equal(pairedSet.catalogPairedWeaponSetShortlist(armor,wp,[...effects,{name:"collision",alternativeName:"A alias",bonuses:[{pieces:2}]}],baseline,fixed).length,0);
+assert.equal(JSON.stringify({baseline,fixed,armor:[...armor],wp:[...wp]}),prior);
+console.log("PASS: same-set paired hand swaps preserve ranged slot, reject duplicates, and reach otherwise missed thresholds");
+}
