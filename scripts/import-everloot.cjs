@@ -187,6 +187,41 @@ async function collectRates(snapshot,fetchPage,now=Date.now()){
  const rows=snapshot.rows.map(r=>{const k=key(r);if(r.rel!=="dropped_by")return r;if(conflicts.has(k))return {...r,liveRateConflict:true};if(!matches.has(k))return r;matched++;return {...r,liveRate:matches.get(k)};});
  return {...snapshot,rows,rateAudit:{matches:matched,pages,complete,reason,dataAsOf:asOf===null?null:new Date(asOf).toISOString(),conflicts:conflicts.size}};
 }
+const FACTS=new Set("armor block damage_per_second health mana agility strength intellect spirit stamina defense_rating dodge_rating parry_rating block_rating hit_rating crit_rating haste_rating expertise_rating resilience_rating attack_power mana_regeneration spell_power holy_resistance fire_resistance nature_resistance frost_resistance shadow_resistance arcane_resistance".split(" "));
+const FACT_URL="https://everloot.app/api/corpus/public";
+async function collectItemFacts(snapshot,fetchPage,build,now=Date.now(),maxPages=2){
+ const wanted=new Set(snapshot.rows.map(r=>r.id)),groups=new Map();
+ const edgeStamp=timestamp(snapshot.dataAsOf);
+ let offset=0,pages=0,stamp=null,total=null,complete=false,reason="";
+ if(!wanted.size||!Number.isFinite(edgeStamp)||!/^1\.60\.\d+\.\d+$/.test(build))return {build,rows:[],pages,complete,reason:"missing_current_snapshot"};
+ for(let i=0;i<Math.min(2,maxPages);i++){
+  let p;try{p=await fetchPage(offset);}catch(e){reason="fetch_failed";break;}
+  const time=timestamp(p?.dataAsOf);
+  if(p?.ok!==true||p.offset!==offset||!Array.isArray(p.records)||p.records.length>LIMIT||!Number.isSafeInteger(p.total)||p.total<offset+p.records.length||!Number.isFinite(time)||time<LAUNCH||time>now+300000||now-time>7*86400000||Math.abs(time-edgeStamp)>86400000||!(p.next===null||typeof p.next==="string")){reason="invalid_page";break;}
+  if(stamp!==null&&(time!==stamp||p.total!==total)){reason="snapshot_changed";break;}
+  stamp=time;total=p.total;pages++;
+  for(const r of p.records){
+   if(r?.kind!=="item_fact"||r.clientBuild!==build||!wanted.has(r.itemId)||!FACTS.has(r.fact)||typeof r.installId!=="string"||!/^pub-[a-f0-9]{32}$/.test(r.installId)||typeof r.value!=="number"||!Number.isFinite(r.value)||Math.abs(r.value)>10000||!(r.fact==="damage_per_second"?r.value>=0&&Math.abs(r.value*10-Math.round(r.value*10))<1e-8:Number.isInteger(r.value)))continue;
+   const seen=timestamp(r.capturedAt);if(!Number.isFinite(seen)||seen<LAUNCH||seen>stamp)continue;
+   const k=r.itemId+":"+r.fact,group=groups.get(k)||{id:r.itemId,fact:r.fact,values:new Map()};
+   const installs=group.values.get(r.value)||new Set();installs.add(r.installId);group.values.set(r.value,installs);groups.set(k,group);
+  }
+  const end=offset+p.records.length;
+  if(p.next===null){complete=end===total;if(!complete)reason="truncated";break;}
+  try{const next=new URL(p.next,FACT_URL);if(next.origin!==new URL(FACT_URL).origin||next.pathname!==new URL(FACT_URL).pathname||next.searchParams.get("kinds")!=="item_fact"||Number(next.searchParams.get("offset"))!==end||end<=offset||end>=total)throw Error("bad next");}catch(e){reason="invalid_pagination";break;}
+  offset=end;
+ }
+ if(!complete&&!reason)reason="page_budget";
+ // Strictly reject any conflicting reported value, including suffix variants.
+ // Never publish pseudonymous install IDs or interpret absent facts as zero.
+ const rows=[];let conflicts=0;
+ for(const group of groups.values()){
+  if(group.values.size!==1){conflicts++;continue;}
+  const [value,installs]=group.values.entries().next().value;
+  if(installs.size>=3)rows.push({id:group.id,fact:group.fact,value,reporters:installs.size});
+ }
+ return {build,dataAsOf:stamp===null?null:new Date(stamp).toISOString(),pages,complete,reason,conflicts,rows:rows.sort((a,b)=>a.id-b.id||a.fact.localeCompare(b.fact)),source:FACT_URL,license:"https://creativecommons.org/licenses/by-sa/4.0/"};
+}
 async function run(){
  const out=process.argv[2]||"everloot-acquisition.json";
  // At most 16 edge pages plus 12 measured-rate pages, below the shared anonymous limit of 30/hour.
@@ -201,8 +236,18 @@ async function run(){
  if(process.argv[4]){try{const db=JSON.parse(fs.readFileSync(process.argv[4],"utf8"));enriched=attachPinnedVendorHints(enriched,db);enriched=attachPinnedQuestHints(enriched,db);console.log("Pinned observed quest matches:",enriched.pinnedQuestMatches,"conflicts:",enriched.pinnedQuestConflicts);enriched.pinnedProcRates=pinnedProcRates(db);console.log("Pinned proc rate records:",enriched.pinnedProcRates.rows.length,"conflicts:",enriched.pinnedProcRates.conflicts);console.log("Pinned observed vendor matches:",enriched.pinnedVendorMatches,"conflicts:",enriched.pinnedVendorConflicts);}catch(e){console.warn("Pinned vendor metadata unavailable:",e.message);}}
  enriched=await collectRates(enriched,async offset=>{const url=new URL(RATES);url.search=new URLSearchParams({limit:String(LIMIT),offset:String(offset)});const res=await fetch(url,{signal:AbortSignal.timeout(12000),redirect:"error",headers:{accept:"application/json"}});if(!res.ok)throw Error("HTTP "+res.status);const body=await res.text();if(body.length>4000000)throw Error("oversized response");return JSON.parse(body);});
  console.log("Everloot measured rate join:",JSON.stringify(enriched.rateAudit));
+ // Use only unused requests from the shared anonymous 30/hour allowance.
+ // A partial scan is research evidence, not a complete tooltip or ranking.
+ const remaining=Math.max(0,Math.min(2,30-(result.pages||0)-(enriched.rateAudit?.pages||0)-2));
+ if(remaining&&fs.existsSync("gear-catalog.json")){
+  try{
+   const build=JSON.parse(fs.readFileSync("gear-catalog.json","utf8")).meta.client_build;
+   enriched.itemFacts=await collectItemFacts(enriched,async offset=>{const url=new URL(FACT_URL);url.search=new URLSearchParams({kinds:"item_fact",limit:String(LIMIT),offset:String(offset)});const res=await fetch(url,{signal:AbortSignal.timeout(12000),redirect:"error",headers:{accept:"application/json"}});if(!res.ok)throw Error("HTTP "+res.status);const body=await res.text();if(body.length>4000000)throw Error("oversized response");return JSON.parse(body);},build,Date.now(),remaining);
+   console.log("Observed item fact audit:",JSON.stringify({...enriched.itemFacts,rows:undefined,confirmedFields:enriched.itemFacts.rows.length}));
+  }catch(e){console.warn("Item fact evidence unavailable:",e.message);}
+ }
  fs.writeFileSync(out,JSON.stringify(enriched,null,2)+"\n");
  console.log("Everloot observations:",result.rows.length,"pages:",result.pages,"complete:",result.complete,"reason:",result.reason||"none","as of:",result.dataAsOf);
 }
-module.exports={collect,parseEdge,attachSourceHints,attachPinnedVendorHints,attachPinnedQuestHints,pinnedProcRates,pinnedStatAudit,parseRate,collectRates};
+module.exports={collect,parseEdge,attachSourceHints,attachPinnedVendorHints,attachPinnedQuestHints,pinnedProcRates,pinnedStatAudit,parseRate,collectRates,collectItemFacts};
 if(require.main===module)run().catch(e=>{console.error(e.message);process.exitCode=1;});

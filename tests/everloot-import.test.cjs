@@ -1,5 +1,5 @@
 const assert=require("node:assert/strict");
-const {collect,parseEdge,attachSourceHints,attachPinnedVendorHints,attachPinnedQuestHints,pinnedProcRates,pinnedStatAudit,parseRate,collectRates}=require("../scripts/import-everloot.cjs");
+const {collect,parseEdge,attachSourceHints,attachPinnedVendorHints,attachPinnedQuestHints,pinnedProcRates,pinnedStatAudit,parseRate,collectRates,collectItemFacts}=require("../scripts/import-everloot.cjs");
 const asOf="2026-11-29T00:00:00.000Z",now=Date.parse(asOf),row={fromKind:"item",fromId:11684,rel:"dropped_by",toKind:"npc",toId:9019,evidence:"observed",installs:3,lastSeen:"2026-11-28T00:00:00Z"};
 const page=(offset,edges,next=null,total=edges.length+offset)=>({dataAsOf:asOf,offset,edges,next,total,unreachable:false});
 (async()=>{
@@ -103,3 +103,13 @@ const result=pinnedStatAudit([old],{items:[item]});assert.equal(result.matches,1
 const malformed=pinnedStatAudit([old],{items:[{...item,scalingOptions:{"65":item.scalingOptions["65"]}}]});assert.equal(malformed.matches,0);assert.equal(malformed.rejections.invalid_base_stats,1);assert.equal(pinnedStatAudit([old],{items:[]}).rejections.missing_id,1);assert.equal(pinnedStatAudit([old],{items:[{...item,name:"Other"}]}).rejections.name_mismatch,1);assert.equal(pinnedStatAudit([old],{items:[{...item,scalingOptions:{"0":{ilvl:60,stats:{"0":"12"}}}}]}).matches,0);
 console.log("PASS: current upstream base scaling map and unrounded weapon DPS");
 }
+
+(async()=>{
+ const snapshot={dataAsOf:asOf,rows:[{id:100}]},build="1.60.1.71139",base={kind:"item_fact",itemId:100,fact:"strength",value:12,clientBuild:build,capturedAt:"2026-11-28T00:00:00Z"};
+ const records=[1,2,3].map(i=>({...base,installId:"pub-"+String(i).repeat(32)}));
+ const page=records=>({ok:true,offset:0,total:records.length,dataAsOf:asOf,records,next:null});
+ const r=await collectItemFacts(snapshot,async()=>page(records),build,now);assert.deepEqual(r.rows,[{id:100,fact:"strength",value:12,reporters:3}]);assert.equal(r.complete,true);assert.ok(!JSON.stringify(r).includes("pub-"));
+ for(const bad of [[records[0],records[0],records[1]],[...records,{...records[0],value:13}],[...records.slice(0,2),{...records[2],clientBuild:"1.60.1.70000"}]])assert.equal((await collectItemFacts(snapshot,async()=>page(bad),build,now)).rows.length,0);
+ const partial=await collectItemFacts(snapshot,async()=>({...page(records),total:10}),build,now);assert.equal(partial.complete,false);assert.equal(partial.reason,"truncated");
+ console.log("PASS: observed tooltip field consensus, exact build, no reporter IDs or inferred zero");
+})().catch(e=>{console.error(e);process.exitCode=1;});

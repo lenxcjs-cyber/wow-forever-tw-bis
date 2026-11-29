@@ -19,7 +19,11 @@ if(process.argv[2])try{
  console.log("Observed estimated item pinned stat audit:",JSON.stringify({...statAudit,rows:undefined}));
 }catch(e){console.warn("Pinned stat research unavailable:",e.message);}
 const byStatId=new Map((statAudit?.rows||[]).map(r=>[String(r.id),r]));
-const research=researchRows.map(({item:x,reason,routes})=>({id:x.id,name:x.name,slot:x.slot,requiredLevel:x.required_level??null,quality:x.quality??null,reason,pinnedStatResearch:byStatId.get(String(x.id))||null,routes:routes.map(r=>({rel:r.rel,kind:r.kind,sourceId:r.sourceId,installs:r.installs,lastSeen:r.lastSeen})),source:"https://everloot.app/database/items/"+x.id}));
+const facts=snapshot?.itemFacts?.build===raw.meta.client_build&&Array.isArray(snapshot.itemFacts.rows)?snapshot.itemFacts.rows:[];
+const byFactId=new Map();
+for(const r of facts){const k=String(r.id),rows=byFactId.get(k)||[];rows.push(r);byFactId.set(k,rows);}
+console.log("Observed tooltip field matches in research:",researchRows.filter(r=>byFactId.has(String(r.item.id))).length);
+const research=researchRows.map(({item:x,reason,routes})=>({id:x.id,name:x.name,slot:x.slot,requiredLevel:x.required_level??null,quality:x.quality??null,reason,pinnedStatResearch:byStatId.get(String(x.id))||null,observedTooltipFields:byFactId.get(String(x.id))||[],routes:routes.map(r=>({rel:r.rel,kind:r.kind,sourceId:r.sourceId,installs:r.installs,lastSeen:r.lastSeen})),source:"https://everloot.app/database/items/"+x.id}));
 fs.writeFileSync("acquisition-research.json",JSON.stringify({format:"tomb-acquisition-research/1",build:raw.meta.client_build,scope:"global-not-tw-specific",dataAsOf:snapshot?.dataAsOf||null,credit:"Data from Everloot (https://everloot.app), CC BY-SA 4.0",pinnedStatAudit:statAudit?{...statAudit,rows:undefined}:null,items:research},null,2)+"\n");
 console.log("Observed research records:",research.length);
 fs.writeFileSync("acquisition-coverage.json",JSON.stringify(report,null,2)+"\n");
