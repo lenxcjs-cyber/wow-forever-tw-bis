@@ -295,6 +295,24 @@ def set_trial_effect_coverage(gear,coverage,metadata=None):
             "missingEffectEnchantIds":sorted({x.get("enchant",0) for x in gear}&coverage["missingEnchantIds"]),
             "missingSetThresholds":batch.missing_set_coverage(gear,coverage,metadata)}
 
+def select_set_trial_plans(candidates,limit=3):
+    """Prefer formal evidence across every baseline, then broader threshold coverage.
+    Different requests are never mixed inside a single comparison."""
+    best={}
+    def key(entry):
+        row,cases=entry
+        registered=row["registeredThresholds"]
+        return (row.get("researchOnly") is True,
+                -len(row["thresholds"])/max(1,len(registered)),
+                -len(row["thresholds"]),-len(row["adjacentCounts"]),
+                row.get("researchPool") is True,
+                str(row.get("baseLabel") or ""),str(row["setName"]))
+    for entry in candidates:
+        row,_=entry
+        identity=("id",row["setId"]) if type(row.get("setId")) is int and row["setId"]>0 else ("name",row["setName"])
+        if identity not in best or key(entry)<key(best[identity]):best[identity]=entry
+    return sorted(best.values(),key=key)[:limit]
+
 def run(cli,root,site):
     site=Path(site).resolve();root=Path(root).resolve();cli=Path(cli).resolve()
     def read(name):return json.loads((site/name).read_text(encoding="utf-8"))
@@ -306,7 +324,7 @@ def run(cli,root,site):
     if len(allowed_ids)!=len(admitted["items"]) or 0 in allowed_ids:raise ValueError("Invalid phase-admitted item IDs")
     coverage=batch.load_effect_coverage(site/"engine-effect-coverage.json")
     metadata=set_trial_metadata(site)
-    results=[];jobs=[];seen=set();prepared=prepare_catalog(catalog["items"],admitted["items"],metadata,registry["sets"]);ep_by_spec={}
+    results=[];jobs=[];portfolios={};prepared=prepare_catalog(catalog["items"],admitted["items"],metadata,registry["sets"]);ep_by_spec={}
     research_prepared=None
     try:
         extra=read("acquisition-native-research.json")
@@ -326,7 +344,7 @@ def run(cli,root,site):
     order={"guild-boss":0,"guild-50k":1,"guild-5x50k":2}
     for case in sorted(snapshot.get("cases",[]),key=lambda x:(order.get(x.get("scenario"),9),num(str(x.get("spec","")).split("-")[-1]))):
         sid=case.get("spec");scenario=case.get("scenario");file=case.get("requestFile")
-        if scenario not in order or not isinstance(sid,str) or sid not in {"spec-"+str(i) for i in range(1,29)} or not file or (sid,scenario) in seen:continue
+        if scenario not in order or not isinstance(sid,str) or sid not in {"spec-"+str(i) for i in range(1,29)} or not file:continue
         if not isinstance(file,str) or not file.startswith("combat-requests/"+sid+"-") or ".." in file:continue
         diagnostic=planning[sid+":"+scenario]
         diagnostic["requestsExamined"]+=1
@@ -334,11 +352,11 @@ def run(cli,root,site):
             request=read(file);excluded=set()
             for rank in range(3):
                 plan=set_plan(request,sid,catalog["items"],registry["sets"],excluded,prepared,profile_for(ep_by_spec,sid,case.get("label")),diagnostics=diagnostic["rejections"])
-                if not plan and rank==0 and research_prepared is not None:
+                if not plan and research_prepared is not None:
                     # No partial EP comparison between complete and incomplete stat records.
                     plan=set_plan(request,sid,catalog["items"],registry["sets"],excluded,research_prepared,None,research_pool=True)
                     if not plan:plan=set_plan(request,sid,catalog["items"],registry["sets"],excluded,research_prepared,None,worn_research=True,research_pool=True)
-                if not plan and rank==0 and metadata is not None:
+                if not plan and metadata is not None:
                     plan=set_plan(request,sid,catalog["items"],registry["sets"],excluded,prepared,profile_for(ep_by_spec,sid,case.get("label")),diagnostics=None,worn_research=True)
                 if not plan:break
                 excluded.add(plan["name"])
@@ -346,14 +364,17 @@ def run(cli,root,site):
                 row["researchOnly"]=plan["researchOnly"]
                 row["researchPool"]=plan["researchPool"]
                 row["acquisitionScope"]="research only: pinned native numeric records with acquisition observations; TW stats unverified" if plan["researchPool"] else "research only: original worn set pieces may be unadmitted; scatter controls admitted" if plan["researchOnly"] else "current-phase replacements; unchanged baseline items may be unverified"
-                results.append(row);jobs.append((row,plan["cases"]));diagnostic["plans"]+=1
-                if plan["researchOnly"]:
-                    diagnostic["researchPlans"]=diagnostic.get("researchPlans",0)+1
-                    break
-            if excluded:seen.add((sid,scenario))
+                portfolios.setdefault((sid,scenario),[]).append((row,plan["cases"]))
         except (ValueError,KeyError,TypeError,OSError):
             diagnostic["planningErrors"]+=1
             continue
+    for (sid,scenario),candidates in portfolios.items():
+        diagnostic=planning[sid+":"+scenario]
+        diagnostic["candidatePlans"]=len(candidates)
+        for rank,(row,cases) in enumerate(select_set_trial_plans(candidates)):
+            row["candidateRank"]=rank
+            results.append(row);jobs.append((row,cases));diagnostic["plans"]+=1
+            if row["researchOnly"]:diagnostic["researchPlans"]=diagnostic.get("researchPlans",0)+1
     start=time.monotonic()
     planned_cases=sum(len(cases) for _,cases in jobs)
     rejections=Counter()
@@ -376,7 +397,9 @@ def run(cli,root,site):
             gear=player(request)["equipment"]["items"]
             unverified=sorted({num(x.get("id")) for x in gear if x.get("id") and num(x.get("id")) not in allowed_ids})
             row["cases"].append({"pieces":count,"metrics":metrics,"duration":duration,"iterations":raw["iterationsDone"],"requestFile":file,"unverifiedItemIds":unverified,**set_trial_effect_coverage(gear,coverage,metadata)})
-            print("Set trial:",row["spec"],row["scenario"],row["setName"],count,flush=True)
+            print("Set trial:",row["spec"],row["scenario"],row["setName"],count,
+                  json.dumps({"researchOnly":row["researchOnly"],"base":row["baseLabel"],"metrics":metrics,
+                              "duration":duration,"iterations":raw["iterationsDone"],"unverifiedItems":len(unverified)},ensure_ascii=False,allow_nan=False),flush=True)
         except (OSError,ValueError,KeyError,TypeError,mod.subprocess.SubprocessError) as e:
             row["failed"].append({"pieces":count,"reason":mod.failure_kind(e)})
         save()

@@ -516,6 +516,22 @@ class PresetTests(unittest.TestCase):
         items[3]["allowedSpecs"]=["spec-2"]
         self.assertIsNone(sets.set_plan(req,"spec-1",items,registry,prepared=sets.prepare_catalog(items,items),research_pool=True))
 
+    def test_set_trial_portfolio_prefers_formal_and_complete_thresholds(self):
+        loader=importlib.util.spec_from_file_location("set_trials",SCRIPT.with_name("run-set-trials.py"))
+        sets=importlib.util.module_from_spec(loader);loader.loader.exec_module(sets)
+        def entry(name,ident,thresholds,research,label):
+            return ({"setName":name,"setId":ident,"thresholds":thresholds,
+                     "registeredThresholds":[2,4,6],"adjacentCounts":[],
+                     "researchOnly":research,"baseLabel":label},[label])
+        early=entry("Fixture",7,[2,4,6],True,"early")
+        late=entry("Alias",7,[2],False,"late")
+        complete=entry("Other",8,[2,4,6],False,"complete")
+        partial=entry("Other",8,[2],False,"partial")
+        research=entry("Third",9,[2,4],True,"research")
+        chosen=sets.select_set_trial_plans([early,late,partial,complete,research])
+        self.assertEqual(chosen,[complete,late,research])
+        self.assertEqual(sets.select_set_trial_plans([early,late],1),[late])
+
     def test_set_trial_full_effect_coverage_and_metadata(self):
         import hashlib
         loader=importlib.util.spec_from_file_location("set_trials",SCRIPT.with_name("run-set-trials.py"))
