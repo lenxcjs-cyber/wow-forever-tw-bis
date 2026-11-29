@@ -474,7 +474,7 @@ function loadEpProfiles(){
 }
 function optimizer(){
  title("配裝試算","使用選定構築的武器資格及可匯入的模擬屬性權重。預設為舊版估算，不代表最新實測；不同構築、角色與目標不可混用權重。");
- const id=getSpec(),baseSpec=bySpec.get(id);if(!baseSpec)return;const s={...baseSpec,slots:expandCandidateSlots(baseSpec)};
+ const id=getSpec(),baseSpec=bySpec.get(id);if(!baseSpec)return;const bisProfile=activeBisProfile(),s={...baseSpec,slots:expandCandidateSlots(baseSpec,bisProfile)};
  const out=node("div"),slot=select([...s.slots].map(([k])=>[k,k])),current=inp("0","number"),target=inp("留空＝不限制","number"),result=node("div");
  current.value="0";current.min="0";current.step="0.1";target.min="0";target.step="0.1";const talentHit=inp("0","number");talentHit.value="0";talentHit.min="0";talentHit.step="0.1";
  const research=talentResearch[Number(id.split("-")[1])-1];
@@ -505,18 +505,20 @@ function optimizer(){
   function showEp(){
    const x=rows.find(v=>v.variant===pick.value);detail.replaceChildren();
    if(!x)return;
-   add(detail,node("p",Object.entries(x.panelWeights).map(([k,v])=>k+" "+v.toFixed(3)).join(" ｜ ")),node("p","未採用的上游欄位："+(Array.isArray(x.omitted)?x.omitted.join("、"):"未知")+"。評分只用可映射的正數面板權重；不包含觸發、套裝、命中門檻與真實戰鬥環境。","gt-muted"),link("查看上游原始權重","https://github.com/wowsims/forever/blob/"+combatPresetCommit+"/"+x.source));
+   const mapped=catalogEpWeights(id,profile,x);
+   add(detail,node("p",Object.entries(mapped||x.panelWeights).map(([k,v])=>k+" "+v.toFixed(3)).join(" ｜ ")),node("p",mapped?"此參考與目前構築的預設映射一致；顯示實際可載入的屬性、等級與武器DPS權重。上游其他無對應欄位不計入；不包含觸發、套裝、命中門檻與真實戰鬥環境。":"此參考與目前構築未建立對應；僅供查閱，不自動套用，避免混用武器手位或不同天賦權重。","gt-muted"),link("查看上游原始權重","https://github.com/wowsims/forever/blob/"+combatPresetCommit+"/"+x.source));
   }
   pick.addEventListener("change",showEp);add(epBox,field("參考構築（須核對目前天賦）",pick),detail,button("載入此參考權重（部分欄位）",()=>{
    const x=rows.find(v=>v.variant===pick.value);if(!x)return;
-   for(const k of keys)weights[k]=x.panelWeights[k]||0;
+   const mapped=catalogEpWeights(id,profile,x);if(!mapped){message.textContent="目前構築沒有此上游參考的明確映射；請切換對應構築或自行匯入已核對的權重 JSON。";return;}
+   for(const k of keys)weights[k]=mapped[k]||0;
    source.value="WoWSims "+combatPresetCommit.slice(0,7)+" "+x.label+" / "+x.declaration+"（部分面板權重）";
-   provenance="固定版本上游參考，非本站實跑；須核對構築";message.textContent="已載入部分權重，未自動儲存。請確認適用天賦、遭遇及缺少欄位，再儲存。";refresh();
+   provenance="固定版本上游參考，非本站實跑；須核對構築";message.textContent="已載入可映射的面板、等級與武器DPS權重，未自動儲存。請確認天賦、遭遇及缺少欄位，再儲存。";refresh();
   }));showEp();
  });
  add(weightBox,epBox,grid,field("模擬來源與假設",source),field("JSON 權重（以本頁繁中屬性名稱為鍵）",raw),importBtn,exportBtn,saveBtn,resetBtn,message);
- function draw(){result.replaceChildren();const effective=effectiveGearWeights(id,weights);if(caster&&!casterDamageWeight(effective)){result.append(node("p","法系輸出需至少一項正數法傷權重；不產生僅依回魔或智力的排名。"));return;}if(!Object.values(effective).some(v=>v>0)){result.append(node("p","此構築尚無非零權重；不產生排名，請匯入專屬模擬資料。"));return;}const rows=((caster?casterCatalogSlots(baseSpec,casterCatalogData,effective,Infinity):s.slots).get(slot.value)||[]).filter(x=>allowed(id,x));const base=Math.max(0,Number(current.value)||0),cap=target.value===""?null:Math.max(0,Number(target.value)||0);
- const sorted=rows.map(x=>{const m=modelScore(x,effective,{base,cap,talent:Math.max(0,Number(talentHit.value)||0)},id);return {...x,calc:m.total,parts:m.parts,missingDps:m.incomplete};}).sort((a,b)=>Number(!!a.review)-Number(!!b.review)||Number(a.missingDps)-Number(b.missingDps)||(!a.missingDps&&!b.missingDps?b.calc-a.calc:0));
+ function draw(){result.replaceChildren();const effective=catalogRoleWeights(id,weights);if(caster&&!casterDamageWeight(effective)){result.append(node("p","法系輸出需至少一項正數法傷權重；不產生僅依回魔或智力的排名。"));return;}if(!Object.values(effective).some(v=>v>0)){result.append(node("p","此構築尚無非零權重；不產生排名，請匯入專屬模擬資料。"));return;}const rows=((caster?casterCatalogSlots(baseSpec,casterCatalogData,effective,Infinity,bisProfile):s.slots).get(slot.value)||[]).filter(x=>allowed(id,x));const base=Math.max(0,Number(current.value)||0),cap=target.value===""?null:Math.max(0,Number(target.value)||0);
+ const sorted=rows.map(x=>{const m=modelScore(x,effective,{base,cap,talent:Math.max(0,Number(talentHit.value)||0)},id);return {...x,review:x.review||auditRoleReview(id,x)||(!casterCatalogData||!x.catalogVerified?"尚未核對客戶端目錄，只供研究":""),calc:m.total,parts:m.parts,missingDps:m.incomplete};}).sort((a,b)=>Number(!!a.review)-Number(!!b.review)||Number(a.missingDps)-Number(b.missingDps)||(!a.missingDps&&!b.missingDps?b.calc-a.calc:0));
  if(!sorted.length){result.append(node("p","本站沒有符合此構築的候選裝備，請查證外部資料。"));return;}
  for(const [i,x] of (caster?sorted.slice(0,40):sorted).entries()){const c=box(result,(x.review||x.missingDps?"待複核 · ":"比較 "+(i+1)+" · ")+zhItem(x),x.missingDps?"部分分數（不列排名）："+x.calc.toFixed(2):"試算分："+x.calc.toFixed(2));add(c,node("p",x.source),node("p",x.review||"未觸發適用性警示；非已驗證","gt-muted"));if(x.missingDps)add(c,node("p","缺有效屬性、武器DPS資料或適用權重，分數不完整，不代表優先推薦","gt-muted"));const d=node("details");d.append(node("summary","查看各屬性分數貢獻"));for(const [k,v] of Object.entries(x.parts))if(v!==0)d.append(node("p",k+"："+v.toFixed(2)));add(c,d,link("物品來源",x.url));}}
  slot.addEventListener("change",()=>{const h=saved?.hitBySlot?.[slot.value];current.value=String(h?.base??0);target.value=h?.cap??"";talentHit.value=String(h?.talent??0);draw();});for(const el of [current,target,talentHit])el.addEventListener("input",draw);
@@ -1226,20 +1228,18 @@ function catalogLegacyReview(spec,slots,data,profile="theory"){
  return out;
 }
 // Use only explicitly matched upstream profile weights; other builds are not silently assigned them.
-function catalogDefaultWeights(id,build,ep){
- const n=Number(String(id).split("-")[1]),profile={
+function catalogEpVariant(id,build){
+ const n=Number(String(id).split("-")[1]);return {
   1:{twohand:"arms"},2:{dual:"fury"},3:{shield:"balanced",prot_defensive:"balanced"},
   6:{twohand:"unsealed",ret_shock:"holyshock"},7:{pet:"turret"},8:{lonewolf:"turret"},
   9:{weaving:"weave",melee:"melee"},10:{mutilate:"assassination"},11:{general:"sinister",backstab:"daggers"},12:{backstab:"subtlety"},
   13:{general:"raid"},14:{general:"raid"},15:{general:"shadow"},16:{general:"elemental"},17:{twohand:"enhancement"},
   25:{general:"balance"},26:{general:"cat"},27:{general:"bear"}
- }[n]?.[build];
- const row=ep?.commit==="3b9c125a9b1387cd53ce2bb12969e0c6b54b813e"&&Array.isArray(ep.profiles)?ep.profiles.find(p=>p.spec===id&&p.variant===profile):null;
- if(!row){
-  if(casterDpsSpec(id))return {weights:{"法術傷害":1},source:"實際法傷單項（非實戰BiS）"};
-  if([4,13,14,18,28].includes(n))return {weights:{"治療加成":1,"法術能量":1},source:"治療量單項（非實戰BiS）"};
-  return null;
- }
+ }[n]?.[build]||null;
+}
+function catalogEpWeights(id,build,row){
+ if(!row||row.spec!==id||row.variant!==catalogEpVariant(id,build))return null;
+ const n=Number(String(id).split("-")[1]);
  const w={};for(const [k,v] of Object.entries(row.panelWeights||{}))if(Object.values(catalogWeightFields).includes(k)&&Number.isFinite(v)&&v>0)w[k]=v;
  const ratings={HitRating:"命中等級",CritRating:"致命一擊等級",HasteRating:"急速等級",DefenseRating:"防禦等級",DodgeRating:"閃躲等級",ParryRating:"招架等級",BlockRating:"格擋等級"};
  for(const [k,label] of Object.entries(ratings)){const v=row.rawStats?.[k];if(Number.isFinite(v)&&v>0)w[label]=v;}
@@ -1248,7 +1248,17 @@ function catalogDefaultWeights(id,build,ep){
  if(Number.isFinite(raw.OffHandDps)&&raw.OffHandDps>0)w["副手DPS"]=raw.OffHandDps;
  if(Number.isFinite(raw.RangedDps)&&raw.RangedDps>0)w["遠程DPS"]=raw.RangedDps;
  if([4,13,14,18,28].includes(n)){if(w["治療加成"]>0)w["法術能量"]=w["治療加成"];delete w["命中等級"];}
- return {weights:catalogRoleWeights(id,w),source:"WoWSims 固定版本相近構築 "+row.variant+"（部分EP，非實測BiS）"};
+ return catalogRoleWeights(id,w);
+}
+function catalogDefaultWeights(id,build,ep){
+ const n=Number(String(id).split("-")[1]),profile=catalogEpVariant(id,build);
+ const row=profile&&ep?.commit==="3b9c125a9b1387cd53ce2bb12969e0c6b54b813e"&&Array.isArray(ep.profiles)?ep.profiles.find(p=>p.spec===id&&p.variant===profile):null;
+ if(!row){
+  if(casterDpsSpec(id))return {weights:{"法術傷害":1},source:"實際法傷單項（非實戰BiS）"};
+  if([4,13,14,18,28].includes(n))return {weights:{"治療加成":1,"法術能量":1},source:"治療量單項（非實戰BiS）"};
+  return null;
+ }
+ return {weights:catalogEpWeights(id,build,row),source:"WoWSims 固定版本相近構築 "+row.variant+"（部分EP，非實測BiS）"};
 }
 function catalogSelectedWeights(spec,saved,ep){
  const w=catalogRoleWeights(spec.id,saved||{});

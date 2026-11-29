@@ -123,7 +123,7 @@ const restored=new Function("localStorage",section("const rogueProfiles=","funct
 for(const id of ["spec-26","spec-27"]){assert.equal(restored.buildFor(id),"feral_onehand");assert.equal(restored.skillGate(id,{slot:"主手",type:"單手錘"}),"");assert.ok(restored.skillGate(id,{slot:"主手",type:"雙手錘"}));}
 console.log("PASS: feral alternative builds persist after reload");
 
-const expansion=new Function(section("const rogueProfiles=","function syncWeaponCards")+section("const expandedGear=","let gearCatalogPromise=")+section("function catalogHitZeroEligible(","function catalogHitEquipment(")+";return {expandedGear,expandCandidateSlots,gearCatalogEligible,gearCatalogTags,gearClassIndex,gearType,catalogDiff,catalogWeightScore,catalogWeightCoverage,catalogSameSlot,catalogCandidateFilter,catalogSourceRecorded,normalizeGearCatalog,validGearCatalog,catalogSlotCheck,candidateCatalogPosition,catalogHasSpecial,catalogPlanSourceAllowed,catalogArmorPlan,catalogSetPools,catalogSetOptions,catalogSetAlternative,catalogSetCounts,catalogSetTradeoff,catalogPlanText,catalogWeaponPlan,catalogWeaponScore,catalogRankableWeights,catalogPositionRankScore,catalogPositionCompare,casterCatalogSlots,casterHealingGear,catalogPreRaidReason,catalogRoleReason,referenceCatalogIndex,resolveReferenceItem,referenceCatalogAudit,catalogLegacyReview,catalogDefaultWeights,catalogSupplementSlots,catalogEffectReview,catalogEffectCandidates,catalogWeaponEffectKind,catalogWeaponEffectRows,catalogVerifiedMace,catalogFactionReason,catalogBudgetReason,catalogProfileAllows,questChoiceGroup,questChoiceConflicts,effectiveGearWeights,omittedFeralWeights,feralDpsReady,weaponHandProfile,omittedRoleWeaponWeights,candidateCatalogCheck,acquisitionMatches,allowed,buildChoice};")();
+const expansion=new Function(section("const rogueProfiles=","function syncWeaponCards")+section("const expandedGear=","let gearCatalogPromise=")+section("function catalogHitZeroEligible(","function catalogHitEquipment(")+";return {expandedGear,expandCandidateSlots,gearCatalogEligible,gearCatalogTags,gearClassIndex,gearType,catalogDiff,catalogWeightScore,catalogWeightCoverage,catalogSameSlot,catalogCandidateFilter,catalogSourceRecorded,normalizeGearCatalog,validGearCatalog,catalogSlotCheck,candidateCatalogPosition,catalogHasSpecial,catalogPlanSourceAllowed,catalogArmorPlan,catalogSetPools,catalogSetOptions,catalogSetAlternative,catalogSetCounts,catalogSetTradeoff,catalogPlanText,catalogWeaponPlan,catalogWeaponScore,catalogRankableWeights,catalogPositionRankScore,catalogPositionCompare,casterCatalogSlots,casterHealingGear,catalogPreRaidReason,catalogRoleReason,referenceCatalogIndex,resolveReferenceItem,referenceCatalogAudit,catalogLegacyReview,catalogDefaultWeights,catalogEpWeights,catalogEpVariant,catalogSupplementSlots,catalogEffectReview,catalogEffectCandidates,catalogWeaponEffectKind,catalogWeaponEffectRows,catalogVerifiedMace,catalogFactionReason,catalogBudgetReason,catalogProfileAllows,questChoiceGroup,questChoiceConflicts,effectiveGearWeights,omittedFeralWeights,feralDpsReady,weaponHandProfile,omittedRoleWeaponWeights,candidateCatalogCheck,acquisitionMatches,allowed,buildChoice};")();
 const cat={id:"spec-26",slots:new Map([["主手 / 單手武器",[]],["雙手武器",[]],["戒指1",[]],["戒指2",[]],["胸部",[]]])};
 const catSlots=expansion.expandCandidateSlots(cat);
 assert.equal(catSlots.get("雙手武器").find(x=>x.id==="19323").wm["每秒傷害"],"56.5");
@@ -1505,3 +1505,18 @@ assert.deepEqual(hitScenario([hitPick(20,100)],15,5,2,0),{hit:20,needed:10,short
 for(const bad of [true,[],{}, "", "0x10", "1e2", -1, Infinity])assert.equal(hitScenario([hitPick(bad,100)],15,5,2,0),null);
 assert.equal(hitScenario([hitPick(1e308,1e308)],15,5,2,0),null);
 console.log("PASS: zero-hit weight preserves eligible armor and weapon coverage; rejects invalid hit numbers");
+
+// Explicit EP import and the automatic default use one mapping, without mixing builds.
+const mappedArm=expansion.catalogEpWeights("spec-1","twohand",epFixture.profiles[0]);
+assert.deepEqual(mappedArm,armWeights);
+assert.equal(expansion.catalogEpWeights("spec-1","arms_raid",epFixture.profiles[0]),null);
+assert.equal(expansion.catalogEpWeights("spec-26","general",epFixture.profiles[0]),null);
+const catEP={spec:"spec-26",variant:"cat",panelWeights:{"敏捷":0.65},rawStats:{HitRating:0.52,CritRating:0.51,HasteRating:0.39},rawPseudo:{MainHandDps:2.14}};
+assert.deepEqual(expansion.catalogEpWeights("spec-26","general",catEP),{"敏捷":0.65,"命中等級":0.52,"致命一擊等級":0.51,"急速等級":0.39,"雙手DPS":2.14});
+assert.equal(expansion.catalogEpWeights("spec-26","feral_onehand",catEP),null);
+const rogueEP={spec:"spec-12",variant:"subtlety",panelWeights:{"敏捷":1.93},rawStats:{HitRating:2.12},rawPseudo:{MainHandDps:10.47,OffHandDps:2.27}};
+assert.deepEqual(expansion.catalogEpWeights("spec-12","backstab",rogueEP),{"敏捷":1.93,"命中等級":2.12,"主手DPS":10.47,"副手DPS":2.27});
+assert.equal(expansion.catalogEpWeights("spec-12","hemo",rogueEP),null);
+const hunterEP={spec:"spec-7",variant:"turret",panelWeights:{"敏捷":2},rawPseudo:{MainHandDps:10,RangedDps:3.29}};
+assert.deepEqual(expansion.catalogEpWeights("spec-7","pet",hunterEP),{"敏捷":2,"遠程DPS":3.29});
+console.log("PASS: shared default and manual EP mapping preserves hit ratings and role-specific hand DPS");
