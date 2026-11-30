@@ -127,3 +127,18 @@ const native={id:101,name:x.name,type:13,handType:4,weaponType:4,phase:1,reqLvl:
 const stat=pinnedStatAudit([x],{items:[native]}).rows[0],r=nativeResearchWeapon(x,stat,native);assert.equal(r.dps,15);assert.equal(r.nativeResearchOnly,true);assert.equal(r.strength,12);assert.equal(nativeResearchWeapon(x,stat,{...native,handType:2}),null);assert.equal(nativeResearchWeapon(x,stat,{...native,factionRestriction:2}),null);assert.equal(nativeResearchWeapon(x,stat,{...native,setId:7}),null);assert.equal(nativeResearchWeapon(x,{...stat,weapon:null},native),null);assert.equal(nativeResearchWeapon({...x,subclass:"Two-Handed Sword"},stat,native),null);
 console.log("PASS: phase-one observed native weapon research, exact hand and family");
 }
+
+{
+ const {mergePinnedSourceDatabases}=require("../scripts/import-everloot.cjs");
+ const main={items:[{id:1,name:"Main"}],zones:[{id:7,name:"Main Zone"}]};
+ const extra={items:[{id:1,name:"Conflict"},{id:2,name:"Extra"}],zones:[{id:7,name:"Wrong"},{id:8,name:"Extra Zone"}]};
+ const merged=mergePinnedSourceDatabases(main,extra);
+ assert.deepEqual(merged.items,[main.items[0],extra.items[1]]);
+ assert.deepEqual(merged.zones,[main.zones[0],extra.zones[1]]);
+ assert.equal(main.items.length,1);
+ const snapshot={rows:[{id:2,sourceId:99,rel:"reward_from",kind:"quest"}]};
+ const additional={items:[{id:2,name:"Extra",phase:1,sources:[{quest:{id:99,name:"Fixture quest",zoneId:8,faction:1}}]}],zones:extra.zones};
+ const out=attachPinnedQuestHints(snapshot,mergePinnedSourceDatabases(main,additional));
+ assert.equal(out.pinnedQuestMatches,1);assert.equal(out.rows[0].pinnedQuest.zone,"Extra Zone");
+ console.log("PASS: complementary pinned Forever source registry preserves main precedence");
+}

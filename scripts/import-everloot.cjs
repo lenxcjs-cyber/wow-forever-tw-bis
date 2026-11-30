@@ -54,6 +54,14 @@ function attachSourceHints(snapshot,sourceRows){
 // Cross-check actual observed vendor edges against the pinned simulator source registry.
 // Only explicitly phase-1 items and exact item/vendor pairs; this is not TW pricing.
 const PINNED_SOURCE_COMMIT="3b9c125a9b1387cd53ce2bb12969e0c6b54b813e";
+// The fixed Forever main and leftover registries are complementary.
+// Prefer the main record when IDs overlap; never splice sources from conflicting rows.
+function mergePinnedSourceDatabases(main,extra){
+ if(!Array.isArray(main?.items)||!Array.isArray(main?.zones)||!Array.isArray(extra?.items))throw Error("invalid pinned registry merge");
+ const ids=new Set(main.items.map(x=>x?.id)),zoneIds=new Set(main.zones.map(x=>x?.id));
+ return {...main,items:[...main.items,...extra.items.filter(x=>!ids.has(x?.id))],
+  zones:[...main.zones,...(Array.isArray(extra.zones)?extra.zones.filter(x=>!zoneIds.has(x?.id)):[])]};
+}
 function attachPinnedVendorHints(snapshot,db){
  if(!Array.isArray(snapshot?.rows)||!Array.isArray(db?.items)||!Array.isArray(db?.zones))throw Error("invalid pinned source registry");
  const zoneMap=new Map(db.zones.filter(z=>positive(z?.id)&&typeof z.name==="string"&&z.name.trim()&&z.name.length<=120).map(z=>[z.id,z.name.trim()]));
@@ -269,7 +277,9 @@ async function run(){
   return JSON.parse(body);
  });
  let enriched=result;if(process.argv[3]){try{enriched=attachSourceHints(result,JSON.parse(fs.readFileSync(process.argv[3],"utf8")));console.log("Exact observed source metadata matches:",enriched.sourceHintMatches);}catch(e){console.warn("Source metadata unavailable; live evidence retained:",e.message);}}
- if(process.argv[4]){try{const db=JSON.parse(fs.readFileSync(process.argv[4],"utf8"));enriched=attachPinnedVendorHints(enriched,db);enriched=attachPinnedQuestHints(enriched,db);console.log("Pinned observed quest matches:",enriched.pinnedQuestMatches,"conflicts:",enriched.pinnedQuestConflicts);enriched.pinnedProcRates=pinnedProcRates(db);console.log("Pinned proc rate records:",enriched.pinnedProcRates.rows.length,"conflicts:",enriched.pinnedProcRates.conflicts);console.log("Pinned observed vendor matches:",enriched.pinnedVendorMatches,"conflicts:",enriched.pinnedVendorConflicts);}catch(e){console.warn("Pinned vendor metadata unavailable:",e.message);}}
+ if(process.argv[4]){try{let db=JSON.parse(fs.readFileSync(process.argv[4],"utf8"));
+ if(process.argv[5])try{const mainCount=db.items.length;db=mergePinnedSourceDatabases(db,JSON.parse(fs.readFileSync(process.argv[5],"utf8")));console.log("Pinned leftover source records added:",db.items.length-mainCount);}catch(e){console.warn("Pinned leftover source metadata unavailable:",e.message);}
+ enriched=attachPinnedVendorHints(enriched,db);enriched=attachPinnedQuestHints(enriched,db);console.log("Pinned observed quest matches:",enriched.pinnedQuestMatches,"conflicts:",enriched.pinnedQuestConflicts);enriched.pinnedProcRates=pinnedProcRates(db);console.log("Pinned proc rate records:",enriched.pinnedProcRates.rows.length,"conflicts:",enriched.pinnedProcRates.conflicts);console.log("Pinned observed vendor matches:",enriched.pinnedVendorMatches,"conflicts:",enriched.pinnedVendorConflicts);}catch(e){console.warn("Pinned vendor metadata unavailable:",e.message);}}
  enriched=await collectRates(enriched,async offset=>{const url=new URL(RATES);url.search=new URLSearchParams({limit:String(LIMIT),offset:String(offset)});const res=await fetch(url,{signal:AbortSignal.timeout(12000),redirect:"error",headers:{accept:"application/json"}});if(!res.ok)throw Error("HTTP "+res.status);const body=await res.text();if(body.length>4000000)throw Error("oversized response");return JSON.parse(body);});
  console.log("Everloot measured rate join:",JSON.stringify(enriched.rateAudit));
  // Use only unused requests from the shared anonymous 30/hour allowance.
@@ -285,5 +295,5 @@ async function run(){
  fs.writeFileSync(out,JSON.stringify(enriched,null,2)+"\n");
  console.log("Everloot observations:",result.rows.length,"pages:",result.pages,"complete:",result.complete,"reason:",result.reason||"none","as of:",result.dataAsOf);
 }
-module.exports={collect,parseEdge,attachSourceHints,attachPinnedVendorHints,attachPinnedQuestHints,pinnedProcRates,pinnedStatAudit,nativeResearchArmor,nativeResearchWeapon,parseRate,collectRates,collectItemFacts};
+module.exports={mergePinnedSourceDatabases,collect,parseEdge,attachSourceHints,attachPinnedVendorHints,attachPinnedQuestHints,pinnedProcRates,pinnedStatAudit,nativeResearchArmor,nativeResearchWeapon,parseRate,collectRates,collectItemFacts};
 if(require.main===module)run().catch(e=>{console.error(e.message);process.exitCode=1;});
