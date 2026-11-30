@@ -777,11 +777,45 @@ const gearSlotNames={"Head":"頭部","Neck":"頸部","Shoulder":"肩部","Back":
 const gearStatNames={strength:"力量",agility:"敏捷",stamina:"耐力",intellect:"智力",spirit:"精神",attack_power:"攻擊強度",ranged_attack_power:"遠程攻強",hit:"命中（來源單位）",crit:"爆擊（來源單位）",haste:"急速（來源單位）",spell_power:"法術能量",healing:"治療",spell_damage:"法術傷害",mp5:"每5秒法力",armor:"護甲",bonus_armor:"額外護甲",defense:"防禦",dodge:"閃躲",parry:"招架",block:"格擋",block_value:"格擋值",fire_res:"火焰抗性",frost_res:"冰霜抗性",nature_res:"自然抗性",shadow_res:"暗影抗性",arcane_res:"秘法抗性"};
 function gearClassIndex(id){const n=Number(String(id).split("-")[1]);return Number.isInteger(n)&&n>=1&&n<=28?Math.min(8,Math.floor((n-1)/3)):-1;}
 function gearType(x){const map={"One-Handed Axe":"單手斧","Two-Handed Axe":"雙手斧","One-Handed Mace":"單手錘","Two-Handed Mace":"雙手錘","One-Handed Sword":"單手劍","Two-Handed Sword":"雙手劍","Bow":"弓","Gun":"槍械","Crossbow":"弩","Wand":"魔杖","Thrown":"投擲武器","Spear":"長矛","Dagger":"匕首","Fist Weapon":"拳套","Staff":"法杖","Polearm":"長柄武器","Shield":"盾牌","Miscellaneous":"持有型副手","Idol":"塑像","Totem":"圖騰","Libram":"聖契","Cloth":"布甲","Leather":"皮甲","Mail":"鎖甲","Plate":"鎧甲"};if(x.slot==="Held In Off-hand")return "持有型副手";if(x.slot==="Shield")return "盾牌";if(["Neck","Finger","Trinket","Back"].includes(x.slot))return gearSlotNames[x.slot];const type=map[x.subclass]||x.subclass||"";return (x.slot==="Two-Hand"&&!/雙手/.test(type)?"雙手":x.slot==="Main Hand"?"主手限定":x.slot==="One-Hand"&&!/單手/.test(type)?"單手":"")+type;}
+// Pinned Forever capabilities_auto_gen.ts: CLASS_WEAPON_TYPES,
+ // CLASS_RANGED_WEAPON_TYPES and SPEC_CAN_DUAL_WIELD. Catalog proficiency
+ // is legacy metadata, not authoritative for current weapon eligibility.
+const foreverWeaponFamilies=[
+ ["axe","2axe","dagger","fist","mace","2mace","polearm","staff","sword","2sword","held","shield"],
+ ["axe","2axe","mace","2mace","polearm","sword","2sword","held","shield"],
+ ["axe","2axe","dagger","fist","polearm","staff","sword","2sword"],
+ ["axe","dagger","fist","mace","sword","held"],
+ ["dagger","mace","staff","held"],
+ ["axe","2axe","dagger","fist","mace","2mace","staff","held","shield"],
+ ["dagger","staff","sword","held"],
+ ["dagger","staff","sword","held"],
+ ["dagger","fist","mace","2mace","polearm","staff","held"]
+];
+const foreverRangedFamilies=[
+ ["Bow","Crossbow","Gun","Thrown"],["Libram"],["Bow","Crossbow","Gun"],
+ ["Bow","Crossbow","Gun","Thrown"],["Wand"],["Totem"],["Wand"],["Wand"],["Idol"]
+];
+function foreverCatalogWeaponEligible(index,x){
+ const slot=x.slot,sub=x.subclass;
+ if(["Ranged","Thrown","Relic"].includes(slot)){
+  const ranged=foreverRangedFamilies[index];
+  if(slot==="Relic")return x.item_class==="Armor"&&["Idol","Libram","Totem"].includes(sub)&&ranged.includes(sub);
+  return x.item_class==="Weapon"&&!["Idol","Libram","Totem"].includes(sub)&&ranged.includes(sub)&&((slot==="Thrown")===(sub==="Thrown"));
+ }
+ if(slot==="Shield")return x.item_class==="Armor"&&sub==="Shield"&&foreverWeaponFamilies[index].includes("shield");
+ if(slot==="Held In Off-hand")return ["Armor","Weapon"].includes(x.item_class)&&sub==="Miscellaneous"&&foreverWeaponFamilies[index].includes("held");
+ if(!["One-Hand","Main Hand","Off Hand","Two-Hand"].includes(slot))return x.item_class!=="Weapon";
+ if(x.item_class!=="Weapon")return false;
+ const family={"One-Handed Axe":"axe","Two-Handed Axe":"2axe","Dagger":"dagger","Fist Weapon":"fist","One-Handed Mace":"mace","Two-Handed Mace":"2mace","Polearm":"polearm","Staff":"staff","One-Handed Sword":"sword","Two-Handed Sword":"2sword"}[sub];
+ if(!family||!foreverWeaponFamilies[index].includes(family))return false;
+ const two=family.startsWith("2")||["polearm","staff"].includes(family);
+ return (slot==="Two-Hand")===two&&(slot!=="Off Hand"||[0,2,3].includes(index));
+}
 const gearArmorTier={Cloth:0,Leather:1,Mail:2,Plate:3};
 const gearArmorMax={Warrior:3,Paladin:3,Hunter:2,Shaman:2,Rogue:1,Druid:1,Priest:0,Mage:0,Warlock:0};
 function gearArmorEligible(cls,subclass,p){
  if(Object.hasOwn(gearArmorTier,subclass))return Object.hasOwn(gearArmorMax,cls)&&gearArmorTier[subclass]<=gearArmorMax[cls];
- return subclass==="Shield"&&["Warrior","Paladin","Shaman"].includes(cls)&&p?.armor?.Shield!==undefined&&Number(p.armor.Shield)<=60;
+ return subclass==="Shield"&&["Warrior","Paladin","Shaman"].includes(cls);
 }
 function gearCrossArmor(cls,x){return x.item_class==="Armor"&&Object.hasOwn(gearArmorTier,x.subclass)&&gearArmorTier[x.subclass]<gearArmorMax[cls]&&!["Back"].includes(x.slot);}
 // Guild policy: Alliance is the default; shared items stay eligible.
@@ -841,9 +875,7 @@ function gearCatalogEligible(spec,x,prof,position=""){
  const required=integerField(x.required_level,0),mask=integerField(x.class_mask,-1);
  if(!p||!gearSlotNames[x.slot]||!Number.isInteger(required)||required<0||required>60||!["Weapon","Armor"].includes(x.item_class))return false;
  if(!Number.isSafeInteger(mask)||mask< -1||mask>4294967295||mask!==-1&&mask!==0&&!(mask&bit))return false;
- // The API's proficiency list is explicitly Classic-era; Forever added rogue axes and druid polearms.
- if(x.item_class==="Weapon"&&!p.weapons?.includes(x.subclass)&&!(cls==="Druid"&&x.subclass==="Polearm")&&!(cls==="Rogue"&&x.subclass==="One-Handed Axe"))return false;
- if(x.item_class==="Weapon"&&x.slot==="Off Hand"&&!["Warrior","Hunter","Rogue"].includes(cls))return false;
+ if(!foreverCatalogWeaponEligible(index,x))return false;
  if(x.item_class==="Armor"&&["Cloth","Leather","Mail","Plate","Shield"].includes(x.subclass)&&!gearArmorEligible(cls,x.subclass,p))return false;
  if(x.item_class==="Armor"&&["Idol","Libram","Totem"].includes(x.subclass)&&!({Druid:"Idol",Paladin:"Libram",Shaman:"Totem"}[cls]===x.subclass))return false;
  const candidate={slot:gearSlotNames[x.slot],type:gearType(x)};

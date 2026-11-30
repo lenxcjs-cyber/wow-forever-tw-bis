@@ -2956,3 +2956,21 @@ console.log("PASS: observed pinned quest source remains conservative about phase
  for(const build of ["1.15.8","3.4.3","1.60.1.71037","1.60.1.99999","fixture"])assert.equal(expansion.currentForeverGearCatalog({...data,meta:{client_build:build}}),false);
  console.log("PASS: current Forever gear catalog requires exact approved client build");
 }
+
+{
+ const prof=Object.fromEntries(["Warrior","Paladin","Hunter","Rogue","Priest","Shaman","Mage","Warlock","Druid"].map(k=>[k,{armor:{},weapons:["Thrown","Two-Handed Sword"]}]));
+ const item=(slot,subclass,item_class="Weapon")=>({slot,subclass,item_class});
+ const eligible=(id,x,position="")=>expansion.gearCatalogEligible({id},x,prof,position);
+ assert.equal(eligible("spec-7",item("Thrown","Thrown")),false);
+ assert.equal(eligible("spec-11",item("One-Hand","One-Handed Axe")),true);
+ assert.equal(eligible("spec-11",item("Two-Hand","Two-Handed Sword")),false);
+ assert.equal(eligible("spec-26",item("Two-Hand","Polearm")),true);
+ assert.equal(eligible("spec-26",item("One-Hand","Polearm")),false);
+ assert.equal(eligible("spec-13",item("Relic","Idol","Armor")),false);
+ assert.equal(eligible("spec-28",item("Relic","Idol","Armor")),true);
+ assert.equal(eligible("spec-16",item("Relic","Totem","Armor")),true);
+ assert.equal(eligible("spec-19",item("Ranged","Wand")),true);
+ assert.equal(eligible("spec-5",item("Shield","Shield","Armor")),true);
+ assert.equal(eligible("spec-17",item("Off Hand","One-Handed Axe")),false);
+ console.log("PASS: pinned Forever weapon qualifications override legacy proficiency");
+}
