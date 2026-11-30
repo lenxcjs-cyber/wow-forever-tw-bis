@@ -33,6 +33,12 @@ if ! node "$site/scripts/healer-stat-research.cjs" "$tmp" "$site" "$root/../wows
   rm -f "$site/healer-stat-research.json"
   echo "::warning::Healer native stat evidence unavailable."
 fi
+# Experimental self-heal diagnostics are isolated from static and DPS verification.
+rm -f "$site/healer-cast-probe.json"
+if ! node "$site/scripts/healer-cast-probe.cjs" "$tmp" "$site" "$root"; then
+  rm -f "$site/healer-cast-probe.json"
+  echo "::warning::Healer native cast probe unavailable."
+fi
 gzip -9 -n "$tmp/lib.wasm"
 python3 - "$tmp" "$commit" <<'PY'
 import hashlib,json,sys

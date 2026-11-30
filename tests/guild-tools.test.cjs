@@ -3119,3 +3119,16 @@ console.log("PASS: observed pinned quest source remains conservative about phase
  assert.equal(valid({...result,missingSetThresholds:[{setId:42,threshold:2},{setId:42,threshold:2}]},"pin"),false);
  console.log("PASS: exact healer configuration effect omission coverage, provenance and unknown set identity");
 }
+
+{
+ const {extractProbe}=require("../scripts/healer-cast-probe.cjs");
+ const p={dtps:{avg:100},actions:[{id:{spellId:10917},targets:[{manualCasts:3,healing:900,castTimeMs:4500}]}],resources:[{id:{spellId:10917},type:"ResourceTypeMana",gain:-600}]};
+ const raw={iterationsDone:1,avgIterationDuration:30,raidMetrics:{parties:[{players:[p]}]}};
+ const x=extractProbe(raw,10917);assert.equal(x.casts,3);assert.equal(x.manaSpent,600);
+ assert.throws(()=>extractProbe(raw,25314));assert.throws(()=>extractProbe({...raw,iterationsDone:0},10917));
+ assert.throws(()=>extractProbe({...raw,raidMetrics:{parties:[{players:[{...p,dtps:{avg:0}}]}]}},10917));
+ const valid=new Function(section("function validatedHealerCastProbe(","let healerCastProbePromise=")+";return validatedHealerCastProbe;")();
+ const data={format:"tomb-healer-cast-probe/1",commit:"pin",build:"build",rows:[{spec:"spec-13",spellId:10917,...x}],failed:[{spec:"spec-13",spellId:25314,reason:"missing"},{spec:"spec-14",spellId:10917,reason:"missing"},{spec:"spec-14",spellId:25314,reason:"missing"}]};
+ assert.equal(valid(data,"pin","build"),data);assert.equal(valid({...data,failed:[]},"pin","build"),null);
+ console.log("PASS: native healer single-cast evidence gates and incomplete result rejection");
+}

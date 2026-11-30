@@ -1821,8 +1821,38 @@ function priestSetResearchView(c,r){
  c.append(node("p","相同替換欄位、清除雙方附魔。靜態面板差異包含裝備本身屬性及引擎靜態效果；不是單獨套裝效果，也不代表有效治療或最終BiS。","gt-stat-warning"));
 }
 let healerNativeStatsPromise=null;
+function validatedHealerCastProbe(data,commit,build){
+ if(!data||data.format!=="tomb-healer-cast-probe/1"||data.commit!==commit||data.build!==build||!Array.isArray(data.rows)||!Array.isArray(data.failed))return null;
+ const seen=new Set();
+ for(const [rows,ok] of [[data.rows,true],[data.failed,false]])for(const x of rows){
+  if(!x||!["spec-13","spec-14"].includes(x.spec)||![10917,25314].includes(x.spellId))return null;
+  const key=x.spec+":"+x.spellId;if(seen.has(key))return null;seen.add(key);
+  if(ok?(!Number.isSafeInteger(x.casts)||x.casts<=0||!["healing","castTimeMs","manaSpent","dtps","duration"].every(k=>Number.isFinite(x[k])&&x[k]>0)):typeof x.reason!=="string")return null;
+ }
+ return seen.size===4?data:null;
+}
+let healerCastProbePromise=null;
+function healerCastProbeView(parent,id){
+ const c=box(parent,"治療單技能原生試驗","固定30秒、單次迭代、牧師自行承傷與重複施法，無團隊增益／消耗品；不是最佳治療循環、有效HPS或BiS。");
+ if(!healerCastProbePromise)healerCastProbePromise=fetch("healer-cast-probe.json",{cache:"no-cache"}).then(r=>{if(!r.ok)throw Error("HTTP "+r.status);return r.json();}).catch(()=>null);
+ healerCastProbePromise.then(raw=>{
+  if(!c.isConnected)return;
+  const data=validatedHealerCastProbe(raw,combatPresetCommit,"1.60.1.71139");
+  if(!data){c.append(node("p","尚無可核對的原生施法試驗資料。","gt-stat-warning"));return;}
+  const names={10917:"快速治療",25314:"強效治療術"};
+  for(const x of data.rows.filter(x=>x.spec===id)){
+   const d=node("details");d.append(node("summary",names[x.spellId]+"｜原生施法 "+x.casts+" 次"));
+   for(const [label,val] of [["實際時間（秒）",x.duration],["引擎治療紀錄",x.healing],["該技能法力支出",x.manaSpent],["總施法時間（毫秒）",x.castTimeMs],["每秒承傷",x.dtps]])d.append(node("p",label+"："+val.toFixed(2),"gt-muted"));
+   c.append(d);
+  }
+  for(const x of data.failed.filter(x=>x.spec===id))c.append(node("p",names[x.spellId]+"：未通過原生測量條件。","gt-stat-warning"));
+  c.append(link("原生單技能試驗資料","healer-cast-probe.json"));
+  c.append(node("p","不推算溢補、有效治療、實戰續航或完整技能優先級；成功僅證明此固定試驗有可讀的原生紀錄。","gt-stat-warning"));
+ });
+}
 function healerNativeStatView(parent,id){
  if(!["spec-13","spec-14"].includes(id))return;
+ healerCastProbeView(parent,id);
  const c=box(parent,"固定永恆引擎｜治療角色原生面板","無團隊增益、消耗品或戰鬥循環的靜態角色屬性對照；不代表有效治療、HPS、溢補或最終BiS。");
  if(!healerNativeStatsPromise)healerNativeStatsPromise=fetch("healer-stat-research.json",{cache:"no-cache"}).then(r=>{if(!r.ok)throw Error("HTTP "+r.status);return r.json();}).catch(()=>null);
  healerNativeStatsPromise.then(data=>{
