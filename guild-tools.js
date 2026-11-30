@@ -990,6 +990,8 @@ function normalizeGearCatalog(d,snapshot=null,missingEffects=null){
  conflicts=items.filter(x=>x.catalogConflict).length;return {...d,items,catalogAudit:{invalid,duplicates,conflicts}};
 }
 function validGearCatalog(d){return !!d&&Array.isArray(d.items)&&d.items.length>0&&!!d.prof&&typeof d.prof==="object"&&!Array.isArray(d.prof)&&gearCatalogClasses.every(cls=>!!(d.prof[cls]||d.prof[cls.toLowerCase()]))&&typeof d.meta?.client_build==="string"&&!!d.meta.client_build.trim();}
+const guildForeverClientBuild="1.60.1.71139";
+function currentForeverGearCatalog(d){return validGearCatalog(d)&&d.meta.client_build===guildForeverClientBuild;}
 function catalogObservedExclusion(x){
  if(catalogPlanSourceAllowed(x))return "";
  return x.catalogConflict?"目錄數值衝突":Number(x.estimated)?"經典推定數值":catalogPreRaidReason(x)||catalogAvailabilityReason(x)||catalogFactionReason(x)||"缺少合格來源";
@@ -2058,8 +2060,8 @@ function healerDraftPlan(spec,data,ep,mode="profile",profile="theory"){
 let gearCatalogPromise=null;
 function loadGearCatalog(){
  if(!gearCatalogPromise)gearCatalogPromise=(async()=>{const read=async url=>{const c=new AbortController(),t=setTimeout(()=>c.abort(),18000);try{const r=await fetch(url,{signal:c.signal});if(!r.ok)throw Error("HTTP "+r.status);return await r.json();}finally{clearTimeout(t);}};
- let d;try{d=await read("gear-catalog.json");if(!validGearCatalog(d))throw Error("本地目錄格式不符");}catch(e){const base="https://gblaku.github.io/wow-forever-kb/api/";const [items,prof,meta]=await Promise.all([read(base+"items.json"),read(base+"proficiency.json"),read(base+"meta.json")]);d={items,prof,meta};}
- if(!validGearCatalog(d))throw Error("資料格式不符");let snapshot=null;try{snapshot=await read("everloot-acquisition.json");}catch(e){}casterCatalogData=normalizeGearCatalog(d,snapshot,combatMissingItemEffects);return casterCatalogData;
+ let d;try{d=await read("gear-catalog.json");if(!currentForeverGearCatalog(d))throw Error("本地目錄格式或 Forever 版本不符");}catch(e){const base="https://gblaku.github.io/wow-forever-kb/api/";const [items,prof,meta]=await Promise.all([read(base+"items.json"),read(base+"proficiency.json"),read(base+"meta.json")]);d={items,prof,meta};}
+ if(!currentForeverGearCatalog(d))throw Error("裝備目錄非本站已核對 Forever 客戶端版本 "+guildForeverClientBuild);let snapshot=null;try{snapshot=await read("everloot-acquisition.json");}catch(e){}casterCatalogData=normalizeGearCatalog(d,snapshot,combatMissingItemEffects);return casterCatalogData;
  })().catch(e=>{gearCatalogPromise=null;throw e;});return gearCatalogPromise;
 }
 function candidateAuditView(spec,slots){

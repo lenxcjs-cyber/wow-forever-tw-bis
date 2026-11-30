@@ -2,9 +2,9 @@
 const fs=require("node:fs");
 const js=fs.readFileSync("guild-tools.js","utf8");
 function section(a,b){const start=js.indexOf(a),end=js.indexOf(b,start+a.length);if(start<0||end<0)throw Error("missing "+a);return js.slice(start,end);}
-const api=new Function(section("const rogueProfiles=","function syncWeaponCards")+section("const expandedGear=","let gearCatalogPromise=")+section("function catalogHitZeroEligible(","function catalogHitEquipment(")+";return {normalizeGearCatalog,catalogAcquisitionCoverage,catalogObservedResearch,validGearCatalog,catalogPlanSourceAllowed,catalogRoleReason,gearCatalogEligible};")();
+const api=new Function(section("const rogueProfiles=","function syncWeaponCards")+section("const expandedGear=","let gearCatalogPromise=")+section("function catalogHitZeroEligible(","function catalogHitEquipment(")+";return {normalizeGearCatalog,catalogAcquisitionCoverage,catalogObservedResearch,currentForeverGearCatalog,catalogPlanSourceAllowed,catalogRoleReason,gearCatalogEligible};")();
 const raw=JSON.parse(fs.readFileSync("gear-catalog.json","utf8")),snapshot=fs.existsSync("everloot-acquisition.json")?JSON.parse(fs.readFileSync("everloot-acquisition.json","utf8")):null;
-if(!api.validGearCatalog(raw))throw Error("invalid source catalog");
+if(!api.currentForeverGearCatalog(raw))throw Error("invalid or mismatched Forever client build; acquisition audit withheld");
 const normalized=api.normalizeGearCatalog(raw,snapshot);
 const specs=Array.from({length:28},(_,i)=>({id:"spec-"+(i+1)}));
 const admitted=normalized.items.filter(x=>api.catalogPlanSourceAllowed(x)).map(x=>({...x,allowedSpecs:specs.filter(spec=>!api.catalogRoleReason(spec.id,x)&&api.gearCatalogEligible(spec,x,raw.prof)).map(spec=>spec.id),allowedWeaponPositions:Object.fromEntries(specs.filter(spec=>!api.catalogRoleReason(spec.id,x)).map(spec=>[spec.id,["主手","副手","雙手武器","遠程","聖物"].filter(pos=>api.gearCatalogEligible(spec,x,raw.prof,pos))]).filter(([,positions])=>positions.length))}));
