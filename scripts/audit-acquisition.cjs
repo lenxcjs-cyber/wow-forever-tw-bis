@@ -30,8 +30,9 @@ if(statAudit&&nativeDb){
   const convert=x.item_class==="Weapon"?nativeResearchWeapon:nativeResearchArmor;
   const r=convert(x,byStatId.get(String(x.id)),index.get(Number(x.id)));if(!r)continue;
   r.allowedSpecs=Array.from({length:28},(_,i)=>({id:"spec-"+(i+1)})).filter(spec=>!api.catalogRoleReason(spec.id,x)&&!api.catalogRoleReason(spec.id,r)&&api.gearCatalogEligible(spec,r,raw.prof)).map(spec=>spec.id);
-  if(r.item_class==="Weapon")r.allowedWeaponPositions=Object.fromEntries(specs.filter(spec=>r.allowedSpecs.includes(spec.id)).map(spec=>[spec.id,["主手","副手","雙手武器","遠程"].filter(pos=>api.gearCatalogEligible(spec,x,raw.prof,pos)&&api.gearCatalogEligible(spec,r,raw.prof,pos))]).filter(([,positions])=>positions.length));
-  if(r.allowedSpecs.length&&(r.item_class!=="Weapon"||Object.keys(r.allowedWeaponPositions).length))nativeResearch.push(r);
+  const handOrRelic=r.item_class==="Weapon"||["Shield","Held In Off-hand","Relic"].includes(r.slot);
+  if(handOrRelic)r.allowedWeaponPositions=Object.fromEntries(specs.filter(spec=>r.allowedSpecs.includes(spec.id)).map(spec=>[spec.id,["主手","副手","雙手武器","遠程","聖物"].filter(pos=>api.gearCatalogEligible(spec,x,raw.prof,pos)&&api.gearCatalogEligible(spec,r,raw.prof,pos))]).filter(([,positions])=>positions.length));
+  if(r.allowedSpecs.length&&(!handOrRelic||Object.keys(r.allowedWeaponPositions).length))nativeResearch.push(r);
  }
 }
 fs.writeFileSync("acquisition-native-research.json",JSON.stringify({format:"tomb-native-research/1",build:raw.meta.client_build,commit:statAudit?.commit??null,scope:"simulation only; not TW verified or formal BiS",items:nativeResearch})+"\n");

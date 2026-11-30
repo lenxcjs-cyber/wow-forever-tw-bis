@@ -159,7 +159,16 @@ function nativeResearchArmor(x,stat,native){
  if(!x||!stat||!native||Number(x.id)!==stat.id||native.id!==stat.id||stat.phase!=="phase-1"||stat.layout!=="base-scaling-map"||x.item_class!=="Armor"||x.catalogConflict||x.required_reputation||x.required_skill||x.required_profession||stat.randomSuffixOptions||native.requiredProfession||native.limitCategory||native.sources?.some(v=>v?.rep||v?.pvp))return null;
  if(![0,1].includes(native.factionRestriction??0))return null;
  const slots={1:"Head",2:"Neck",3:"Shoulder",4:"Back",5:"Chest",6:"Wrist",7:"Hands",8:"Waist",9:"Legs",10:"Feet",11:"Finger",12:"Trinket"},armor={0:"Miscellaneous",1:"Cloth",2:"Leather",3:"Mail",4:"Plate"};
- const slot=slots[native.type],subclass=armor[native.armorType??0],level=native.reqLvl??0;
+ let slot=slots[native.type],subclass=armor[native.armorType??0];
+ const level=native.reqLvl??0;
+ // Pinned proto encodes shields/held items as Weapon, relics as Ranged.
+ // The client catalog encodes these as Armor; require exact slot and subtype.
+ if(native.type===13&&[2,3].includes(native.handType)&&[5,7].includes(native.weaponType)){
+  slot=native.weaponType===7?"Shield":"Held In Off-hand";subclass=native.weaponType===7?"Shield":"Miscellaneous";
+ }else if(native.type===14&&[6,7,8].includes(native.rangedWeaponType)){
+  slot="Relic";subclass={6:"Idol",7:"Libram",8:"Totem"}[native.rangedWeaponType];
+ }
+ if(["Shield","Held In Off-hand","Relic"].includes(slot)&&x.subclass!==subclass)return null;
  if(!slot||!subclass||!(x.slot===slot||slot==="Chest"&&x.slot==="Robe")||!Number.isSafeInteger(level)||level<0||level>60||!Number.isSafeInteger(stat.itemLevel)||stat.itemLevel<=0)return null;
  const classes=native.classAllowlist??[];
  if(!Array.isArray(classes)||classes.some(c=>![1,2,3,4,5,7,8,9,11].includes(c)))return null;
@@ -167,7 +176,7 @@ function nativeResearchArmor(x,stat,native){
  if(typeof setName!=="string"||!Number.isSafeInteger(setId)||setId<0||!!setId!==!!setName.trim())return null;
  const base=pinnedBaseStats(native);
  if(!base)return null;
- return {id:stat.id,name:stat.name,item_class:"Armor",slot,subclass,item_level:stat.itemLevel,quality:native.quality??0,required_level:level,class_mask:classes.reduce((m,c)=>m|(1<<(c-1)),0),item_set:setName,source_summary:x.source_summary,estimated:0,nativeResearchOnly:true,healing:base.stats[4]>base.stats[5]?base.stats[4]:0,...stat.stats};
+ return {id:stat.id,name:stat.name,item_class:"Armor",slot,subclass,item_level:stat.itemLevel,quality:native.quality??0,required_level:level,class_mask:classes.reduce((m,c)=>m|(1<<(c-1)),0),item_set:setName,source_summary:x.source_summary,estimated:0,nativeResearchOnly:true,healing:base.stats[4]>base.stats[5]?base.stats[4]:0,spell_damage:base.stats[5],...stat.stats};
 }
 function nativeResearchWeapon(x,stat,native){
  if(!x||!stat||!native||Number(x.id)!==stat.id||native.id!==stat.id||stat.phase!=="phase-1"||stat.layout!=="base-scaling-map"||x.item_class!=="Weapon"||x.catalogConflict||x.required_reputation||x.required_skill||x.required_profession||stat.randomSuffixOptions||native.requiredProfession||native.limitCategory||native.sources?.some(v=>v?.rep||v?.pvp)||![0,1].includes(native.factionRestriction??0))return null;
@@ -188,7 +197,7 @@ function nativeResearchWeapon(x,stat,native){
  const base=pinnedBaseStats(native);
  if(!base)return null;
  const proc=pinnedProcRates({items:[native]}).rows[0]||null;
- return {id:stat.id,name:stat.name,item_class:"Weapon",slot,subclass,item_level:stat.itemLevel,quality:native.quality??0,required_level:level,class_mask:classes.reduce((m,c)=>m|(1<<(c-1)),0),item_set:"",source_summary:x.source_summary,estimated:0,nativeResearchOnly:true,healing:base.stats[4]>base.stats[5]?base.stats[4]:0,...stat.stats,dps:stat.weapon.dps,speed:stat.weapon.speed,damage_min:stat.weapon.min,damage_max:stat.weapon.max,pinnedProcRate:proc};
+ return {id:stat.id,name:stat.name,item_class:"Weapon",slot,subclass,item_level:stat.itemLevel,quality:native.quality??0,required_level:level,class_mask:classes.reduce((m,c)=>m|(1<<(c-1)),0),item_set:"",source_summary:x.source_summary,estimated:0,nativeResearchOnly:true,healing:base.stats[4]>base.stats[5]?base.stats[4]:0,spell_damage:base.stats[5],...stat.stats,dps:stat.weapon.dps,speed:stat.weapon.speed,damage_min:stat.weapon.min,damage_max:stat.weapon.max,pinnedProcRate:proc};
 }
 function pinnedProcRates(db){
  if(!Array.isArray(db?.items))throw Error("invalid pinned item registry");

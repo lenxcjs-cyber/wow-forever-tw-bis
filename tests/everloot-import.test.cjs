@@ -142,3 +142,20 @@ console.log("PASS: phase-one observed native weapon research, exact hand and fam
  assert.equal(out.pinnedQuestMatches,1);assert.equal(out.rows[0].pinnedQuest.zone,"Extra Zone");
  console.log("PASS: complementary pinned Forever source registry preserves main precedence");
 }
+
+{
+ const fixture={id:150,name:"Fixture",item_class:"Armor",slot:"Shield",subclass:"Shield",estimated:1,source_summary:"observed"};
+ const native={id:150,name:fixture.name,type:13,handType:3,weaponType:7,phase:1,reqLvl:60,scalingOptions:{"0":{ilvl:60,stats:{"4":12,"5":12,"27":100}}}};
+ const stat=pinnedStatAudit([fixture],{items:[native]}).rows[0];
+ const shield=nativeResearchArmor(fixture,stat,native);
+ assert.equal(shield.slot,"Shield");assert.equal(shield.subclass,"Shield");assert.equal(shield.armor,100);assert.equal(shield.spell_damage,12);assert.equal(shield.healing,0);
+ assert.equal(nativeResearchArmor(fixture,stat,{...native,handType:4}),null);
+ assert.equal(nativeResearchArmor({...fixture,subclass:"Miscellaneous"},stat,native),null);
+ const held=nativeResearchArmor({...fixture,slot:"Held In Off-hand",subclass:"Miscellaneous"},stat,{...native,weaponType:5});
+ assert.equal(held.slot,"Held In Off-hand");
+ const relic=nativeResearchArmor({...fixture,slot:"Relic",subclass:"Idol"},stat,{...native,type:14,rangedWeaponType:6});
+ assert.equal(relic.subclass,"Idol");
+ assert.equal(nativeResearchArmor({...fixture,slot:"Relic",subclass:"Totem"},stat,{...native,type:14,rangedWeaponType:6}),null);
+ assert.equal(nativeResearchArmor({...fixture,slot:"Relic",subclass:"Idol"},stat,{...native,type:14,rangedWeaponType:6,factionRestriction:2}),null);
+ console.log("PASS: native auxiliary armor slot/family and exact spell damage mapping");
+}
