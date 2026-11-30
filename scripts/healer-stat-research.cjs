@@ -24,6 +24,32 @@ globalThis.crypto ||= require("node:crypto").webcrypto;
 globalThis.performance ||= require("node:perf_hooks").performance;
 require(path.join(dir,"wasm_exec.js"));
 const fields={intellect:3,healingPower:4,spellDamage:5,spirit:13,critRating:18,hasteRating:19,mana:30,mp5:31};
+// Match the existing native batch omission manifest, not a proc simulator.
+function parseHealerEffectCoverage(raw,pin){
+ const validId=n=>Number.isSafeInteger(n)&&n>0&&n<=2147483647;
+ const validList=(a,test)=>Array.isArray(a)&&a.length>0&&a.every(test)&&new Set(a).size===a.length;
+ if(!raw||raw.format!=="tomb-engine-effect-coverage/1"||raw.commit!==pin||!validList(raw.missingItemIds,validId)||!validList(raw.missingEnchantIds,validId))return null;
+ const b=raw.missingSetBonuses;
+ if(!b||typeof b!=="object"||Array.isArray(b)||!Object.keys(b).length||Object.entries(b).some(([k,v])=>!(/^[1-9][0-9]{0,9}$/.test(k)&&validId(Number(k))&&validList(v,n=>Number.isInteger(n)&&n>=1&&n<=17))))return null;
+ return {commit:pin,items:new Set(raw.missingItemIds),enchants:new Set(raw.missingEnchantIds),sets:b};
+}
+function healerEffectCoverage(gear,coverage,metadata){
+ if(!coverage||!Array.isArray(gear)||gear.length!==17)return null;
+ const itemIds=new Set(),enchantIds=new Set(),counts=new Map();
+ let known=true;
+ for(const x of gear){
+  if(!x||typeof x!=="object")return null;
+  if(x.enchant&&coverage.enchants.has(x.enchant))enchantIds.add(x.enchant);
+  if(!x.id)continue;
+  if(coverage.items.has(x.id))itemIds.add(x.id);
+  const id=metadata.setIds?.[String(x.id)],name=metadata.baselineItems?.[String(x.id)]?.[3];
+  if(!Number.isSafeInteger(id)||id<0||typeof name!=="string"||(!id&&name.trim())||(id&&!name.trim())){known=false;continue;}
+  if(id)counts.set(id,(counts.get(id)||0)+1);
+ }
+ return {commit:coverage.commit,missingEffectItemIds:[...itemIds].sort((a,b)=>a-b),missingEffectEnchantIds:[...enchantIds].sort((a,b)=>a-b),missingSetThresholds:known?[...counts].sort((a,b)=>a[0]-b[0]).flatMap(([setId,n])=>(coverage.sets[String(setId)]||[]).filter(threshold=>threshold<=n).sort((a,b)=>a-b).map(threshold=>({setId,threshold}))):null};
+}
+let effectCoverage=null;
+try{effectCoverage=parseHealerEffectCoverage(read(path.join(site,"engine-effect-coverage.json")),commit);}catch(e){console.warn("Healer effect coverage unavailable:",String(e.message||e).slice(0,120));}
 function stats(player){
  for(const key of Object.keys(player))assert.ok(playerFields.has(key),"Unknown pinned Player field: "+key);
  const raw=globalThis.computeStatsJson(JSON.stringify({raid:{parties:[{players:[player]}]},encounter,skipRotation:true}));
@@ -33,7 +59,7 @@ function stats(player){
  const v=r.raidStats.parties[0].players[0].finalStats.stats;
  assert.equal(v.length,39);
  assert.ok(v.every(Number.isFinite));assert.ok(v[30]>0);
- return Object.fromEntries(Object.entries(fields).map(([k,i])=>[k,v[i]]));
+ return {...Object.fromEntries(Object.entries(fields).map(([k,i])=>[k,v[i]])),effectCoverage:healerEffectCoverage(player.equipment.items,effectCoverage,meta)};
 }
 const slots=["Head","Neck","Shoulder","Back","Chest","Wrist","Hands","Waist","Legs","Feet","Finger","Finger","Trinket","Trinket"];
 const types=[1,2,3,4,5,6,7,8,9,10,11,11,12,12];
@@ -135,7 +161,7 @@ function priestSetPlans(spec,gear,catalog,meta,registry){
  const plans=[];
  for(const set of registry){
   const ident=set?.id,name=set?.name;
-  if(!Number.isSafeInteger(ident)||ident<=0||typeof name!=="string"||!name.trim()||set.requiredProfession||registry.filter(x=>x?.id===ident).length!==1)continue;
+  if(!Number.isSafeInteger(ident)||ident<=0||typeof name!=="string"||!name.trim()||(set.requiredProfession&&set.requiredProfession!=="ProfessionUnknown")||registry.filter(x=>x?.id===ident).length!==1)continue;
   const aliases=[name,set.alternativeName].filter(x=>typeof x==="string"&&x.trim());
   const belongs=id=>known(id)&&ids[id]===ident&&aliases.includes(details[id][3].trim());
   const thresholds=[...new Set((Array.isArray(set.bonuses)?set.bonuses:[]).map(b=>b?.pieces).filter(n=>Number.isSafeInteger(n)&&n>=1&&n<=14))].sort((a,b)=>a-b);

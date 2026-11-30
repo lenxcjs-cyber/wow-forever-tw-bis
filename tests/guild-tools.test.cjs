@@ -3100,3 +3100,22 @@ console.log("PASS: observed pinned quest source remains conservative about phase
  assert.equal(valid({...measured,sets:[{...measured.sets[0],samples:measured.sets[0].samples.slice(1)}]},x=>x.mana===100),false);
  console.log("PASS: native priest registered set thresholds and matched scatter controls");
 }
+
+{
+ const healer=fs.readFileSync(path.join(__dirname,"..","scripts","healer-stat-research.cjs"),"utf8");
+ const {parseHealerEffectCoverage,healerEffectCoverage}=new Function(healer.slice(healer.indexOf("function parseHealerEffectCoverage("),healer.indexOf("let effectCoverage=null;"))+";return {parseHealerEffectCoverage,healerEffectCoverage};")();
+ const manifest={format:"tomb-engine-effect-coverage/1",commit:"pin",missingItemIds:[1],missingEnchantIds:[9],missingSetBonuses:{"42":[2,4]}};
+ const coverage=parseHealerEffectCoverage(manifest,"pin");
+ assert.equal(parseHealerEffectCoverage(manifest,"wrong"),null);
+ assert.equal(parseHealerEffectCoverage({...manifest,missingItemIds:[1,1]},"pin"),null);
+ const gear=Array.from({length:17},()=>({}));gear[0]={id:1,enchant:9};gear[1]={id:2};
+ const meta={setIds:{1:42,2:42},baselineItems:{1:["A",60,3,"Set"],2:["B",60,3,"Set"]}};
+ const result=healerEffectCoverage(gear,coverage,meta);
+ assert.deepEqual(result,{commit:"pin",missingEffectItemIds:[1],missingEffectEnchantIds:[9],missingSetThresholds:[{setId:42,threshold:2}]});
+ assert.equal(healerEffectCoverage(gear,coverage,{...meta,setIds:{1:42}}).missingSetThresholds,null);
+ assert.equal(healerEffectCoverage(gear,null,meta),null);
+ const valid=new Function(section("function validHealerEffectCoverage(","function healerEffectCoverageView(")+";return validHealerEffectCoverage;")();
+ assert.equal(valid(result,"pin"),true);assert.equal(valid(result,"wrong"),false);
+ assert.equal(valid({...result,missingSetThresholds:[{setId:42,threshold:2},{setId:42,threshold:2}]},"pin"),false);
+ console.log("PASS: exact healer configuration effect omission coverage, provenance and unknown set identity");
+}

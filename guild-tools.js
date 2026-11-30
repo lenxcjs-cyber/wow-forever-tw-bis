@@ -1686,11 +1686,33 @@ function nativeItemTrialView(parent,id){
  return c;
 }
 const healerNativeStatFields={intellect:"智力",healingPower:"治療能量",spellDamage:"法術傷害",spirit:"精神",critRating:"爆擊等級",hasteRating:"急速等級",mana:"法力值",mp5:"每5秒回魔"};
+function validHealerEffectCoverage(c,commit){
+ if(c===undefined||c===null)return true;
+ const id=n=>Number.isSafeInteger(n)&&n>0&&n<=2147483647;
+ const ids=a=>Array.isArray(a)&&a.every(id)&&new Set(a).size===a.length;
+ if(!c||c.commit!==commit||!ids(c.missingEffectItemIds)||!ids(c.missingEffectEnchantIds))return false;
+ if(c.missingSetThresholds===null)return true;
+ if(!Array.isArray(c.missingSetThresholds))return false;
+ const seen=new Set();
+ for(const x of c.missingSetThresholds){
+  if(!x||!id(x.setId)||!Number.isInteger(x.threshold)||x.threshold<1||x.threshold>17)return false;
+  const key=x.setId+":"+x.threshold;if(seen.has(key))return false;seen.add(key);
+ }
+ return true;
+}
+function healerEffectCoverageView(parent,stats,label){
+ const c=stats?.effectCoverage;
+ const prefix=label?label+"：":"";
+ if(!c){parent.append(node("p",prefix+"固定版效果缺失清單未核對；不能判定完整治療收益。","gt-stat-warning"));return;}
+ parent.append(node("p",prefix+combatEffectCoverageText(c.missingEffectItemIds),"gt-muted"));
+ parent.append(node("p",combatMissingEnchantText(c.missingEffectEnchantIds),"gt-muted"));
+ parent.append(node("p",combatMissingSetCoverageText(c.missingSetThresholds),"gt-muted"));
+}
 function validatedHealerNativeStats(data,id,commit,build){
  if(data?.format!=="tomb-healer-stat-research/1"||data.commit!==commit||data.build!==build||!Array.isArray(data.rows)||!["spec-13","spec-14"].includes(id))return null;
  const matches=data.rows.filter(x=>x?.spec===id);
  if(matches.length!==1)return null;
- const row=matches[0],validStats=x=>x&&Object.keys(healerNativeStatFields).every(k=>Number.isFinite(x[k]))&&x.mana>0;
+ const row=matches[0],validStats=x=>x&&Object.keys(healerNativeStatFields).every(k=>Number.isFinite(x[k]))&&x.mana>0&&validHealerEffectCoverage(x.effectCoverage,commit);
  if(!Number.isSafeInteger(row.referenceHeadId)||row.referenceHeadId<=0||typeof row.talents!=="string"||!/^[0-5-]+$/.test(row.talents)||!validStats(row.reference))return null;
  if(row.comparison!==null&&(!row.comparison||!Number.isSafeInteger(row.comparison.id)||row.comparison.id<=0||row.comparison.id===row.referenceHeadId||typeof row.comparison.name!=="string"||!validStats(row.comparison.stats)))return null;
  if(row.weaponLayouts!==undefined&&!validPriestWeaponLayouts(row.weaponLayouts,validStats))return null;
@@ -1744,6 +1766,7 @@ function priestWeaponLayoutView(c,w){
    d.append(link(zhDisplay(x.mainName),"https://www.wowhead.com/forever/tw/item="+x.mainId));
    if(x.offId)d.append(link(zhDisplay(x.offName),"https://www.wowhead.com/forever/tw/item="+x.offId));
    for(const [key,label] of Object.entries(healerNativeStatFields))d.append(node("p",label+"："+x.stats[key].toFixed(2),"gt-muted"));
+   healerEffectCoverageView(d,x.stats,"武器配置");
    c.append(d);
   }
   for(const x of failed)c.append(node("p",zhDisplay(x.mainName)+(x.offId?" ＋ "+zhDisplay(x.offName):"")+"：原生測量失敗","gt-stat-warning"));
@@ -1786,6 +1809,7 @@ function priestSetResearchView(c,r){
   const base=x.samples.find(y=>y.count===0);
   for(const y of x.samples.slice().sort((a,b)=>a.count-b.count)){
    d.append(node("p",y.count+" 件套裝"+(x.reachable.includes(y.count)?"（登錄門檻）":""),"gt-muted"));
+   healerEffectCoverageView(d,y.stats,"此件數配置");
    for(const [key,label] of Object.entries(healerNativeStatFields)){
     const delta=base?y.stats[key]-base.stats[key]:null;
     d.append(node("p",label+"："+y.stats[key].toFixed(2)+(delta===null?"；零件對照失敗":"（對散裝 "+(delta>=0?"+":"")+delta.toFixed(2)+"）"),"gt-muted"));
@@ -1808,13 +1832,16 @@ function healerNativeStatView(parent,id){
   if(Array.isArray(row.slotComparisons)){
    c.append(node("p","原生面板逐欄實測 "+row.slotComparisons.length+"／14；候選為取得初審抽樣，不代表排名。","gt-muted"));
    for(const [key,label] of Object.entries(healerNativeStatFields))c.append(node("p","參考面板 "+label+"："+row.reference[key].toFixed(2),"gt-muted"));
+   healerEffectCoverageView(c,row.reference,"參考面板");
    const names=["頭部","頸部","肩部","背部","胸部","手腕","手部","腰部","腿部","腳部","戒指1","戒指2","飾品1","飾品2"];
    for(const x of row.slotComparisons){
     const detail=node("details");detail.append(node("summary",names[x.position]+"｜"+zhDisplay(x.name)));
     const ref=node("p","原始對照（取得待核）：");ref.append(link(String(x.referenceId),"https://www.wowhead.com/forever/tw/item="+x.referenceId));detail.append(ref,link("取得初審候選："+zhDisplay(x.name),"https://www.wowhead.com/forever/tw/item="+x.id));
     detail.append(node("p","合資格候選 "+x.candidateCount+" 件；"+(x.samples?"實測成功 "+x.samples.length+"／"+x.totalAttempts+" 件，未測 "+(x.candidateCount-x.totalAttempts)+" 件，失敗 "+(x.totalAttempts-x.samples.length)+" 件":x.attemptedCount===undefined?"舊版未記錄嘗試次數":"第 "+x.attemptedCount+" 件嘗試成功")+"；不是全候選排名。","gt-muted"));
+    healerEffectCoverageView(detail,x.reference,"移除該欄附魔的對照");
     for(const sample of x.samples||[x]){
      if(x.samples)detail.append(link("面板候選："+zhDisplay(sample.name),"https://www.wowhead.com/forever/tw/item="+sample.id));
+     healerEffectCoverageView(detail,sample.stats,"候選配置");
      for(const [key,label] of Object.entries(healerNativeStatFields)){
       const a=x.reference[key],b=sample.stats[key],delta=b-a;
       detail.append(node("p",label+"："+a.toFixed(2)+" → "+b.toFixed(2)+"（"+(delta>=0?"+":"")+delta.toFixed(2)+"）","gt-muted"));
