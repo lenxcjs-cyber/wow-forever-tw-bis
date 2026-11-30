@@ -253,6 +253,22 @@ def control_cache_key(req,sid):
     # Exact request identity, including rotation, swap, encounter and seed.
     return sid,json.dumps(req,sort_keys=True,separators=(",",":"),allow_nan=False)
 
+def cached_measure(cache, measure, req, sid, variant):
+    """Reuse exact completed native requests across both arms and all phases.
+    A zero-primary variant is valid research but never a valid control.
+    Cache only successes, with independent copies for the published rows.
+    """
+    key=control_cache_key(req,sid)
+    if key in cache:
+        result=cache[key]
+        metric="hps" if sid in mod.HEALERS else "tps" if sid in mod.TANKS else "dps"
+        if not variant and result["metrics"][metric]<=0:
+            raise ValueError("Missing valid role metric: "+metric+"; baseline must be positive")
+        return copy.deepcopy(result),True
+    result=measure(req,sid,variant)
+    cache[key]=copy.deepcopy(result)
+    return result,False
+
 def measured_winner(row):
     """Only select a local winner beyond conservative sampling uncertainty."""
     if row.get("error") or row.get("admittedPair") is not True:return None
@@ -522,18 +538,18 @@ def run(cli,root,site):
             effect.update({k:swap_effect[k] for k in ("missingEffectItemIds","missingEffectEnchantIds")})
             effect["missingSetThresholds"]=None
         return {"metrics":metrics,"duration":duration,"iterations":raw["iterationsDone"],"requestFile":mod.write_request_file(site,sid,req),"unverifiedItemIds":sorted({sets.num(x.get("id")) for x in all_items if x.get("id")}-allowed),**effect}
+    def measure_reused(req,sid,variant):
+        nonlocal cache_hits
+        result,hit=cached_measure(control_cache,measure,req,sid,variant)
+        cache_hits+=int(hit)
+        return result
     deadline=300
     save(False)
     for row,a,b in jobs:
         if time.monotonic()-start>=300:break
         try:
-            key=control_cache_key(a,row["spec"])
-            if key in control_cache:
-                row["control"]=copy.deepcopy(control_cache[key]);cache_hits+=1
-            else:
-                row["control"]=measure(a,row["spec"],False)
-                control_cache[key]=copy.deepcopy(row["control"])
-            row["variant"]=measure(b,row["spec"],True)
+            row["control"]=measure_reused(a,row["spec"],False)
+            row["variant"]=measure_reused(b,row["spec"],True)
             if row["control"]["iterations"]!=row["variant"]["iterations"] or abs(row["control"]["duration"]-row["variant"]["duration"])>1e-6:raise ValueError("Incomparable encounter")
             print("Item trial:",json.dumps(row,ensure_ascii=False,allow_nan=False),flush=True)
         except (OSError,ValueError,TypeError,KeyError,mod.subprocess.SubprocessError) as e:
@@ -546,8 +562,8 @@ def run(cli,root,site):
     for row,a,b in combo_jobs:
         if time.monotonic()-start>=deadline:break
         try:
-            row["control"]=measure(a,row["spec"],False)
-            row["variant"]=measure(b,row["spec"],True)
+            row["control"]=measure_reused(a,row["spec"],False)
+            row["variant"]=measure_reused(b,row["spec"],True)
             if row["control"]["iterations"]!=row["variant"]["iterations"] or abs(row["control"]["duration"]-row["variant"]["duration"])>1e-6:raise ValueError("Incomparable encounter")
             print("Combination trial:",json.dumps(row,ensure_ascii=False,allow_nan=False),flush=True)
         except (OSError,ValueError,TypeError,KeyError,mod.subprocess.SubprocessError) as e:
@@ -580,8 +596,8 @@ def run(cli,root,site):
         a,b=seed_comparison_requests(source_requests[draft["sourceRequestFile"]],draft)
         result={}
         try:
-            result["control"]=measure(a,draft["spec"],False)
-            result["variant"]=measure(b,draft["spec"],True)
+            result["control"]=measure_reused(a,draft["spec"],False)
+            result["variant"]=measure_reused(b,draft["spec"],True)
             if result["control"]["iterations"]!=result["variant"]["iterations"] or any(abs(result[k]["duration"]-180)>1e-6 for k in ("control","variant")):raise ValueError("Incomparable encounter")
             draft["comparisonStatus"]="measured";seed_success+=1
         except (OSError,ValueError,TypeError,KeyError,mod.subprocess.SubprocessError) as e:
@@ -591,6 +607,6 @@ def run(cli,root,site):
     print("Admitted seed comparison results:",json.dumps({"planned":seed_planned,"attempted":seed_attempted,"successful":seed_success}),flush=True)
     print("Admitted seed coverage:",json.dumps([{"spec":x["spec"],"admitted":x["admitted"],"occupied":x["occupied"],"unresolvedSwapIds":x["unresolvedSwapIds"],"researchGapSlots":sum(bool(y["researchAlternatives"]) for y in x["slots"])} for x in seeds]),flush=True)
     print("Combination trial results:",json.dumps({"planned":combo_planned,"attempted":len(combos),"successful":sum("variant" in r and not r.get("error") for r in combos)}),flush=True)
-    print("Item trial results:",json.dumps({"planned":len(jobs),"success":sum("variant" in r and not r.get("error") for r in rows),"failed":sum(bool(r.get("error")) for r in rows),"attempted":len(rows),"reusedControls":cache_hits,"admittedPairSuccess":sum(r.get("admittedPair") is True and "variant" in r and not r.get("error") for r in rows),"admittedWeaponPairSuccess":sum(r.get("admittedPair") is True and r.get("weaponTrial") is True and "variant" in r and not r.get("error") for r in rows),"weaponPlanned":sum(j[0].get("weaponTrial") is True for j in jobs),"weaponSuccess":sum(r.get("weaponTrial") is True and "variant" in r and not r.get("error") for r in rows),"weaponSpecs":sorted({r["spec"] for r in rows if r.get("weaponTrial") is True and "variant" in r and not r.get("error")})}),flush=True)
+    print("Item trial results:",json.dumps({"planned":len(jobs),"success":sum("variant" in r and not r.get("error") for r in rows),"failed":sum(bool(r.get("error")) for r in rows),"attempted":len(rows),"reusedExactMeasurements":cache_hits,"admittedPairSuccess":sum(r.get("admittedPair") is True and "variant" in r and not r.get("error") for r in rows),"admittedWeaponPairSuccess":sum(r.get("admittedPair") is True and r.get("weaponTrial") is True and "variant" in r and not r.get("error") for r in rows),"weaponPlanned":sum(j[0].get("weaponTrial") is True for j in jobs),"weaponSuccess":sum(r.get("weaponTrial") is True and "variant" in r and not r.get("error") for r in rows),"weaponSpecs":sorted({r["spec"] for r in rows if r.get("weaponTrial") is True and "variant" in r and not r.get("error")})}),flush=True)
 
 if __name__=="__main__":run(*sys.argv[1:])

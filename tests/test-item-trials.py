@@ -121,6 +121,34 @@ class Trials(unittest.TestCase):
         self.assertEqual(m.shared_pair_portfolio([("a",[],[])]),(None,[],[]))
         self.assertEqual(m.shared_pair_portfolio([("z",jobs(0),[]),("a",jobs(0),[])])[0],"a")
 
+    def test_exact_measurement_cache_reuses_both_arms_but_rejects_zero_control(self):
+        cache={};calls=[]
+        def measure(req,sid,variant):
+            calls.append((req["id"],sid,variant))
+            if req["id"]==3:raise ValueError("failed")
+            metric="tps" if sid in m.mod.TANKS else "dps"
+            return {"metrics":{metric:0 if req["id"]==2 else 100},"duration":180,"iterations":100}
+        req={"id":1,"seed":42}
+        first,hit=m.cached_measure(cache,measure,req,"spec-1",True)
+        self.assertFalse(hit)
+        first["metrics"]["dps"]=999
+        second,hit=m.cached_measure(cache,measure,{"seed":42,"id":1},"spec-1",False)
+        self.assertTrue(hit);self.assertEqual(second["metrics"]["dps"],100)
+        second["metrics"]["dps"]=888
+        self.assertEqual(m.cached_measure(cache,measure,req,"spec-1",True)[0]["metrics"]["dps"],100)
+        self.assertEqual(len(calls),1)
+        self.assertFalse(m.cached_measure(cache,measure,{"id":1,"seed":43},"spec-1",True)[1])
+        self.assertFalse(m.cached_measure(cache,measure,req,"spec-3",True)[1])
+        m.cached_measure(cache,measure,{"id":2},"spec-1",True)
+        with self.assertRaises(ValueError):m.cached_measure(cache,measure,{"id":2},"spec-1",False)
+        m.cached_measure(cache,measure,{"id":2},"spec-3",True)
+        with self.assertRaises(ValueError):m.cached_measure(cache,measure,{"id":2},"spec-3",False)
+        before=len(cache)
+        for _ in range(2):
+            with self.assertRaises(ValueError):m.cached_measure(cache,measure,{"id":3},"spec-1",True)
+        self.assertEqual(len(cache),before)
+        self.assertEqual(sum(x[0]==3 for x in calls),2)
+
     def test_round_robin_keeps_all_planned_jobs(self):
         a=[({"spec":"spec-1","n":i},None,None) for i in range(8)]
         b=[({"spec":"spec-2","n":i},None,None) for i in range(2)]
