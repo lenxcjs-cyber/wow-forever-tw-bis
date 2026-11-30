@@ -1567,7 +1567,10 @@ function nativeItemTrialView(parent,id){
     const section=node("details");section.append(node("summary","當前版本逐部位研究配裝"));
     section.append(node("p","取得初審覆蓋 "+seed.admitted+"／"+seed.occupied+" 個原有裝備欄位；未測候選不代表最佳，未核實裝備仍保留作為缺口。空欄不計入分母。","gt-stat-warning"));
     const names={"local-winner":"本部位研究對照勝出","retained-admitted":"保留已初審裝備","unmeasured-candidate":"取得初審／尚未實測","unresolved":"仍缺合資格替換"};
-    for(const x of seed.slots){if(!Number.isSafeInteger(x.id)||x.id<=0||!Object.hasOwn(names,x.status))continue;const line=node("p",(gearSlotNames[x.slot]||x.slot)+"：");line.append(link(zhDisplay(x.name||String(x.id)),"https://www.wowhead.com/forever/tw/item="+x.id),node("span","｜"+names[x.status]));section.append(line);}
+    const gaps={"weapon-swap-fixed":"武器切換固定，尚未安全替換","no-controlled-weapon-replacement":"缺同配置武器替換","candidate-conflict-or-restriction":"候選受互斥或資格限制","no-admitted-slot-candidate":"缺此部位取得初審候選"};
+    for(const x of seed.slots){if(!Number.isSafeInteger(x.id)||x.id<=0||!Object.hasOwn(names,x.status))continue;const line=node("p",(gearSlotNames[x.slot]||x.slot)+"：");line.append(link(zhDisplay(x.name||String(x.id)),"https://www.wowhead.com/forever/tw/item="+x.id),node("span","｜"+names[x.status]+(x.setName?"｜套裝："+zhDisplay(x.setName):"")+(Object.hasOwn(gaps,x.reason)?"｜"+gaps[x.reason]:"")));section.append(line);
+     if(x.status==="unresolved"&&Array.isArray(x.researchAlternatives))for(const alt of x.researchAlternatives){if(alt.researchOnly!==true||!Number.isSafeInteger(alt.id)||alt.id<=0)continue;const hint=node("p","　研究替代（台服數值待核，非正式 BiS）：","gt-muted");hint.append(link(zhDisplay(alt.name||String(alt.id)),"https://www.wowhead.com/forever/tw/item="+alt.id));section.append(hint);}
+    }
     if(seed.swapPositionReview===true)section.append(node("p","原始戰鬥武器切換未改動；備用裝備手別與資格仍需驗證。","gt-stat-warning"));
     if(Array.isArray(seed.unresolvedSwapIds)&&seed.unresolvedSwapIds.length)section.append(node("p","待核備用物品："+seed.unresolvedSwapIds.join("、"),"gt-stat-warning"));
     const result=seed.comparison,a=result?.control,b=result?.variant,x=a?.metrics?.[metric],y=b?.metrics?.[metric];
@@ -1628,7 +1631,28 @@ function nativeItemTrialView(parent,id){
  });
  return c;
 }
+function healerDraftView(parent,id){
+ const c=box(parent,"治療專精逐部位研究配裝","只使用當前取得初審與治療相關屬性。可比較固定版部分EP與純治療量；尚無有效HPS、溢補、吸收、法力消耗或套裝／觸發實戰驗證，不是正式BiS。");
+ const mode=select([["profile","固定版部分EP（缺資料時純治療量）"],["healing","純治療量"]]),profile=select([["theory","理論候選"],["budget","平民候選"]]),out=node("div");
+ c.append(field("評分依據",mode),field("取得條件",profile),out);
+ Promise.all([loadGearCatalog(),loadEpProfiles()]).then(([data,ep])=>{
+  if(!c.isConnected)return;
+  function draw(){
+   out.replaceChildren();const draft=healerDraftPlan({id},data,ep,mode.value,profile.value);
+   if(!draft){out.append(node("p","沒有可用的治療配裝評分資料。","gt-stat-warning"));return;}
+   out.append(node("p",draft.source+"｜防具／飾品 "+draft.armorFilled+"/14；無正數可比屬性或取得資格的欄位不硬填。","gt-muted"));
+   const line=(slot,p)=>{const row=node("p",slot+"：");row.append(link(zhDisplay(p.item.name||String(p.item.id)),"https://www.wowhead.com/forever/tw/item="+p.item.id),node("span","｜部分屬性分 "+p.score.total.toFixed(2)+(p.item.item_set?"｜套裝："+zhDisplay(p.item.item_set):"")));out.append(row);};
+   for(const group of draft.groups){for(const p of group.picks)line(group.slot,p);if(group.picks.length<group.count)out.append(node("p",group.slot+"：尚缺 "+(group.count-group.picks.length)+" 個合資格正分候選。","gt-stat-warning"));}
+   if(draft.hands.length)for(const p of draft.hands)line(p.position,p);else out.append(node("p","主手／雙手：未找到可比較的正分配置。","gt-stat-warning"));
+   for(const p of draft.extra)line(p.position,p);
+   if(!draft.extra.length)out.append(node("p","遠程／聖物：未找到可比較的正分候選；不以武器DPS補分。","gt-muted"));
+  }
+  mode.addEventListener("change",draw);profile.addEventListener("change",draw);draw();
+ }).catch(()=>{if(c.isConnected)out.append(node("p","裝備目錄載入失敗，無法產生草案。","gt-stat-warning"));});
+ return c;
+}
 function nativeSetTrialView(parent,id){
+ if(combatRole(id)==="heal")healerDraftView(parent,id);
  nativeItemTrialView(parent,id);
  const c=box(parent,"套裝效果原生實戰比較","比較同一目標、技能策略、天賦與團隊條件的0件散裝對照與各已登錄套裝門檻；原生引擎自動計入已實作效果。");
  if(!nativeSetTrialsPromise)nativeSetTrialsPromise=fetch("set-trials.json",{cache:"no-cache"}).then(r=>{if(!r.ok)throw Error("HTTP "+r.status);return r.json();}).then(d=>{if(d?.commit!==combatPresetCommit||!Array.isArray(d.trials))throw Error("版本不符");return d;}).catch(()=>null);
@@ -2008,6 +2032,25 @@ function candidateCatalogCheck(candidate,record){
  const range=typeof damage==="string"?damage.trim().match(/^(\d+(?:\.\d+)?)\s*[-–—~～至]\s*(\d+(?:\.\d+)?)$/):null;
  if(range&&Number(range[1])<=Number(range[2])){compare("最小傷害",numeric(range[1]),numeric(record.min_damage),0.01);compare("最大傷害",numeric(range[2]),numeric(record.max_damage),0.01);}
  return {state:differences.length?"數值差異待核":compared?"已比對（有限欄位）":"沒有可直接比較的數值",compared,differences};
+}
+// A healer draft is a partial-stat plan, not a combat simulation.
+function healerDraftPlan(spec,data,ep,mode="profile",profile="theory"){
+ if(!["spec-4","spec-13","spec-14","spec-18","spec-28"].includes(spec?.id))return null;
+ const model=mode==="healing"?{weights:{"治療加成":1,"法術能量":1},source:"治療量單項（非實戰BiS）"}:catalogDefaultWeights(spec.id,buildFor(spec.id),ep);
+ const weights=catalogRoleWeights(spec.id,model?.weights||{});
+ if(!catalogRankableWeights(weights))return null;
+ const options={profile},pools=catalogSetPools(spec,data.items,data.prof,weights,options),selected=[];
+ const groups=catalogArmorGroups.map(([slot,count])=>{
+  const rows=(pools.get(slot)||[]).filter(p=>p.score.total>0);
+  const picks=catalogCompatiblePicks(rows,count,selected);selected.push(...picks);
+  return {slot,count,picks,eligible:rows.length};
+ });
+ const used=new Set(selected.map(p=>String(p.item.id)));
+ const remaining=data.items.filter(x=>!used.has(String(x.id))&&!questChoiceConflicts(x.id,used));
+ const weapon=catalogWeaponPlan(spec,remaining,data.prof,weights,options);
+ const handPicks=weapon.melee?.picks||[],handIds=new Set(handPicks.map(p=>String(p.item.id)));
+ const extra=weapon.extra.filter(p=>!handIds.has(String(p.item.id))&&!questChoiceConflicts(p.item.id,handIds));
+ return {source:model.source,weights,groups,handKind:weapon.melee?.kind||null,hands:handPicks,extra,armorFilled:selected.length,researchOnly:true,profile};
 }
 let gearCatalogPromise=null;
 function loadGearCatalog(){
