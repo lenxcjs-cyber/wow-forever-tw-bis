@@ -49,19 +49,26 @@ function candidatesAt(spec,pos){
  }).sort((a,b)=>(Number(b.healing)||0)-(Number(a.healing)||0)||(Number(b.spell_power)||0)-(Number(a.spell_power)||0)||Number(b.item_level||0)-Number(a.item_level||0)||Number(a.id)-Number(b.id));
 }
 // A rejected item must not turn an otherwise measurable slot into a gap.
-// Bound native work; the first valid result is still a sample, not a ranking.
-function measureSlot(player,pos,old,candidates,compute,maxAttempts=5){
+// Bound native work; collect up to five attempts per slot, not a global ranking.
+function measureSlot(player,pos,old,candidates,compute,maxAttempts=5,sampleAll=false){
  const control=structuredClone(player);
  control.equipment.items[pos]={id:old};
  let reference;
  try{reference=compute(control);}catch(e){return {reason:"native-error",detail:"Reference: "+String(e.message||e).slice(0,180)};}
- const failures=[];
+ const failures=[],samples=[];
+ let first=null,totalAttempts=0;
  for(const x of candidates.slice(0,maxAttempts)){
   const variant=structuredClone(player);
   variant.equipment.items[pos]={id:Number(x.id)};
-  try{return {comparison:{position:pos,slot:slots[pos],referenceId:old,id:Number(x.id),name:x.name,reference,stats:compute(variant),candidateCount:candidates.length,attemptedCount:failures.length+1}};}
-  catch(e){failures.push(String(x.id)+": "+String(e.message||e).slice(0,120));}
+  totalAttempts++;
+  try{
+   const sample={id:Number(x.id),name:x.name,stats:compute(variant),attempt:totalAttempts};
+   samples.push(sample);
+   if(!first)first={position:pos,slot:slots[pos],referenceId:old,id:sample.id,name:sample.name,reference,stats:sample.stats,candidateCount:candidates.length,attemptedCount:totalAttempts};
+   if(!sampleAll)return {comparison:first};
+  }catch(e){failures.push(String(x.id)+": "+String(e.message||e).slice(0,120));}
  }
+ if(first)return {comparison:{...first,samples,totalAttempts}};
  return {reason:"native-error",detail:failures.join("; ").slice(0,200),attemptedCount:failures.length};
 }
 const timer=setTimeout(()=>process.exit(1),120000);
@@ -79,7 +86,7 @@ globalThis.wasmready=()=>setTimeout(()=>{
     if(!old||meta.setIds?.[String(old)]!==0){row.slotGaps.push({position:pos,reason:"empty-or-set-reference"});continue;}
     const candidates=candidatesAt(spec,pos);
     if(!candidates.length){row.slotGaps.push({position:pos,reason:"no-eligible-candidate"});continue;}
-    const measured=measureSlot(player,pos,old,candidates,stats);
+    const measured=measureSlot(player,pos,old,candidates,stats,5,true);
     if(measured.comparison)row.slotComparisons.push(measured.comparison);
     else row.slotGaps.push({position:pos,...measured});
    }

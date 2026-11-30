@@ -1699,6 +1699,16 @@ function validatedHealerNativeStats(data,id,commit,build){
   for(const x of row.slotComparisons){
    if(!Number.isInteger(x?.position)||x.position<0||x.position>=14||positions.has(x.position)||x.slot!==slots[x.position]||![x.id,x.referenceId,x.candidateCount].every(v=>Number.isSafeInteger(v)&&v>0)||x.id===x.referenceId||typeof x.name!=="string"||!validStats(x.reference)||!validStats(x.stats))return null;
    if(x.attemptedCount!==undefined&&(!Number.isSafeInteger(x.attemptedCount)||x.attemptedCount<1||x.attemptedCount>Math.min(5,x.candidateCount)))return null;
+   if(x.samples!==undefined||x.totalAttempts!==undefined){
+    if(!Array.isArray(x.samples)||!Number.isSafeInteger(x.totalAttempts)||x.totalAttempts!==Math.min(5,x.candidateCount)||x.samples.length<1||x.samples.length>x.totalAttempts)return null;
+    const seen=new Set();let previous=0;
+    for(const sample of x.samples){
+     if(!sample||!Number.isSafeInteger(sample.id)||sample.id<=0||sample.id===x.referenceId||seen.has(sample.id)||typeof sample.name!=="string"||!validStats(sample.stats)||!Number.isSafeInteger(sample.attempt)||sample.attempt<=previous||sample.attempt>x.totalAttempts)return null;
+     seen.add(sample.id);previous=sample.attempt;
+    }
+    const first=x.samples[0];
+    if(first.id!==x.id||first.name!==x.name||first.attempt!==x.attemptedCount||Object.keys(healerNativeStatFields).some(k=>first.stats[k]!==x.stats[k]))return null;
+   }
    positions.add(x.position);
   }
   for(const x of row.slotGaps){
@@ -1726,10 +1736,13 @@ function healerNativeStatView(parent,id){
    for(const x of row.slotComparisons){
     const detail=node("details");detail.append(node("summary",names[x.position]+"｜"+zhDisplay(x.name)));
     const ref=node("p","原始對照（取得待核）：");ref.append(link(String(x.referenceId),"https://www.wowhead.com/forever/tw/item="+x.referenceId));detail.append(ref,link("取得初審候選："+zhDisplay(x.name),"https://www.wowhead.com/forever/tw/item="+x.id));
-    detail.append(node("p","合資格候選 "+x.candidateCount+" 件；"+(x.attemptedCount===undefined?"舊版未記錄嘗試次數":"第 "+x.attemptedCount+" 件嘗試成功")+"；不是全候選排名。","gt-muted"));
-    for(const [key,label] of Object.entries(healerNativeStatFields)){
-     const a=x.reference[key],b=x.stats[key],delta=b-a;
-     detail.append(node("p",label+"："+a.toFixed(2)+" → "+b.toFixed(2)+"（"+(delta>=0?"+":"")+delta.toFixed(2)+"）","gt-muted"));
+    detail.append(node("p","合資格候選 "+x.candidateCount+" 件；"+(x.samples?"實測成功 "+x.samples.length+"／"+x.totalAttempts+" 件，未測 "+(x.candidateCount-x.totalAttempts)+" 件，失敗 "+(x.totalAttempts-x.samples.length)+" 件":x.attemptedCount===undefined?"舊版未記錄嘗試次數":"第 "+x.attemptedCount+" 件嘗試成功")+"；不是全候選排名。","gt-muted"));
+    for(const sample of x.samples||[x]){
+     if(x.samples)detail.append(link("面板候選："+zhDisplay(sample.name),"https://www.wowhead.com/forever/tw/item="+sample.id));
+     for(const [key,label] of Object.entries(healerNativeStatFields)){
+      const a=x.reference[key],b=sample.stats[key],delta=b-a;
+      detail.append(node("p",label+"："+a.toFixed(2)+" → "+b.toFixed(2)+"（"+(delta>=0?"+":"")+delta.toFixed(2)+"）","gt-muted"));
+     }
     }
     c.append(detail);
    }

@@ -3003,6 +3003,13 @@ console.log("PASS: observed pinned quest source remains conservative about phase
  for(const invalid of [{reason:"native-error",attemptedCount:6},{reason:"no-eligible-candidate",attemptedCount:1}]){
   assert.equal(validatedHealerNativeStats({...data,rows:[{...gap,slotGaps:[{position:1,...invalid},...gap.slotGaps.slice(1)]}]},"spec-13","pin",data.build),null);
  }
+ const first=attempted.slotComparisons[0];
+ const sampled={...attempted,slotComparisons:[{...first,totalAttempts:3,samples:[{id:first.id,name:first.name,stats:first.stats,attempt:2},{id:999,name:"Other",stats:first.stats,attempt:3}]}]};
+ assert.equal(validatedHealerNativeStats({...data,rows:[sampled]},"spec-13","pin",data.build),sampled);
+ const sx=sampled.slotComparisons[0];
+ for(const invalid of [{totalAttempts:2},{samples:[]},{samples:[sx.samples[0],{...sx.samples[1],id:first.id}]},{samples:[{...sx.samples[0],attempt:1},sx.samples[1]]},{samples:[{...sx.samples[0],stats:{...first.stats,mana:first.stats.mana+1}},sx.samples[1]]}]){
+  assert.equal(validatedHealerNativeStats({...data,rows:[{...sampled,slotComparisons:[{...sx,...invalid}]}]},"spec-13","pin",data.build),null);
+ }
  console.log("PASS: native healer static stat provenance and finite values");
 }
 
@@ -3036,5 +3043,13 @@ console.log("PASS: observed pinned quest source remains conservative about phase
  assert.equal(badReference.reason,"native-error");
  assert.match(badReference.detail,/^Reference:/);
  assert.equal(badReference.attemptedCount,undefined);
- console.log("PASS: healer native candidate retry preserves control, bounded attempts and reference failure");
+ const all=measureSlot(player,0,1,[...candidates,{id:5,name:"valid2"},{id:6,name:"bad2"},{id:7,name:"unmeasured"}],p=>{
+  const id=p.equipment.items[0].id;
+  if(id===2||id===6)throw Error("invalid");
+  return {mana:id*100};
+ },5,true).comparison;
+ assert.equal(all.id,3);assert.equal(all.attemptedCount,2);assert.equal(all.totalAttempts,5);
+ assert.deepEqual(all.samples.map(x=>[x.id,x.attempt]),[[3,2],[4,3],[5,4]]);
+ assert.equal(all.candidateCount,6);
+ console.log("PASS: healer native candidate retry and bounded multi-candidate samples");
 }
