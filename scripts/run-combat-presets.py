@@ -124,6 +124,32 @@ def tank_result(cli,root,settings_file):
         raise ValueError("Missing or invalid tank threat/incoming damage")
     death=p.get("chanceOfDeath")
     return {k:p[field]["avg"] for k,field in (("dps","dps"),("tps","threat"),("dtps","dtps"),("hps","hps")) if finite(p.get(field,{}).get("avg")) and p[field]["avg"]>=0}|{"iterations":ITERATIONS,"death":death if finite(death) and 0<=death<=1 else None,"logs":str(result.get("logs") or "")[:80000]}
+def feral_fixed_apl(raw,bear=False):
+    """Guild standard: no MCP opener or weapon swapping. Preserve other
+    priorities from the pinned Forever APL; fail if its structure changes."""
+    lines=raw.splitlines()
+    start=[i for i,l in enumerate(lines) if l.startswith("var ${Ready to return to the main weapon} =")]
+    if len(start)!=1:raise ValueError("Feral swap variable changed")
+    first=start[0];end=first+1
+    while end<len(lines) and lines[end].startswith("    "):end+=1
+    del lines[first:end]
+    if not bear:
+        hits=[i for i,l in enumerate(lines) if l.startswith("var ${Ready to activate MCP} =")]
+        if len(hits)!=1:raise ValueError("Feral MCP variable changed")
+        del lines[hits[0]]
+    removed={"swap":0,"mcp":0};kept=[]
+    for line in lines:
+        stripped=line.strip()
+        if stripped.startswith("///") and ("MCP" in stripped or "main weapon" in stripped):continue
+        if re.match(r"^(?:-\d+(?:\.\d+)?s\s+)?item_swap\(",stripped):
+            removed["swap"]+=1;continue
+        if stripped.startswith("cast item.manual_crowd_pummeler"):
+            removed["mcp"]+=1;continue
+        kept.append(line)
+    result="\n".join(kept)+"\n"
+    if removed!={"swap":3,"mcp":1} or re.search(r"item_swap|manual_crowd_pummeler|ready_to_activate_mcp|ready_to_return_to_the_main_weapon",result,re.I):raise ValueError("Unreviewed feral swap reference")
+    return result
+
 def feral_setups(root):
     # The upstream cat/bear defaults are TypeScript, not complete SIML setups.
     # Rebuild explicit controlled, no-consumable/no-item-swap cases using the upstream
@@ -144,15 +170,17 @@ def feral_setups(root):
             (root/selected).write_text(raw.replace("the_unstoppable_force","bonecrusher"),encoding="utf-8")
         bear=spec=="spec-27"
         filename=base/("gt_"+(weapon or "bear")+".siml")
-        apl=base/"apls/adaptive.apl.siml"
+        original_apl=base/"apls/adaptive.apl.siml"
+        apl=original_apl.with_name("gt_forever_fixed.apl.siml")
+        (root/apl).write_text(feral_fixed_apl((root/original_apl).read_text(encoding="utf-8"),bear),encoding="utf-8")
         setup=f"""siml 1
 spec {'feral_bear_druid' if bear else 'feral_cat_druid'}
 talents "{code}"
 use "gear_sets/{selected.name}"
-use "apls/adaptive.apl.siml"
+use "apls/{apl.name}"
 
 settings:
-  race tauren
+  race night_elf
   profession1 engineering
   profession2 enchanting
   reaction_time 250ms
@@ -184,7 +212,7 @@ encounter:
   targets(id=31146, name="Raid Target", level=63, mob_type=dragonkin, stats(attack_power=320, block_value=54, armor=3731, health=1428900), min_base_damage="""+("6000" if bear else "2601")+""", damage_spread=0.5, swing_speed=2, parry_haste, can_crush)
 """
         (root/filename).write_text(setup,encoding="utf-8")
-        config="本站控制變因測試；牛頭人、團隊增益、180±5秒、63級單體首領、隊友維持流血；無消耗品、無換武器。"+("熊坦承傷假設與上游預設裝備（不保證當前可取得），治療模型2200 HPS。" if bear else "同一天賦、附魔與其他裝備，只變更雙手武器。")
+        config="本站聯盟控制變因測試；夜精靈、團隊增益、180±5秒、63級單體首領、隊友維持流血；無消耗品。固定武器策略，已從固定版 Forever APL 移除 MCP 開場及換裝指令；非上游原樣循環。"+("熊坦承傷假設與上游預設裝備（不保證當前可取得），治療模型2200 HPS。" if bear else "同一天賦、附魔與其他裝備，只變更雙手武器。")
         out.append((spec,label,str(filename),str(apl),str(original),config))
     return out
 def feral_variants(root, base_cases):
@@ -210,14 +238,14 @@ def feral_variants(root, base_cases):
         ap=Path(apl)
         ar=(root/ap).read_text(encoding="utf-8")
         declaration="var $"+ "{Shifting Power energy ceiling} = 53"
-        if ar.count(declaration)!=1 or raw.count('use "apls/adaptive.apl.siml"')!=1:
+        if ar.count(declaration)!=1 or raw.count('use "apls/'+ap.name+'"')!=1:
             print("Feral APL threshold template changed:",label)
             continue
         for threshold in (40,65):
             target_ap=ap.with_name(f"gt_shift_{threshold}.apl.siml")
             (root/target_ap).write_text(ar.replace(declaration,declaration.rsplit(" ",1)[0]+f" {threshold}"),encoding="utf-8")
             target=path.with_name(path.stem+f"_shift{threshold}.siml")
-            (root/target).write_text(raw.replace('use "apls/adaptive.apl.siml"',f'use "apls/{target_ap.name}"'),encoding="utf-8")
+            (root/target).write_text(raw.replace('use "apls/'+ap.name+'"',f'use "apls/{target_ap.name}"'),encoding="utf-8")
             config=configuration+" 本案例僅與無堅不摧之力基準比較：Shifting Power 能量門檻由53改為"+str(threshold)+"，其他條件不變。"
             variants.append((spec,label+f"／變形門檻{threshold}",str(target),str(target_ap),source,config))
     return variants
@@ -391,7 +419,7 @@ def direct_settings(root,cli,job):
         for var in rotation.get("valueVariables",[]):
             if var.get("name")=="Use Backstab":
                 var["value"]={"const":{"val":"true"}}
-    player={"apiVersion":2,"name":label,"race":"RaceOrc" if warrior else "RaceHuman","class":"ClassWarrior" if warrior else "ClassMage" if mage else "ClassRogue","equipment":read_json(root,gear_path),"talentsString":talents,"rotation":rotation,field:{"options":options},"reactionTimeMs":100,"distanceFromTarget":0 if tank else 20 if mage else 5,"profession1":"Engineering","profession2":"Enchanting","buffs":{"greaterBlessingOfKings":True,"greaterBlessingOfMight":1,"greaterBlessingOfWisdom":1}}
+    player={"apiVersion":2,"name":label,"race":"RaceHuman","class":"ClassWarrior" if warrior else "ClassMage" if mage else "ClassRogue","equipment":read_json(root,gear_path),"talentsString":talents,"rotation":rotation,field:{"options":options},"reactionTimeMs":100,"distanceFromTarget":0 if tank else 20 if mage else 5,"profession1":"Engineering","profession2":"Enchanting","buffs":{"greaterBlessingOfKings":True,"greaterBlessingOfMight":1,"greaterBlessingOfWisdom":1}}
     player["consumables"]=upstream_consumables(root,folder,gear)
     if mage:
         player["channelClipDelayMs"]=100
@@ -402,7 +430,7 @@ def direct_settings(root,cli,job):
         player["inFrontOfTarget"]=True
         player["healingModel"]={"hps":760,"cadenceSeconds":0.3,"cadenceVariation":0.64,"absorbFrac":0.015,"burstWindow":6,"inspirationUptime":0.25}
         data["tanks"]=[{"type":"Player","index":0}]
-    desc="本站控制構築：採上游裝備、天賦、JSON APL 及固定版本預設消耗品（含盜賊毒藥、武器臨時附魔）；工程／附魔、同一團隊增減益，戰士獸人，其他人類；不含換裝或網頁自動生成的藥水／魔法物品 APL 行，並非上游完整網頁預設。"
+    desc="本站控制構築：採上游裝備、天賦、JSON APL 及固定版本預設消耗品（含盜賊毒藥、武器臨時附魔）；工程／附魔、同一團隊增減益，戰士及其他重建構築均採聯盟人類；不含換裝或網頁自動生成的藥水／魔法物品 APL 行，並非上游完整網頁預設。"
     if tank: desc+=" 採上游防戰治療模型760 HPS。"
     return data,gear_path,apl_path,[gear_path,apl_path,base+"/presets.ts",CONSUMABLE_REGISTRY],desc
 
@@ -538,11 +566,20 @@ def write_request_file(output_dir,spec,request):
     temp.replace(path)
     return "combat-requests/"+name
 
+def validate_feral_fixed_request(spec,request):
+    if spec not in ("spec-26","spec-27"):return
+    p=request["raid"]["parties"][0]["players"][0]
+    if p.get("race") not in ("RaceNightElf",4):raise ValueError("Feral guild race must be Night Elf")
+    swap=p.get("itemSwap")
+    if p.get("enableItemSwap") or (isinstance(swap,dict) and any(x.get("id") for x in swap.get("items",[]) if isinstance(x,dict))):raise ValueError("Feral fixed weapon request has active swap")
+    if re.search(r'"(?:itemSwap|activeItemSwapSet|item_swap|active_item_swap_set)"\s*:',json.dumps(p.get("rotation",{}))):raise ValueError("Feral fixed weapon rotation has swap references")
+
 def direct_case(cli,root,job,duration=None,output_dir=None,targets=None,scenario=None):
     spec,label,kind,_,_=job
     data,settings,apl,source_paths,config=direct_settings(root,cli,job)
     request=direct_request(data,duration,targets)
     if scenario is not None:request=guild_scenario(request,spec,scenario,duration)
+    validate_feral_fixed_request(spec,request)
     with tempfile.TemporaryDirectory() as tmp:
         path=Path(tmp)/"request.json"
         path.write_text(json.dumps(request),encoding="utf-8")
@@ -692,7 +729,7 @@ def main(cli,root,output):
         try:
             request={"siml":(root/apl).read_text(encoding="utf-8"),"path":apl,"settingsFile":settings,"iterations":ITERATIONS,"seed":SEED,"timeline":True,"timelineLimit":400}
             d=apl_result(invoke(cli,root,["siml","sim"],json.dumps(request)))
-            apl_source=str(Path(apl).with_name("adaptive.apl.siml")) if Path(apl).name.startswith("gt_shift_") else apl
+            apl_source=str(Path(apl).with_name("gt_forever_fixed.apl.siml")) if Path(apl).name.startswith("gt_shift_") else apl
             d.update({"spec":spec,"label":label,"settings":source,"apl":apl_source,"configuration":configuration,"comparisonGroup":comparison_group(spec,settings),"sources":collect_sources(root,settings,apl)})
             if spec in ("spec-5","spec-27"):
                 try:d["tank"]=tank_result(cli,root,settings)
@@ -702,7 +739,9 @@ def main(cli,root,output):
             try:
                 parsed,combined=parse_siml_settings(root,cli,settings,apl)
                 fallback=ensure_encounter(parsed,root)
-                d["templateFile"]=write_request_file(output.parent,spec,direct_request(parsed))
+                template=direct_request(parsed)
+                validate_feral_fixed_request(spec,template)
+                d["templateFile"]=write_request_file(output.parent,spec,template)
                 notes=[]
                 if combined:notes.append("解析範本引用同版本獨立 APL。")
                 if fallback:notes.append("原始構築未附目標；解析範本使用增強薩預設63級單體遭遇。")

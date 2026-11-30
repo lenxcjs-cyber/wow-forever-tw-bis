@@ -713,5 +713,36 @@ class PresetTests(unittest.TestCase):
         self.assertEqual(sets.profile_for(profiles,"spec-2","狂怒／雙持")["variant"],"fury")
         self.assertIsNone(sets.profile_for(profiles,"spec-19","秘法"))
 
+    def test_feral_fixed_apl_removes_only_mcp_swap_strategy(self):
+        raw="""siml 1
+spec feral_cat_druid
+var ${Ready to return to the main weapon} =
+    active_item_swap_set(swap1)
+    and current_time >= 30s
+var ${Ready to activate MCP} = true
+prepull:
+  -33s item_swap(swap1) if spell(item.manual_crowd_pummeler).is_known
+  -1s cast prowl
+  -0.01s item_swap(main) if not active_item_swap_set(swap1)
+priority:
+  /// After MCP haste expires, re-equip the main weapon
+  item_swap(main) if $ready_to_return_to_the_main_weapon
+  cast item.manual_crowd_pummeler if $ready_to_activate_mcp
+  cast shifting_power
+  cast rip
+"""
+        result=mod.feral_fixed_apl(raw)
+        self.assertIn("cast shifting_power",result)
+        self.assertIn("cast rip",result)
+        self.assertIn("cast prowl",result)
+        self.assertNotIn("item_swap",result)
+        self.assertNotIn("manual_crowd_pummeler",result)
+        self.assertNotIn("ready_to_activate_mcp",result)
+        with self.assertRaises(ValueError):mod.feral_fixed_apl(raw+"  item_swap(main)\n")
+        req={"raid":{"parties":[{"players":[{"race":"RaceNightElf","rotation":{"type":"TypeAPL"}}]}]}}
+        mod.validate_feral_fixed_request("spec-26",req)
+        req["raid"]["parties"][0]["players"][0]["enableItemSwap"]=True
+        with self.assertRaises(ValueError):mod.validate_feral_fixed_request("spec-26",req)
+
 if __name__=="__main__":
     unittest.main()
