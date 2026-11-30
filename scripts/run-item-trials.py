@@ -237,6 +237,13 @@ def measured_winner(row):
     """Only select a local winner beyond conservative sampling uncertainty."""
     if row.get("error") or row.get("admittedPair") is not True:return None
     a,b=row.get("control",{}),row.get("variant",{})
+    # A statistically significant result is not a trustworthy local winner
+    # when either arm omits an item, enchant or active set effect. Unknown
+    # coverage (including swap-dependent set thresholds) also fails closed.
+    # Keep raw comparisons visible as research, but do not promote them to
+    # combined trials or positional gear drafts.
+    coverage_keys=("missingEffectItemIds","missingEffectEnchantIds","missingSetThresholds")
+    if any(not isinstance(arm,dict) or any(arm.get(k)!=[] for k in coverage_keys) for arm in (a,b)):return None
     metric="tps" if row["spec"] in mod.TANKS else "dps"
     n=a.get("iterations");x=a.get("metrics",{});y=b.get("metrics",{})
     if type(n) is not int or n<30 or n!=b.get("iterations"):return None

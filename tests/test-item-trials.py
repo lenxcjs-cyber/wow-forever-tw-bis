@@ -135,7 +135,7 @@ class Trials(unittest.TestCase):
     def test_combination_same_context_and_no_duplicate(self):
         gear=[{} for _ in range(17)];gear[0]={"id":1};gear[2]={"id":2};gear[3]={"id":9}
         req={"raid":{"parties":[{"players":[{"equipment":{"items":gear},"rotation":{"type":"TypeAPL"}}]}]}}
-        def result(v):return {"duration":180,"iterations":1000,"metrics":{"dps":v,"dpsStdev":1}}
+        def result(v):return {"duration":180,"iterations":1000,"metrics":{"dps":v,"dpsStdev":1},"missingEffectItemIds":[],"missingEffectEnchantIds":[],"missingSetThresholds":[]}
         def row(pos,old,a,b,file="same"):
             return {"spec":"spec-1","sourceRequestFile":file,"admittedPair":True,"position":pos,"slot":"Head","referenceItemId":old,"baseId":a,"itemId":b,"control":result(100),"variant":result(110)}
         rows=[row(0,1,3,4),row(2,2,5,6)]
@@ -150,6 +150,24 @@ class Trials(unittest.TestCase):
         self.assertEqual(m.combination_plans([rows[0],row(2,2,5,6,"other")],{"same":req,"other":req},{3,4,5,6},{}),[])
         rows[1]["variant"]=result(100)
         self.assertEqual(m.combination_plans(rows,{"same":req},{3,4,5,6},{}),[])
+
+    def test_measured_winner_requires_complete_effect_coverage_in_both_arms(self):
+        def arm(v):
+            return {"duration":180,"iterations":1000,"metrics":{"dps":v,"dpsStdev":1},
+                    "missingEffectItemIds":[],"missingEffectEnchantIds":[],"missingSetThresholds":[]}
+        row={"spec":"spec-1","admittedPair":True,"baseId":1,"itemId":2,
+             "control":arm(100),"variant":arm(120)}
+        self.assertEqual(m.measured_winner(row),(2,1))
+        for side in ("control","variant"):
+            for key,value in (("missingEffectItemIds",[2]),("missingEffectEnchantIds",[7]),
+                              ("missingSetThresholds",[{"setId":1,"threshold":2}])):
+                for invalid in (value,None,False):
+                    row[side][key]=invalid
+                    self.assertIsNone(m.measured_winner(row),(side,key,invalid))
+                del row[side][key]
+                self.assertIsNone(m.measured_winner(row),(side,key))
+                row[side][key]=[]
+        self.assertEqual(m.measured_winner(row),(2,1))
 
     def test_admitted_seed_preserves_unknown_slots_and_avoids_duplicate(self):
         gear=[{} for _ in range(17)];gear[0]={"id":1,"enchant":7};gear[10]={"id":2};gear[11]={"id":3};gear[14]={"id":4}
