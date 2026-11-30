@@ -312,6 +312,12 @@ class Trials(unittest.TestCase):
         self.assertEqual(ga[12],gear[12]);self.assertEqual(gb[12],gear[12])
         self.assertEqual(gear[10],{"id":1,"enchant":7})
         self.assertEqual(m.accessory_pair_plans(req,"spec-1",pool[:2],meta),[])
+        only=m.accessory_pair_plans(req,"spec-1",pool[2:4],meta)[0]
+        self.assertTrue(only[0]["accessoryReferenceOnly"])
+        self.assertEqual(only[0]["sampledPairCount"],1)
+        self.assertEqual(m.sets.player(only[1])["equipment"]["items"][10:12],[{"id":1},{"id":2}])
+        self.assertEqual(m.sets.player(only[2])["equipment"]["items"][10:12],[{"id":3},{"id":4}])
+        self.assertEqual(m.accessory_pair_plans(req,"spec-1",pool[2:3],meta),[])
         meta["setIds"]["1"]=99
         self.assertEqual(m.accessory_pair_plans(req,"spec-1",pool,meta),[])
 

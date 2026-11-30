@@ -436,11 +436,18 @@ def accessory_pair_plans(request,sid,formal,metadata,ep=None):
         special=sorted(pool,key=lambda i:(not pool[i][2],-pool[i][0],i))[:4]
         ids=sorted(set(near+promising+special))
         pairs=[(i,j) for n,i in enumerate(ids) for j in ids[n+1:] if sets.compatible_gear_ids(blocked+[i,j])]
-        if len(pairs)<2:continue
+        if not pairs:continue
         def distance(pair):
             return min(sum(abs(pool[i][0]-x[1]) for i,x in zip(order,baseline)) for order in (pair,pair[::-1]))
-        control=min(pairs,key=lambda v:(distance(v),v))
-        variant=min((v for v in pairs if v!=control),key=lambda v:(-sum(pool[i][1] for i in v),-sum(pool[i][2] for i in v),-sum(pool[i][0] for i in v),v))
+        reference_only=len(pairs)==1
+        if reference_only:
+            # A unique admitted layout is worth measuring against the original,
+            # but this is not a competition between two admitted layouts.
+            control=tuple(old);variant=pairs[0]
+            if set(control)==set(variant) or not sets.compatible_gear_ids(blocked+list(control)) or any(i in swap_ids or sets.quest_choice_conflict(i,swap_ids) for i in control):continue
+        else:
+            control=min(pairs,key=lambda v:(distance(v),v))
+            variant=min((v for v in pairs if v!=control),key=lambda v:(-sum(pool[i][1] for i in v),-sum(pool[i][2] for i in v),-sum(pool[i][0] for i in v),v))
         # Keep shared items in the same physical position when possible.
         if sum(i==j for i,j in zip(control,variant[::-1]))>sum(i==j for i,j in zip(control,variant)):variant=variant[::-1]
         a,b=copy.deepcopy(request),copy.deepcopy(request)
@@ -449,7 +456,7 @@ def accessory_pair_plans(request,sid,formal,metadata,ep=None):
         for j,(i,k) in enumerate(zip(control,variant),pos):
             ga[j]={"id":i};gb[j]={"id":k}
             changes.append({"position":j,"slot":slot,"controlId":i,"variantId":k})
-        plans.append(({"spec":sid,"scenario":"guild-boss","changes":changes,"researchOnly":True,"accessoryPair":slot,"sampledPairCount":len(pairs)},a,b))
+        plans.append(({"spec":sid,"scenario":"guild-boss","changes":changes,"researchOnly":True,"accessoryPair":slot,"sampledPairCount":len(pairs),"accessoryReferenceOnly":reference_only},a,b))
     return plans
 
 def combination_plans(rows,requests,allowed,metadata):
@@ -771,7 +778,7 @@ def run(cli,root,site):
         for job in accessory_pair_plans(req,sid,formal,metadata,source_ep.get(file)):
             row=job[0];row["sourceRequestFile"]=file
             key=(sid,row["accessoryPair"])
-            rank=(not pair_effect_complete(job,coverage,metadata),-row["sampledPairCount"],file)
+            rank=(row["accessoryReferenceOnly"],not pair_effect_complete(job,coverage,metadata),-row["sampledPairCount"],file)
             if key not in accessory or rank<accessory[key][0]:accessory[key]=(rank,job)
     combo_jobs=round_robin_jobs(combo_jobs+[v[1] for v in accessory.values()])
     combo_planned=len(combo_jobs);save(len(rows)==len(jobs))
