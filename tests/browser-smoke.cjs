@@ -685,13 +685,13 @@ const server=http.createServer((req,res)=>{
   assert.equal(await batchResults.getByText(/至少一組已比較方案效果缺失或未核對，不能確認完整勝出。/).count(),0);
   await lab.getByRole("textbox",{name:"三遭遇批次結果 JSON"}).fill(JSON.stringify({...marked,cases:marked.cases.map(x=>({...x,missingEffectEnchantIds:[123456789]}))}));
   await lab.getByRole("button",{name:"比較三遭遇批次結果",exact:true}).click();
-  assert.ok(await batchResults.getByText(/匯入失敗：批次缺失附魔標記格式不符/).isVisible());
+  assert.ok(await lab.getByText(/匯入失敗：批次缺失附魔標記格式不符/).isVisible());
   assert.equal(await batchResults.getByText(/^本次固定版引擎已建模指標勝出（非實戰BiS）：測試候選。/).count(),0);
   await lab.getByRole("textbox",{name:"三遭遇批次結果 JSON"}).fill("{}");
   assert.equal(await batchResults.getByText(/^本次固定版引擎已建模指標勝出（非實戰BiS）：測試候選。/).count(),0);
   assert.ok(await batchResults.getByText("結果資料已變更，請重新比較。",{exact:true}).isVisible());
   await lab.getByRole("button",{name:"比較三遭遇批次結果",exact:true}).click();
-  assert.ok(await batchResults.getByText(/匯入失敗：批次結果格式/).isVisible());
+  assert.ok(await lab.getByText(/匯入失敗：批次結果格式/).isVisible());
   console.log("PASS: editing a batch import immediately removes stale gear rankings");
 
   await batchResults.getByText("匯入外部或整套面板配裝",{exact:true}).click();
