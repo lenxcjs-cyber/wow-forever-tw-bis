@@ -2892,8 +2892,8 @@ console.log("PASS: optional offhand cannot displace a higher scoring single-hand
 
 {
 const releaseRows=new Function(section("function releaseBisRows(","function releaseBisProgress(")+";return releaseBisRows;")();
-const fixture=Array.from({length:28},(_,i)=>({spec:"spec-"+(i+1),theoryCandidates:12,budgetCandidates:0,anyBuildTheory:15,anyBuildBudget:1,buildVariants:2,nativeCases:0,nativeFailures:0,scenarioCases:{"guild-50k":0},healerPending:i===3}));
-const rows=releaseRows({specs:fixture.reverse()});assert.equal(rows.length,28);assert.equal(rows[0].spec,"spec-1");assert.equal(rows[0].budget,0);assert.equal(rows[0].anyTheory,15);assert.deepEqual(rows[0].scenarios,[0,null,null]);assert.equal(rows[3].healerPending,true);assert.deepEqual(releaseRows({specs:fixture.slice(1)}),[]);assert.deepEqual(releaseRows({specs:[...fixture.slice(1),fixture[1]]}),[]);
+const fixture=Array.from({length:28},(_,i)=>({spec:"spec-"+(i+1),theoryCandidates:12,budgetCandidates:0,anyBuildTheory:15,anyBuildBudget:1,buildVariants:2,nativeCases:0,nativeFailures:0,scenarioCases:{"guild-50k":0},itemMeasured:i===0?2:undefined,itemEffectComplete:i===0?0:undefined,draftAdmitted:i===0?15:undefined,draftOccupied:i===0?16:undefined,healerPending:i===3}));
+const rows=releaseRows({specs:fixture.reverse()});assert.equal(rows.length,28);assert.equal(rows[0].spec,"spec-1");assert.equal(rows[0].budget,0);assert.equal(rows[0].anyTheory,15);assert.deepEqual(rows[0].scenarios,[0,null,null]);assert.equal(rows[3].healerPending,true);assert.equal(rows[0].items,2);assert.equal(rows[0].effects,0);assert.equal(rows[0].draftAdmitted,15);assert.equal(rows[0].draftOccupied,16);assert.equal(rows[1].items,null);assert.deepEqual(releaseRows({specs:fixture.slice(1)}),[]);assert.deepEqual(releaseRows({specs:[...fixture.slice(1),fixture[1]]}),[]);
 console.log("PASS: published all-spec BiS progress distinguishes zero, missing, and healer blockers");
 }
 

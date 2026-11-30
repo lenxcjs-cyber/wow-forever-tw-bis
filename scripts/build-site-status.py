@@ -82,11 +82,52 @@ def result_coverage(presets, sets, trials, pinned):
             "setTrialSpecs": len({r["spec"] for r in comparisons}),
             "setTrialsFinished": trials.get("commit") == pinned and trials.get("finished") is True}
 
+def item_progress(data, pinned, catalog_build, sid):
+    """Count completed research, not final BiS. Unknown or stale input stays null."""
+    fields = ("itemMeasured", "itemEffectComplete", "weaponMeasured", "draftAdmitted",
+              "draftOccupied", "draftMeasured", "draftEffectComplete")
+    out = dict.fromkeys(fields)
+    if (data.get("format") != "tomb-item-trials/1" or data.get("commit") != pinned
+            or not isinstance(catalog_build, str) or data.get("build") != catalog_build):
+        return out
+    metric = "tps" if sid in ("spec-3", "spec-5", "spec-27") else "hps" if sid in ("spec-4", "spec-13", "spec-14", "spec-18", "spec-28") else "dps"
+    def measured(row):
+        if not isinstance(row, dict) or row.get("error"):
+            return False
+        a, b = row.get("control"), row.get("variant")
+        if not all(isinstance(x, dict) and isinstance(x.get("metrics"), dict)
+                   and valid_measurement(x, x["metrics"].get(metric))
+                   and abs(x["duration"] - 180) < 1e-6 for x in (a, b)):
+            return False
+        return a["iterations"] == b["iterations"] and a["metrics"][metric] > 0
+    def complete(row):
+        return measured(row) and all(row[arm].get(k) == [] for arm in ("control", "variant")
+            for k in ("missingEffectItemIds", "missingEffectEnchantIds", "missingSetThresholds"))
+    rows, plans = data.get("trials"), data.get("planning")
+    if isinstance(rows, list) and isinstance(plans, list) and any(
+            isinstance(p, dict) and p.get("spec") == sid for p in plans):
+        own = [r for r in rows if isinstance(r, dict) and r.get("spec") == sid and measured(r)]
+        out.update(itemMeasured=len(own), itemEffectComplete=sum(complete(r) for r in own),
+                   weaponMeasured=sum(r.get("weaponTrial") is True for r in own))
+    seeds = data.get("admittedSeeds")
+    if isinstance(seeds, list):
+        matching = [r for r in seeds if isinstance(r, dict) and r.get("spec") == sid]
+        if len(matching) == 1:
+            seed = matching[0]
+            a, b = seed.get("admitted"), seed.get("occupied")
+            if type(a) is int and type(b) is int and 0 <= a <= b <= 17:
+                out.update(draftAdmitted=a, draftOccupied=b)
+            comparison = seed.get("comparison")
+            done = seed.get("comparisonStatus") == "measured" and measured(comparison)
+            out.update(draftMeasured=int(done), draftEffectComplete=int(done and complete(comparison)))
+    return out
+
 def bis_progress(root, pinned, catalog_build, presets, sets, trials):
     """Report evidence coverage, never claim that a reference is final BiS."""
     refs = read(root, "bis-reference-sets.json")
     ep = read(root, "ep-presets.json")
     acquisition = read(root, "acquisition-coverage.json")
+    item_trials = read(root, "item-trials.json")
     def pinned_rows(data, key):
         rows = data.get(key)
         return [r for r in rows if isinstance(r, dict)] if data.get("commit") == pinned and isinstance(rows, list) else []
@@ -130,6 +171,7 @@ def bis_progress(root, pinned, catalog_build, presets, sets, trials):
             "scenarioCases":{key:sum(c.get("scenario")==key for c in rows)
                              for key in ("guild-50k","guild-boss","guild-5x50k")},
             "setComparisons":result_coverage({},sets,own_trials,pinned)["setTrialComparisons"],
+            **item_progress(item_trials, pinned, catalog_build, sid),
             "finalBisVerified":False})
     return {"scope":"Evidence coverage only; not verified final BiS", "specs":result}
 

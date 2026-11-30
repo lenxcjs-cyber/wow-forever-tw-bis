@@ -131,6 +131,32 @@ class BuildStatus(unittest.TestCase):
                 "specs":[{"spec":"spec-1","theory":12,"budget":0}]})
             self.assertIsNone(status.build(root,SHA,"123",True)["bisProgress"]["specs"][0]["theoryCandidates"])
 
+    def test_item_progress_separates_measured_and_effect_complete(self):
+        def arm(dps):
+            return {"duration":180,"iterations":100,"metrics":{"dps":dps},
+                    "missingEffectItemIds":[],"missingEffectEnchantIds":[],"missingSetThresholds":[]}
+        pair={"spec":"spec-1","control":arm(100),"variant":arm(110),"weaponTrial":True}
+        incomplete={**pair,"variant":{**arm(120),"missingSetThresholds":None}}
+        invalid={**pair,"variant":{**arm(150),"iterations":99}}
+        data={"format":"tomb-item-trials/1","commit":PIN,"build":"fixture",
+              "planning":[{"spec":"spec-1"},{"spec":"spec-2"}],
+              "trials":[pair,incomplete,invalid],
+              "admittedSeeds":[{"spec":"spec-1","admitted":15,"occupied":16,
+                               "comparisonStatus":"measured","comparison":incomplete}]}
+        x=status.item_progress(data,PIN,"fixture","spec-1")
+        self.assertEqual(x,{"itemMeasured":2,"itemEffectComplete":1,"weaponMeasured":2,
+                           "draftAdmitted":15,"draftOccupied":16,"draftMeasured":1,"draftEffectComplete":0})
+        self.assertEqual(status.item_progress(data,PIN,"fixture","spec-2")["itemMeasured"],0)
+        self.assertIsNone(status.item_progress(data,PIN,"fixture","spec-4")["itemMeasured"])
+        self.assertIsNone(status.item_progress(data,PIN,"stale","spec-1")["itemMeasured"])
+        data["admittedSeeds"].append(data["admittedSeeds"][0])
+        self.assertIsNone(status.item_progress(data,PIN,"fixture","spec-1")["draftOccupied"])
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            (root/"gear-catalog.json").write_text(json.dumps({"meta":{"client_build":"fixture"}}))
+            (root/"item-trials.json").write_text(json.dumps(data))
+            self.assertEqual(status.build(root,SHA,"123",True)["bisProgress"]["specs"][0]["itemEffectComplete"],1)
+
     def test_invalid_provenance(self):
         for sha, run in (("wrong","123"), (SHA,"a"), (SHA,"../123")):
             with self.assertRaises(ValueError):

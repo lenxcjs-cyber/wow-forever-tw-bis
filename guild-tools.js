@@ -342,7 +342,7 @@ function releaseBisRows(data){
  const n=v=>Number.isSafeInteger(v)&&v>=0?v:null;
  if(!rows.every(r=>r&&/^spec-(?:[1-9]|1[0-9]|2[0-8])$/.test(r.spec)))return [];
  return rows.slice().sort((a,b)=>Number(a.spec.slice(5))-Number(b.spec.slice(5))).map(r=>({
-  spec:r.spec,theory:n(r.theoryCandidates),budget:n(r.budgetCandidates),anyTheory:n(r.anyBuildTheory),anyBudget:n(r.anyBuildBudget),variants:n(r.buildVariants),refs:n(r.referenceSets),native:n(r.nativeCases),failed:n(r.nativeFailures),sets:n(r.setComparisons),
+  spec:r.spec,theory:n(r.theoryCandidates),budget:n(r.budgetCandidates),anyTheory:n(r.anyBuildTheory),anyBudget:n(r.anyBuildBudget),variants:n(r.buildVariants),refs:n(r.referenceSets),native:n(r.nativeCases),failed:n(r.nativeFailures),sets:n(r.setComparisons),items:n(r.itemMeasured),effects:n(r.itemEffectComplete),weapons:n(r.weaponMeasured),draftAdmitted:n(r.draftAdmitted),draftOccupied:n(r.draftOccupied),draftMeasured:n(r.draftMeasured),draftEffects:n(r.draftEffectComplete),
   scenarios:["guild-50k","guild-boss","guild-5x50k"].map(k=>n(r.scenarioCases?.[k])),healerPending:r.healerPending===true
  }));
 }
@@ -352,16 +352,16 @@ function releaseBisProgress(parent,data){
  const d=node("details"),wrap=node("div");wrap.style.overflowX="auto";
  const table=node("table");table.style.width="100%";
  const header=node("tr");
- for(const label of ["專精","預設理論／平民","全構築去重 理論／平民","構築數","參考套數","模擬成功／失敗","單體／首領／五目標","套裝對照"])header.append(node("th",label));
+ for(const label of ["專精","預設理論／平民","全構築去重 理論／平民","構築數","參考套數","模擬成功／失敗","單體／首領／五目標","套裝對照","單件實測／效果覆蓋","武器實測","草案取得欄位","草案實測／效果覆蓋"])header.append(node("th",label));
  table.append(add(node("thead"),header));
  const body=node("tbody"),fmt=v=>v===null?"待核":String(v),pair=(a,b)=>fmt(a)+" / "+fmt(b);
  for(const r of rows){
   const tr=node("tr"),name=bySpec.get(r.spec)?.name||r.spec;
-  for(const value of [name,pair(r.theory,r.budget),pair(r.anyTheory,r.anyBudget),fmt(r.variants),fmt(r.refs),pair(r.native,r.failed),r.healerPending?"治療引擎待補":r.scenarios.map(fmt).join(" / "),fmt(r.sets)])tr.append(node("td",value));
+  for(const value of [name,pair(r.theory,r.budget),pair(r.anyTheory,r.anyBudget),fmt(r.variants),fmt(r.refs),pair(r.native,r.failed),r.healerPending?"治療引擎待補":r.scenarios.map(fmt).join(" / "),fmt(r.sets),pair(r.items,r.effects),fmt(r.weapons),pair(r.draftAdmitted,r.draftOccupied),pair(r.draftMeasured,r.draftEffects)])tr.append(node("td",value));
   body.append(tr);
  }
  table.append(body);wrap.append(table);
- add(d,node("summary","全28專精 BiS 證據進度"),node("p","預設與跨構築候選數不可直接相加；候選不是最終 BiS。空白資料顯示待核，零筆不是完整配裝。治療專精尚缺上游完整 HPS 模型。","gt-muted"),wrap);
+ add(d,node("summary","全28專精 BiS 證據進度"),node("p","預設與跨構築候選數不可直接相加；候選不是最終 BiS。空白資料顯示待核，零筆不是完整配裝。治療專精尚缺上游完整 HPS 模型。效果覆蓋指兩組皆無已登記的效果缺漏，仍不代表取得、附魔或全域最佳已驗證。草案取得欄位分母只計原有裝備；草案實測與效果覆蓋為0或1。","gt-muted"),wrap);
  parent.append(d);
 }
 const releaseStatus=node("details",undefined,"gt-card gt-site-status"),releaseBody=node("div");
