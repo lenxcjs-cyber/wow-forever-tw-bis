@@ -1903,7 +1903,10 @@ function healerCastProbeView(parent,id){
    if(Number.isFinite(x.effectiveHealing))d.append(node("p","該技能自身有效治療／秒："+(x.effectiveHealing/x.duration).toFixed(2)+"；溢補比例："+(100*x.overhealing/x.healing).toFixed(1)+"%","gt-muted"));
    c.append(d);
   }
-  for(const x of data.failed.filter(x=>x.spec===id))c.append(node("p",names[x.spellId]+"｜"+(x.plannedDuration||30)+" 秒："+(x.reason.startsWith("Short probe")?"短測證據不足，未執行長測。":"未通過原生測量條件。"),"gt-stat-warning"));
+  for(const x of data.failed.filter(x=>x.spec===id)){
+   const d=node("details");d.append(node("summary",names[x.spellId]+"｜"+(x.plannedDuration||30)+" 秒："+(x.reason.startsWith("Short probe")?"短測證據不足，未執行長測。":"未通過原生測量條件。")));
+   d.append(node("p","原生診斷："+x.reason,"gt-stat-warning"));c.append(d);
+  }
   c.append(link("原生單技能試驗資料","healer-cast-probe.json"));
   c.append(node("p","有效治療由自身生命資源紀錄與名義治療交叉核對；未核對時不推算。法力紀錄依行動聚合可能抵銷同來源收支。未估算團隊HPS、吸收、完整優先級或BiS。","gt-stat-warning"));
  });
@@ -1942,6 +1945,7 @@ function healerNativeStatView(parent,id){
    priestWeaponLayoutView(c,row.weaponLayouts);
    priestSetResearchView(c,row.setResearch);
    c.append(link("查看原生面板資料","healer-stat-research.json"));
+   c.append(link("全28專精取得初審與原生物品索引差異","engine-admission-audit.json"));
    c.append(node("p","單部位獨立替換與套裝門檻抽樣均不涵蓋全部配置、觸發或有效治療，不能加總為整套最優。","gt-stat-warning"));
    return;
   }

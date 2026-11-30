@@ -25,6 +25,11 @@ cp LICENSE "$tmp/LICENSE"
 cp "$site/scripts/export-engine-items.go" "$root/gt_export_engine_items.go"
 go run "$root/gt_export_engine_items.go" > "$tmp/items.json"
 rm "$root/gt_export_engine_items.go"
+rm -f "$site/engine-admission-audit.json"
+if ! node "$site/scripts/audit-engine-admission.cjs" "$site/acquisition-admitted.json" "$tmp/items.json" "$site/engine-admission-audit.json" "$commit" 1.60.1.71139; then
+  rm -f "$site/engine-admission-audit.json"
+  echo "::warning::Engine admission audit unavailable."
+fi
 # Verify a real engine call before exposing the ready manifest.
 node "$site/tests/wasm-engine-smoke.cjs" "$tmp" "$site"
 # Separate stat-only evidence; never block the verified DPS engine on a healer fixture.

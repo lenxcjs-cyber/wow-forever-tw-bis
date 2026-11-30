@@ -26,6 +26,21 @@ function extractSelfHealResources(p,spellId,gross,duration){
  const secondsOom=Number.isFinite(oom)&&oom>=0&&oom<=duration+1e-6?Math.min(oom,duration):null;
  return {effectiveHealing,overhealing,totalManaSpent,actualManaGained,netManaUsed,secondsOom};
 }
+function selectProbeSpell(result,spellId){
+ const p=result?.raidStats?.parties?.[0]?.players?.[0];
+ const spells=p?.metadata?.spells;
+ if(!Array.isArray(spells))throw Error("ComputeStats did not expose spell metadata");
+ const matches=spells.filter(x=>x.id?.spellId===spellId&&x.isCastable===true&&x.isFriendly===true);
+ if(matches.length!==1)throw Error("Expected one castable friendly native spell "+spellId+"; found "+matches.length);
+ return matches[0].id;
+}
+function parseProbeJson(raw,stage){
+ if(typeof raw!=="string"||!raw.length)throw Error(stage+": native JSON missing");
+ const r=JSON.parse(raw);
+ if(!r||typeof r!=="object")throw Error(stage+": invalid response");
+ if(r.error||r.errorResult)throw Error(stage+": "+JSON.stringify(r.error||r.errorResult).slice(0,220));
+ return r;
+}
 function extractProbe(result,spellId){
  if(!result||result.error||result.iterationsDone!==1||!Number.isFinite(result.avgIterationDuration)||result.avgIterationDuration<=0)throw Error("Incomplete native result");
  const players=result.raidMetrics?.parties?.flatMap(p=>p.players||[])||[];
@@ -37,7 +52,7 @@ function extractProbe(result,spellId){
  if(mana.some(x=>!Number.isFinite(x.gain)))throw Error("Invalid mana");
  const manaSpent=mana.reduce((n,x)=>n+Math.max(0,-x.gain),0);
  const dtps=p.dtps?.avg,death=p.chanceOfDeath??0;
- if(!Number.isSafeInteger(casts)||casts<=0||healing<=0||castTimeMs<=0||manaSpent<=0||!Number.isFinite(dtps)||dtps<=0||death!==0)throw Error("Missing positive cast, healing, mana or damage evidence, or character died");
+ if(!Number.isSafeInteger(casts)||casts<=0||healing<=0||castTimeMs<=0||manaSpent<=0||!Number.isFinite(dtps)||dtps<=0||death!==0)throw Error("Native evidence gate: "+JSON.stringify({casts,healing,castTimeMs,manaSpent,dtps,death,actionIds:(p.actions||[]).map(a=>a.id?.spellId).filter(Boolean).slice(0,12)}));
  return {casts,healing,castTimeMs,manaSpent,dtps,duration:result.avgIterationDuration,...extractSelfHealResources(p,spellId,healing,result.avgIterationDuration)};
 }
 function run(){
@@ -57,7 +72,7 @@ function run(){
      const data=JSON.parse(line.slice(13));
      if(Math.abs(data.duration-plannedDuration)>0.1)throw Error("Unexpected native duration");
      rows.push({...key,...data});
-    }catch(e){failed.push({...key,reason:String(e.message||e).slice(0,180)});}
+    }catch(e){const reason=String(e.message||e).replace(/\x1b\[[0-9;]*m/g,"").split("\n").filter(Boolean).find(l=>/Error:|Native evidence gate|ComputeStats|RaidSim|native JSON/.test(l))||String(e.message||e).slice(0,300);failed.push({...key,reason:reason.slice(0,300)});console.warn("Native healer probe failure:",sid,id,plannedDuration,reason.slice(0,300));}
    }
   }
   fs.writeFileSync(path.join(site,"healer-cast-probe.json"),JSON.stringify({format:"tomb-healer-cast-probe/2",commit:pin,build,scope:"one iteration, 30s or 180s, self-target repeated single spell, no buffs or consumes; not raid HPS benchmark",rows,failed},null,2)+"\n");
@@ -69,17 +84,20 @@ function run(){
  const talents=preset.split("\n").find(x=>x.startsWith("export const "+decl+" ="))?.match(/talentsString: '([0-5-]+)'/)?.[1];assert.ok(talents);
  const equipment=JSON.parse(fs.readFileSync(path.join(source,"gear_sets/preraid.gear.json"),"utf8"));assert.equal(equipment.items.length,17);
  const spellId=Number(spell),plannedDuration=Number(seconds);assert.ok([10917,25314].includes(spellId));assert.ok([30,180].includes(plannedDuration));
- const player={name:"Priest native probe",class:"ClassPriest",race:"RaceDwarf",talentsString:talents,equipment,healerPriest:{options:{classOptions:{armor:"NoArmor"},prayerOfMendingJumps:5,prayerOfMendingDelay:2.5,holyNovaHealTargets:5}},rotation:{type:"TypeAPL",priorityList:[{action:{castSpell:{spellId:{spellId},target:{type:"Self"}}}}]}};
+ const player={name:"Priest native probe",class:"ClassPriest",race:"RaceDwarf",talentsString:talents,equipment,healerPriest:{options:{classOptions:{armor:"NoArmor"},prayerOfMendingJumps:5,prayerOfMendingDelay:2.5,holyNovaHealTargets:5}},rotation:{type:"TypeAPL"}};
  const stats=Array(39).fill(0);stats[29]=50000;
  const req={raid:{parties:[{players:[player]}],tanks:[{type:"Player",index:0}]},encounter:{duration:plannedDuration,durationVariation:0,targets:[{name:"Controlled incoming damage",level:60,mobType:"MobTypeUnknown",stats,minBaseDamage:200,damageSpread:0,swingSpeed:2,tankIndex:0,canCrush:false,parryHaste:false}]},simOptions:{iterations:1,randomSeed:"1"},type:"SimTypeIndividual"};
  globalThis.crypto ||= require("node:crypto").webcrypto;globalThis.performance ||= require("node:perf_hooks").performance;
  require(path.join(dir,"wasm_exec.js"));
  const timeout=setTimeout(()=>process.exit(1),35000);
  globalThis.wasmready=()=>setTimeout(()=>{try{
-  const result=JSON.parse(globalThis.raidSimJson(JSON.stringify(req)));
+  const preflight=parseProbeJson(globalThis.computeStatsJson(JSON.stringify({raid:req.raid,encounter:req.encounter,skipRotation:true})),"ComputeStats");
+  const actionId=selectProbeSpell(preflight,spellId);
+  player.rotation.priorityList=[{action:{castFriendlySpell:{spellId:actionId,target:{type:"Self"}}}}];
+  const result=parseProbeJson(globalThis.raidSimJson(JSON.stringify(req)),"RaidSim");
   console.log("PROBE_RESULT "+JSON.stringify(extractProbe(result,spellId)));clearTimeout(timeout);process.exit(0);
  }catch(e){console.error(e);process.exit(1);}},0);
  (async()=>{const go=new Go();const {instance}=await WebAssembly.instantiate(fs.readFileSync(path.join(dir,"lib.wasm")),go.importObject);await go.run(instance);throw Error("WASM runtime ended");})().catch(e=>{console.error(e);process.exit(1);});
 }
 if(require.main===module)run();
-module.exports={extractProbe,extractSelfHealResources};
+module.exports={extractProbe,extractSelfHealResources,selectProbeSpell,parseProbeJson};

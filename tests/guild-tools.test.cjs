@@ -3170,3 +3170,20 @@ console.log("PASS: observed pinned quest source remains conservative about phase
  assert.equal(validate(audit.map((x,i)=>i===0?{...x,eligible:2}:x),[]),false);
  console.log("PASS: native priest candidate diagnostic and research tier separation");
 }
+
+{
+ const {engineAdmissionAudit}=require("../scripts/audit-engine-admission.cjs");
+ const data={format:"tomb-acquisition-admitted/1",build:"build",items:[{id:1,name:"A",allowedSpecs:["spec-13"],budgetAdmitted:true},{id:2,name:"B",allowedSpecs:["spec-13","spec-14"]}]};
+ const meta={metadataVersion:2,items:{1:[1,0,0,1,0,60]}};
+ const audit=engineAdmissionAudit(data,meta,"pin","build");
+ assert.equal(audit.total,2);assert.equal(audit.nativePresent,1);assert.deepEqual(audit.specs[12],{spec:"spec-13",admitted:2,nativePresent:1,missingIds:[2],budgetAdmitted:1});
+ assert.equal(audit.specs[13].nativePresent,0);assert.equal(audit.specs.length,28);
+ assert.throws(()=>engineAdmissionAudit(data,meta,"pin","wrong"));
+ assert.throws(()=>engineAdmissionAudit({...data,items:[...data.items,data.items[0]]},meta,"pin","build"));
+ const {selectProbeSpell,parseProbeJson}=require("../scripts/healer-cast-probe.cjs");
+ const id={spellId:10917,tag:7};
+ const res={raidStats:{parties:[{players:[{metadata:{spells:[{id,isCastable:true,isFriendly:true}]}}]}]}};
+ assert.equal(selectProbeSpell(res,10917),id);assert.throws(()=>selectProbeSpell(res,25314));assert.throws(()=>parseProbeJson(null,"ComputeStats"));
+ assert.throws(()=>parseProbeJson(JSON.stringify({error:{message:"fixture"}}),"RaidSim"));
+ console.log("PASS: full specialization engine admission audit and healer spell metadata gate");
+}
