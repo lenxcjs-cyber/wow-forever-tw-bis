@@ -3132,3 +3132,23 @@ console.log("PASS: observed pinned quest source remains conservative about phase
  assert.equal(valid(data,"pin","build"),data);assert.equal(valid({...data,failed:[]},"pin","build"),null);
  console.log("PASS: native healer single-cast evidence gates and incomplete result rejection");
 }
+
+{
+ const {extractSelfHealResources}=require("../scripts/healer-cast-probe.cjs");
+ const resources=[{id:{spellId:10917},type:"ResourceTypeHealth",gain:900,actualGain:300},{id:{spellId:10917},type:"ResourceTypeMana",gain:-600,actualGain:-600},{id:{otherId:"OtherActionManaRegen"},type:"ResourceTypeMana",gain:150,actualGain:120}];
+ const x=extractSelfHealResources({resources,secondsOomAvg:2},10917,900,30);
+ assert.deepEqual(x,{effectiveHealing:300,overhealing:600,totalManaSpent:600,actualManaGained:120,netManaUsed:480,secondsOom:2});
+ assert.equal(extractSelfHealResources({resources},10917,1000,30).effectiveHealing,null);
+ assert.equal(extractSelfHealResources({resources:[{...resources[0],actualGain:901}]},10917,900,30).effectiveHealing,null);
+ assert.equal(extractSelfHealResources({resources:[{...resources[0],actualGain:undefined}]},10917,900,30).effectiveHealing,0);
+ assert.equal(extractSelfHealResources({resources,secondsOomAvg:31},10917,900,30).secondsOom,null);
+ const validate=new Function(section("function validHealerProbeResources(","let healerCastProbePromise=")+";return validatedHealerCastProbe;")();
+ const row={spec:"spec-13",spellId:10917,plannedDuration:30,casts:3,healing:900,castTimeMs:4500,manaSpent:600,dtps:100,duration:30,...x};
+ const failed=["spec-13","spec-14"].flatMap(spec=>[10917,25314].flatMap(spellId=>[30,180].map(plannedDuration=>({spec,spellId,plannedDuration,reason:"unavailable"})))).filter(y=>!(y.spec===row.spec&&y.spellId===row.spellId&&y.plannedDuration===30));
+ const data={format:"tomb-healer-cast-probe/2",commit:"pin",build:"build",rows:[row],failed};
+ assert.equal(validate(data,"pin","build"),data);
+ assert.equal(validate({...data,rows:[{...row,overhealing:599}]},"pin","build"),null);
+ assert.equal(validate({...data,rows:[{...row,netManaUsed:479}]},"pin","build"),null);
+ assert.equal(validate({...data,rows:[{...row,plannedDuration:180,duration:180}],failed:failed.map(y=>y.spec===row.spec&&y.spellId===row.spellId&&y.plannedDuration===180?{...y,plannedDuration:30}:y)},"pin","build"),null);
+ console.log("PASS: self-heal actual health and mana evidence, long-probe gating");
+}

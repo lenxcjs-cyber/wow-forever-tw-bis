@@ -1821,19 +1821,28 @@ function priestSetResearchView(c,r){
  c.append(node("p","相同替換欄位、清除雙方附魔。靜態面板差異包含裝備本身屬性及引擎靜態效果；不是單獨套裝效果，也不代表有效治療或最終BiS。","gt-stat-warning"));
 }
 let healerNativeStatsPromise=null;
+function validHealerProbeResources(x){
+ const finite=n=>Number.isFinite(n),near=(a,b)=>Math.abs(a-b)<=1e-6*Math.max(1,Math.abs(a),Math.abs(b));
+ const h=x.effectiveHealing,o=x.overhealing;
+ if(!(h===null&&o===null)&&!(finite(h)&&finite(o)&&h>=0&&o>=0&&near(h+o,x.healing)))return false;
+ const spent=x.totalManaSpent,gained=x.actualManaGained,net=x.netManaUsed;
+ if(!(spent===null&&gained===null&&net===null)&&!(finite(spent)&&finite(gained)&&finite(net)&&spent>=0&&gained>=0&&near(spent-gained,net)))return false;
+ return x.secondsOom===null||finite(x.secondsOom)&&x.secondsOom>=0&&x.secondsOom<=x.duration+1e-6;
+}
 function validatedHealerCastProbe(data,commit,build){
- if(!data||data.format!=="tomb-healer-cast-probe/1"||data.commit!==commit||data.build!==build||!Array.isArray(data.rows)||!Array.isArray(data.failed))return null;
- const seen=new Set();
+ if(!data||!["tomb-healer-cast-probe/1","tomb-healer-cast-probe/2"].includes(data.format)||data.commit!==commit||data.build!==build||!Array.isArray(data.rows)||!Array.isArray(data.failed))return null;
+ const v2=data.format.endsWith("/2"),seen=new Set();
  for(const [rows,ok] of [[data.rows,true],[data.failed,false]])for(const x of rows){
-  if(!x||!["spec-13","spec-14"].includes(x.spec)||![10917,25314].includes(x.spellId))return null;
-  const key=x.spec+":"+x.spellId;if(seen.has(key))return null;seen.add(key);
-  if(ok?(!Number.isSafeInteger(x.casts)||x.casts<=0||!["healing","castTimeMs","manaSpent","dtps","duration"].every(k=>Number.isFinite(x[k])&&x[k]>0)):typeof x.reason!=="string")return null;
+  if(!x||!["spec-13","spec-14"].includes(x.spec)||![10917,25314].includes(x.spellId)||v2&&![30,180].includes(x.plannedDuration))return null;
+  const key=x.spec+":"+x.spellId+":"+(v2?x.plannedDuration:30);if(seen.has(key))return null;seen.add(key);
+  if(ok?(!Number.isSafeInteger(x.casts)||x.casts<=0||!["healing","castTimeMs","manaSpent","dtps","duration"].every(k=>Number.isFinite(x[k])&&x[k]>0)||v2&&(Math.abs(x.duration-x.plannedDuration)>0.1||!validHealerProbeResources(x))):typeof x.reason!=="string")return null;
  }
- return seen.size===4?data:null;
+ if(v2&&data.rows.some(x=>x.plannedDuration===180&&!data.rows.some(y=>y.spec===x.spec&&y.spellId===x.spellId&&y.plannedDuration===30&&y.effectiveHealing!==null&&y.totalManaSpent!==null)))return null;
+ return seen.size===(v2?8:4)?data:null;
 }
 let healerCastProbePromise=null;
 function healerCastProbeView(parent,id){
- const c=box(parent,"治療單技能原生試驗","固定30秒、單次迭代、牧師自行承傷與重複施法，無團隊增益／消耗品；不是最佳治療循環、有效HPS或BiS。");
+ const c=box(parent,"治療單技能原生試驗","30秒短測通過資源核對後才執行180秒長測；單次迭代、牧師自行承傷與重複施法，無團隊增益／消耗品。不是最佳循環或BiS。");
  if(!healerCastProbePromise)healerCastProbePromise=fetch("healer-cast-probe.json",{cache:"no-cache"}).then(r=>{if(!r.ok)throw Error("HTTP "+r.status);return r.json();}).catch(()=>null);
  healerCastProbePromise.then(raw=>{
   if(!c.isConnected)return;
@@ -1841,13 +1850,14 @@ function healerCastProbeView(parent,id){
   if(!data){c.append(node("p","尚無可核對的原生施法試驗資料。","gt-stat-warning"));return;}
   const names={10917:"快速治療",25314:"強效治療術"};
   for(const x of data.rows.filter(x=>x.spec===id)){
-   const d=node("details");d.append(node("summary",names[x.spellId]+"｜原生施法 "+x.casts+" 次"));
-   for(const [label,val] of [["實際時間（秒）",x.duration],["引擎治療紀錄",x.healing],["該技能法力支出",x.manaSpent],["總施法時間（毫秒）",x.castTimeMs],["每秒承傷",x.dtps]])d.append(node("p",label+"："+val.toFixed(2),"gt-muted"));
+   const d=node("details");d.append(node("summary",names[x.spellId]+"｜"+(x.plannedDuration||30)+" 秒｜施法 "+x.casts+" 次"));
+   for(const [label,val] of [["實際時間（秒）",x.duration],["名義治療量（含溢補）",x.healing],["該技能法力支出",x.manaSpent],["總施法時間（毫秒）",x.castTimeMs],["每秒承傷",x.dtps],["該技能有效恢復生命",x.effectiveHealing],["該技能溢補",x.overhealing],["法力支出（按資源紀錄淨負項）",x.totalManaSpent],["實際回魔（按資源紀錄淨正項）",x.actualManaGained],["法力淨消耗",x.netManaUsed],["缺魔時間（秒）",x.secondsOom]])d.append(node("p",label+"："+(Number.isFinite(val)?val.toFixed(2):"未核對"),"gt-muted"));
+   if(Number.isFinite(x.effectiveHealing))d.append(node("p","該技能自身有效治療／秒："+(x.effectiveHealing/x.duration).toFixed(2)+"；溢補比例："+(100*x.overhealing/x.healing).toFixed(1)+"%","gt-muted"));
    c.append(d);
   }
-  for(const x of data.failed.filter(x=>x.spec===id))c.append(node("p",names[x.spellId]+"：未通過原生測量條件。","gt-stat-warning"));
+  for(const x of data.failed.filter(x=>x.spec===id))c.append(node("p",names[x.spellId]+"｜"+(x.plannedDuration||30)+" 秒："+(x.reason.startsWith("Short probe")?"短測證據不足，未執行長測。":"未通過原生測量條件。"),"gt-stat-warning"));
   c.append(link("原生單技能試驗資料","healer-cast-probe.json"));
-  c.append(node("p","不推算溢補、有效治療、實戰續航或完整技能優先級；成功僅證明此固定試驗有可讀的原生紀錄。","gt-stat-warning"));
+  c.append(node("p","有效治療由自身生命資源紀錄與名義治療交叉核對；未核對時不推算。法力紀錄依行動聚合可能抵銷同來源收支。未估算團隊HPS、吸收、完整優先級或BiS。","gt-stat-warning"));
  });
 }
 function healerNativeStatView(parent,id){
