@@ -1717,6 +1717,19 @@ function validatedHealerNativeStats(data,id,commit,build){
  if(row.comparison!==null&&(!row.comparison||!Number.isSafeInteger(row.comparison.id)||row.comparison.id<=0||row.comparison.id===row.referenceHeadId||typeof row.comparison.name!=="string"||!validStats(row.comparison.stats)))return null;
  if(row.weaponLayouts!==undefined&&!validPriestWeaponLayouts(row.weaponLayouts,validStats))return null;
  if(row.setResearch!==undefined&&!validPriestSetResearch(row.setResearch,validStats))return null;
+ if(row.slotAudit!==undefined&&!validPriestSlotAudit(row.slotAudit,row.slotComparisons))return null;
+ if(row.researchFallback!==undefined){
+  const r=row.researchFallback;
+  if(!r||typeof r.available!=="boolean"||!Array.isArray(r.rows)||!Array.isArray(r.gaps)||!Array.isArray(row.slotGaps))return null;
+  const expected=row.slotGaps.filter(x=>x.reason!=="empty-or-set-reference").map(x=>x.position);
+  const actual=[...r.rows,...r.gaps].map(x=>x?.position);
+  if(!r.available?actual.length!==0:actual.length!==expected.length||new Set(actual).size!==actual.length||actual.some(p=>!expected.includes(p)))return null;
+  if(r.available){
+   const remaining=Array.from({length:14},(_,position)=>position).filter(p=>!expected.includes(p)).map(position=>({position,reason:"empty-or-set-reference"}));
+   const surrogate={...row,researchFallback:undefined,slotAudit:undefined,slotComparisons:r.rows,slotGaps:[...r.gaps,...remaining]};
+   if(!validatedHealerNativeStats({...data,rows:[surrogate]},id,commit,build))return null;
+  }
+ }
  if(row.slotComparisons!==undefined){
   if(!Array.isArray(row.slotComparisons)||!Array.isArray(row.slotGaps))return null;
   const positions=new Set(),slots=["Head","Neck","Shoulder","Back","Chest","Wrist","Hands","Waist","Legs","Feet","Finger","Finger","Trinket","Trinket"];
@@ -1743,6 +1756,41 @@ function validatedHealerNativeStats(data,id,commit,build){
   if(positions.size!==14)return null;
  }
  return row;
+}
+function validPriestSlotAudit(rows,comparisons){
+ if(!Array.isArray(rows)||rows.length!==14||!Array.isArray(comparisons))return false;
+ const seen=new Set(),keys=["duplicate-or-exclusive","candidate-restriction","missing-native-item","native-slot-class-level","set-or-unknown-membership","missing-name"];
+ for(const x of rows){
+  if(!x||!Number.isSafeInteger(x.position)||x.position<0||x.position>=14||seen.has(x.position)||![x.considered,x.eligible].every(n=>Number.isSafeInteger(n)&&n>=0)||!x.reasons||typeof x.reasons!=="object"||Array.isArray(x.reasons)||Object.entries(x.reasons).some(([k,n])=>!keys.includes(k)||!Number.isSafeInteger(n)||n<=0)||x.eligible+Object.values(x.reasons).reduce((a,b)=>a+b,0)!==x.considered)return false;
+  const c=comparisons.find(c=>c?.position===x.position);if(c&&c.candidateCount!==x.eligible)return false;
+  seen.add(x.position);
+ }
+ return true;
+}
+function priestResearchFallbackView(c,row,names){
+ if(row.slotAudit){
+  const d=node("details");d.append(node("summary","取得初審候選的原生篩選診斷"));
+  const labels={"duplicate-or-exclusive":"重複／互斥","candidate-restriction":"候選限制","missing-native-item":"原生物品缺失","native-slot-class-level":"原生欄位／職業／等級不符","set-or-unknown-membership":"套裝或身分未明","missing-name":"名稱缺失"};
+  for(const x of row.slotAudit)d.append(node("p",names[x.position]+"："+x.eligible+"／"+x.considered+" 件可測"+Object.entries(x.reasons).map(([k,n])=>"；"+labels[k]+" "+n).join(""),"gt-muted"));
+  c.append(d);
+ }
+ const r=row.researchFallback;if(!r)return;
+ c.append(node("h4","取得待核｜獨立原生研究候選"));
+ if(!r.available){c.append(node("p","固定版本研究候選資料缺失或版本不符。","gt-stat-warning"));return;}
+ c.append(node("p","正式候選空缺中，另有 "+r.rows.length+" 欄完成研究測量；不計入取得初審、平民或正式BiS。","gt-stat-warning"));
+ for(const x of r.rows){
+  const d=node("details");d.append(node("summary",names[x.position]+"｜"+x.samples.length+"／"+x.candidateCount+" 件研究測量成功"));
+  for(const y of x.samples){
+   d.append(link(zhDisplay(y.name),"https://www.wowhead.com/forever/tw/item="+y.id));
+   healerEffectCoverageView(d,y.stats,"研究配置");
+   for(const [key,label] of Object.entries(healerNativeStatFields)){
+    const delta=y.stats[key]-x.reference[key];
+    d.append(node("p",label+"："+y.stats[key].toFixed(2)+"（"+(delta>=0?"+":"")+delta.toFixed(2)+"）","gt-muted"));
+   }
+  }
+  c.append(d);
+ }
+ for(const x of r.gaps)c.append(node("p",names[x.position]+"：研究候選"+(x.reason==="native-error"?"測量失敗":"仍不足"),"gt-stat-warning"));
 }
 function validPriestWeaponLayouts(w,validStats){
  if(!w||!["sampled","reference-conflict-or-set","no-eligible-layout"].includes(w.reason)||!w.counts||!["staff","pair"].every(k=>Number.isSafeInteger(w.counts[k])&&w.counts[k]>=0)||!Array.isArray(w.samples)||!Array.isArray(w.failures))return false;
@@ -1890,6 +1938,7 @@ function healerNativeStatView(parent,id){
     c.append(detail);
    }
    for(const x of row.slotGaps)c.append(node("p",names[x.position]+"："+({"empty-or-set-reference":"空欄或套裝基準，暫不拆套","no-eligible-candidate":"缺合資格候選","native-error":"原生驗證失敗"})[x.reason]+(x.attemptedCount===undefined?"":"（已嘗試 "+x.attemptedCount+" 件）"),"gt-stat-warning"));
+   priestResearchFallbackView(c,row,names);
    priestWeaponLayoutView(c,row.weaponLayouts);
    priestSetResearchView(c,row.setResearch);
    c.append(link("查看原生面板資料","healer-stat-research.json"));

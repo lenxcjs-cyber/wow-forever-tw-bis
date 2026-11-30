@@ -63,16 +63,28 @@ function stats(player){
 }
 const slots=["Head","Neck","Shoulder","Back","Chest","Wrist","Hands","Waist","Legs","Feet","Finger","Finger","Trinket","Trinket"];
 const types=[1,2,3,4,5,6,7,8,9,10,11,11,12,12];
-function candidatesAt(spec,pos){
- const old=Number(gear.items[pos].id),blocked=new Set(gear.items.map(x=>Number(x.id)).filter(i=>i&&i!==old));
- return catalog.items.filter(x=>{
+function auditedPriestCandidates(spec,pos,gear,catalog,meta,research=false){
+ const old=Number(gear.items[pos].id),blocked=new Set(gear.items.filter((_,i)=>i!==pos).map(x=>Number(x.id)).filter(Boolean));
+ const groups=[[13965,13966,13968],[272437,272438,272439,272440],Array.from({length:17},(_,i)=>275968+i)];
+ const reasons={},candidates=[],seen=new Set();let considered=0;
+ function reject(reason){reasons[reason]=(reasons[reason]||0)+1;}
+ for(const x of catalog.items){
+  if(!x.allowedSpecs?.includes(spec)||!(x.slot===slots[pos]||slots[pos]==="Chest"&&x.slot==="Robe")||x.item_class!=="Armor")continue;
+  considered++;
   const i=Number(x.id),m=meta.items[String(i)];
-  return Number.isSafeInteger(i)&&i>0&&i!==old&&!blocked.has(i)&&x.allowedSpecs?.includes(spec)&&
-   (x.slot===slots[pos]||slots[pos]==="Chest"&&x.slot==="Robe")&&x.item_class==="Armor"&&
-   !x.required_skill&&!x.required_profession&&!Number(x.estimated)&&x.nativeResearchOnly!==true&&
-   Array.isArray(m)&&m.length>=6&&m[0]===types[pos]&&[0,1].includes(m[3])&&m[5]>=0&&m[5]<=60&&
-   (m.length===6||m.slice(6).includes(5))&&meta.setIds?.[String(i)]===0;
- }).sort((a,b)=>(Number(b.healing)||0)-(Number(a.healing)||0)||(Number(b.spell_power)||0)-(Number(a.spell_power)||0)||Number(b.item_level||0)-Number(a.item_level||0)||Number(a.id)-Number(b.id));
+  if(!Number.isSafeInteger(i)||i<=0||i===old||blocked.has(i)||seen.has(i)||groups.some(group=>group.includes(i)&&group.some(j=>blocked.has(j)))){reject("duplicate-or-exclusive");continue;}
+  if(x.required_skill||x.required_profession||Number(x.estimated)||(research?x.nativeResearchOnly!==true:x.nativeResearchOnly===true)){reject("candidate-restriction");continue;}
+  if(!Array.isArray(m)||m.length<6||!m.every(Number.isInteger)){reject("missing-native-item");continue;}
+  if(m[0]!==types[pos]||![0,1].includes(m[3])||m[5]<0||m[5]>60||(m.length>6&&!m.slice(6).includes(5))){reject("native-slot-class-level");continue;}
+  if(meta.setIds?.[String(i)]!==0||meta.baselineItems?.[String(i)]?.[3]!==""){reject("set-or-unknown-membership");continue;}
+  if(typeof x.name!=="string"){reject("missing-name");continue;}
+  seen.add(i);candidates.push(x);
+ }
+ candidates.sort((a,b)=>(Number(b.healing)||0)-(Number(a.healing)||0)||(Number(b.spell_power)||0)-(Number(a.spell_power)||0)||Number(b.item_level||0)-Number(a.item_level||0)||Number(a.id)-Number(b.id));
+ return {candidates,considered,reasons};
+}
+function loadPriestResearch(raw,pin,build){
+ return raw?.format==="tomb-native-research/1"&&raw.commit===pin&&raw.build===build&&Array.isArray(raw.items)?raw:null;
 }
 // A rejected item must not turn an otherwise measurable slot into a gap.
 // Bound native work; collect up to five attempts per slot, not a global ranking.
@@ -209,6 +221,8 @@ function measurePriestSets(player,plan,compute){
   return {...set,samples,failures};
  })};
 }
+let researchCatalog=null;
+try{researchCatalog=loadPriestResearch(read(path.join(site,"acquisition-native-research.json")),commit,build);}catch(e){console.warn("Priest research candidates unavailable:",String(e.message||e).slice(0,120));}
 const timer=setTimeout(()=>process.exit(1),120000);
 globalThis.wasmready=()=>setTimeout(()=>{
  const rows=[],failed=[];
@@ -219,14 +233,21 @@ globalThis.wasmready=()=>setTimeout(()=>{
    const player={name:label,class:"ClassPriest",race:"RaceDwarf",talentsString:talents,equipment:structuredClone(gear),healerPriest:{options:{classOptions:{armor:"NoArmor"},prayerOfMendingJumps:5,prayerOfMendingDelay:2.5,holyNovaHealTargets:5}},rotation:{type:"TypeAPL"}};
    const reference=stats(player);
    const row={spec,label,talents,reference,referenceHeadId:gear.items[0].id,comparison:null,slotComparisons:[],slotGaps:[]};
+   row.slotAudit=[];row.researchFallback={available:!!researchCatalog,rows:[],gaps:[]};
    for(let pos=0;pos<slots.length;pos++){
     const old=Number(gear.items[pos].id);
-    if(!old||meta.setIds?.[String(old)]!==0){row.slotGaps.push({position:pos,reason:"empty-or-set-reference"});continue;}
-    const candidates=candidatesAt(spec,pos);
-    if(!candidates.length){row.slotGaps.push({position:pos,reason:"no-eligible-candidate"});continue;}
-    const measured=measureSlot(player,pos,old,candidates,stats,5,true);
-    if(measured.comparison)row.slotComparisons.push(measured.comparison);
-    else row.slotGaps.push({position:pos,...measured});
+    const audited=auditedPriestCandidates(spec,pos,gear,catalog,meta);
+    row.slotAudit.push({position:pos,considered:audited.considered,eligible:audited.candidates.length,reasons:audited.reasons});
+    if(!old||meta.setIds?.[String(old)]!==0||meta.baselineItems?.[String(old)]?.[3]!==""){row.slotGaps.push({position:pos,reason:"empty-or-set-reference"});continue;}
+    const candidates=audited.candidates;
+    const measured=candidates.length?measureSlot(player,pos,old,candidates,stats,5,true):{reason:"no-eligible-candidate"};
+    if(measured.comparison){row.slotComparisons.push(measured.comparison);continue;}
+    row.slotGaps.push({position:pos,...measured});
+    if(!researchCatalog)continue;
+    const fallback=auditedPriestCandidates(spec,pos,gear,researchCatalog,meta,true).candidates;
+    const result=fallback.length?measureSlot(player,pos,old,fallback,stats,5,true):{reason:"no-eligible-candidate"};
+    if(result.comparison)row.researchFallback.rows.push(result.comparison);
+    else row.researchFallback.gaps.push({position:pos,...result});
    }
    row.weaponLayouts=measurePriestWeapons(player,priestWeaponLayouts(spec,gear,catalog,meta),stats);
    try{

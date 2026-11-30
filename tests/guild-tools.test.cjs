@@ -3152,3 +3152,21 @@ console.log("PASS: observed pinned quest source remains conservative about phase
  assert.equal(validate({...data,rows:[{...row,plannedDuration:180,duration:180}],failed:failed.map(y=>y.spec===row.spec&&y.spellId===row.spellId&&y.plannedDuration===180?{...y,plannedDuration:30}:y)},"pin","build"),null);
  console.log("PASS: self-heal actual health and mana evidence, long-probe gating");
 }
+
+{
+ const healer=fs.readFileSync(path.join(__dirname,"..","scripts","healer-stat-research.cjs"),"utf8");
+ const {auditedPriestCandidates,loadPriestResearch}=new Function("const slots=['Head'],types=[1];"+healer.slice(healer.indexOf("function auditedPriestCandidates("),healer.indexOf("// A rejected item"))+";return {auditedPriestCandidates,loadPriestResearch};")();
+ const gear={items:[{id:100},...Array.from({length:16},()=>({}))]},meta={items:{1:[1,0,0,1,0,60,5],2:[1,0,0,1,0,60,5],3:[1,0,0,1,0,60,5]},setIds:{1:0,2:0,3:42},baselineItems:{1:["A",60,3,""],2:["B",60,3,""],3:["C",60,3,"Set"]}};
+ const catalog={items:[1,2,3,4].map(id=>({id,name:String(id),slot:"Head",item_class:"Armor",allowedSpecs:["spec-13"],nativeResearchOnly:id===2}))};
+ const a=auditedPriestCandidates("spec-13",0,gear,catalog,meta);
+ assert.deepEqual(a.candidates.map(x=>x.id),[1]);assert.equal(a.considered,4);
+ assert.deepEqual(a.reasons,{"candidate-restriction":1,"set-or-unknown-membership":1,"missing-native-item":1});
+ assert.deepEqual(auditedPriestCandidates("spec-13",0,gear,catalog,meta,true).candidates.map(x=>x.id),[2]);
+ assert.equal(loadPriestResearch({format:"tomb-native-research/1",commit:"stale",build:"build",items:[]},"pin","build"),null);
+ const validate=new Function(section("function validPriestSlotAudit(","function priestResearchFallbackView(")+";return validPriestSlotAudit;")();
+ const audit=Array.from({length:14},(_,position)=>({position,considered:4,eligible:1,reasons:a.reasons}));
+ assert.equal(validate(audit,[{position:0,candidateCount:1}]),true);
+ assert.equal(validate(audit,[{position:0,candidateCount:2}]),false);
+ assert.equal(validate(audit.map((x,i)=>i===0?{...x,eligible:2}:x),[]),false);
+ console.log("PASS: native priest candidate diagnostic and research tier separation");
+}
