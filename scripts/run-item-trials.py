@@ -5,6 +5,10 @@ loader=importlib.util.spec_from_file_location("set_trials",Path(__file__).with_n
 sets=importlib.util.module_from_spec(loader);loader.loader.exec_module(sets)
 mod=sets.mod
 SLOT_TYPES=[1,2,3,4,5,6,7,8,9,10,11,11,12,12]
+# Shared elapsed-time deadlines; retain at least one minute for each later stage.
+SINGLE_SECONDS=540
+FOLLOWUP_SECONDS=60
+PHASE_DEADLINES={name:SINGLE_SECONDS+i*FOLLOWUP_SECONDS for i,name in enumerate(("single","combination","theory","budget","direct"))}
 # Spell-centric DPS only. No relaxation for weapon-skill-dependent melee,
 # feral, hunters, tank shield mechanics, ranged weapons or relics.
 CROSS_FAMILY_SPECS={"spec-15","spec-16","spec-19","spec-20","spec-21","spec-22","spec-23","spec-24","spec-25"}
@@ -579,7 +583,7 @@ def run(cli,root,site):
     rows=[];combos=[];seeds=[];budget_seeds=[];budget_blockers=[];combo_planned=0;start=time.monotonic();control_cache={};cache_hits=0
     def save(finished):
         out=site/"item-trials.json";temp=out.with_suffix(".tmp")
-        temp.write_text(json.dumps({"format":"tomb-item-trials/1","commit":mod.COMMIT,"build":build,"finished":finished,"planned":len(jobs),"planning":planning,"trials":rows,"combinationPlanned":combo_planned,"combinations":combos,"admittedSeeds":seeds,"budgetSeeds":budget_seeds,"budgetBlockers":budget_blockers},ensure_ascii=False,allow_nan=False),encoding="utf-8");temp.replace(out)
+        temp.write_text(json.dumps({"format":"tomb-item-trials/1","commit":mod.COMMIT,"build":build,"finished":finished,"planned":len(jobs),"unattempted":len(jobs)-len(rows),"phaseDeadlinesSeconds":PHASE_DEADLINES,"planning":planning,"trials":rows,"combinationPlanned":combo_planned,"combinations":combos,"admittedSeeds":seeds,"budgetSeeds":budget_seeds,"budgetBlockers":budget_blockers},ensure_ascii=False,allow_nan=False),encoding="utf-8");temp.replace(out)
     def measure(req,sid,variant):
         with tempfile.TemporaryDirectory() as tmp:
             f=Path(tmp)/"request.json";f.write_text(json.dumps(req),encoding="utf-8")
@@ -604,10 +608,10 @@ def run(cli,root,site):
         result,hit=cached_measure(control_cache,measure,req,sid,variant)
         cache_hits+=int(hit)
         return result
-    deadline=300
+    deadline=PHASE_DEADLINES["single"]
     save(False)
     for row,a,b in jobs:
-        if time.monotonic()-start>=300:break
+        if time.monotonic()-start>=deadline:break
         try:
             row["control"]=measure_reused(a,row["spec"],False)
             row["variant"]=measure_reused(b,row["spec"],True)
@@ -617,7 +621,7 @@ def run(cli,root,site):
             row["error"]=mod.failure_kind(e)
         rows.append(row);save(False)
     # A separate final minute is reserved for multi-slot re-simulation.
-    deadline=360
+    deadline=PHASE_DEADLINES["combination"]
     combo_jobs=combination_plans(rows,source_requests,allowed,metadata)
     combo_planned=len(combo_jobs);save(len(rows)==len(jobs))
     for row,a,b in combo_jobs:
@@ -643,7 +647,7 @@ def run(cli,root,site):
     seeds.extend(x[1] for x in best_seeds.values());save(len(rows)==len(jobs))
     # A separate bounded phase measures the actual complete research draft.
     # More acquisition coverage is not evidence of higher performance.
-    deadline=420
+    deadline=PHASE_DEADLINES["theory"]
     seed_planned=0;seed_attempted=0;seed_success=0
     for draft in seeds:
         pair=seed_comparison_requests(source_requests[draft["sourceRequestFile"]],draft)
@@ -668,7 +672,7 @@ def run(cli,root,site):
     # Keep the same original character, encounter and rotation as the theory
     # draft. Only explicitly budget-admitted source records may fill slots.
     # Old audit exports lacking the flag do not silently become budget gear.
-    deadline=480
+    deadline=PHASE_DEADLINES["budget"]
     if all(type(x.get("budgetAdmitted")) is bool for x in formal):
         for theory in seeds:
             file=theory["sourceRequestFile"];sid=theory["spec"]
@@ -702,7 +706,7 @@ def run(cli,root,site):
         budget_blockers.extend({"spec":d["spec"],"reason":"budget-source-audit-missing"} for d in seeds)
     # Compare the two profiles directly, rather than subtracting two deltas
     # whose original controls may have different enchant removal policies.
-    deadline=540
+    deadline=PHASE_DEADLINES["direct"]
     theory_by_spec={d["spec"]:d for d in seeds}
     for draft in budget_seeds:
         theory=theory_by_spec.get(draft["spec"])
@@ -728,6 +732,6 @@ def run(cli,root,site):
     print("Admitted seed comparison results:",json.dumps({"planned":seed_planned,"attempted":seed_attempted,"successful":seed_success}),flush=True)
     print("Admitted seed coverage:",json.dumps([{"spec":x["spec"],"admitted":x["admitted"],"occupied":x["occupied"],"unresolvedSwapIds":x["unresolvedSwapIds"],"researchGapSlots":sum(bool(y["researchAlternatives"]) for y in x["slots"])} for x in seeds]),flush=True)
     print("Combination trial results:",json.dumps({"planned":combo_planned,"attempted":len(combos),"successful":sum("variant" in r and not r.get("error") for r in combos)}),flush=True)
-    print("Item trial results:",json.dumps({"planned":len(jobs),"success":sum("variant" in r and not r.get("error") for r in rows),"failed":sum(bool(r.get("error")) for r in rows),"attempted":len(rows),"reusedExactMeasurements":cache_hits,"admittedPairSuccess":sum(r.get("admittedPair") is True and "variant" in r and not r.get("error") for r in rows),"admittedWeaponPairSuccess":sum(r.get("admittedPair") is True and r.get("weaponTrial") is True and "variant" in r and not r.get("error") for r in rows),"weaponPlanned":sum(j[0].get("weaponTrial") is True for j in jobs),"weaponSuccess":sum(r.get("weaponTrial") is True and "variant" in r and not r.get("error") for r in rows),"weaponSpecs":sorted({r["spec"] for r in rows if r.get("weaponTrial") is True and "variant" in r and not r.get("error")})}),flush=True)
+    print("Item trial results:",json.dumps({"planned":len(jobs),"success":sum("variant" in r and not r.get("error") for r in rows),"failed":sum(bool(r.get("error")) for r in rows),"attempted":len(rows),"unattempted":len(jobs)-len(rows),"phaseDeadlinesSeconds":PHASE_DEADLINES,"reusedExactMeasurements":cache_hits,"admittedPairSuccess":sum(r.get("admittedPair") is True and "variant" in r and not r.get("error") for r in rows),"admittedWeaponPairSuccess":sum(r.get("admittedPair") is True and r.get("weaponTrial") is True and "variant" in r and not r.get("error") for r in rows),"weaponPlanned":sum(j[0].get("weaponTrial") is True for j in jobs),"weaponSuccess":sum(r.get("weaponTrial") is True and "variant" in r and not r.get("error") for r in rows),"weaponSpecs":sorted({r["spec"] for r in rows if r.get("weaponTrial") is True and "variant" in r and not r.get("error")})}),flush=True)
 
 if __name__=="__main__":run(*sys.argv[1:])

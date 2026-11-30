@@ -203,6 +203,11 @@ class Trials(unittest.TestCase):
         self.assertTrue(all(r["admittedPair"] for r,_,_ in pairs))
         self.assertEqual(m.sets.player(req)["equipment"]["items"],gear)
 
+    def test_item_phase_budgets_preserve_followup_reserves(self):
+        self.assertEqual(m.PHASE_DEADLINES["single"],540)
+        self.assertEqual(list(m.PHASE_DEADLINES.values()),[540,600,660,720,780])
+        self.assertGreaterEqual(17*60-m.PHASE_DEADLINES["direct"],120)
+
     def test_round_robin_keeps_all_planned_jobs(self):
         a=[({"spec":"spec-1","n":i},None,None) for i in range(8)]
         b=[({"spec":"spec-2","n":i},None,None) for i in range(2)]
