@@ -274,10 +274,19 @@ def combination_plans(rows,requests,allowed,metadata):
         if swaps is None:continue
         a=copy.deepcopy(original);b=copy.deepcopy(original)
         ga=sets.player(a)["equipment"]["items"];gb=sets.player(b)["equipment"]["items"]
+        # The same position can have several successful pair trials. Do
+        # not let input order choose a winner OR a different control item.
+        # Deduplicate identical directed pairs; skip contested positions
+        # until a common, controlled comparison resolves the alternatives.
+        by_position={}
+        for row,pair in choices:
+            pos=row.get("position")
+            if type(pos) is not int or not 0<=pos<17 or ga[pos].get("id")!=row.get("referenceItemId"):continue
+            by_position.setdefault(pos,{}).setdefault(pair,row)
         used=set();changes=[]
-        for row,(win,lose) in sorted(choices,key=lambda x:x[0]["position"]):
-            pos=row["position"]
-            if type(pos) is not int or not 0<=pos<17 or pos in used or ga[pos].get("id")!=row.get("referenceItemId"):continue
+        for pos,pairs in sorted(by_position.items()):
+            if len(pairs)!=1:continue
+            (win,lose),row=next(iter(pairs.items()))
             # Pair planners already checked hand, family, class, and acquisition.
             # Re-check cross-slot duplicate/exclusive conflicts on both arms.
             olda,oldb=ga[pos],gb[pos]

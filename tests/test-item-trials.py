@@ -148,6 +148,15 @@ class Trials(unittest.TestCase):
         self.assertEqual([gb[i]["id"] for i in (0,2,3)],[4,6,9])
         self.assertEqual(m.combination_plans([rows[0],row(2,2,5,4)],{"same":req},{3,4,5},{}),[])
         self.assertEqual(m.combination_plans([rows[0],row(2,2,5,6,"other")],{"same":req,"other":req},{3,4,5,6},{}),[])
+        # Conflicting outcomes and different controls for the same winning
+        # item cannot be resolved by the order of the input rows.
+        for extra in (row(0,1,3,7),row(0,1,7,4)):
+            contested=rows+[extra]
+            for ordered in (contested,list(reversed(contested))):
+                self.assertEqual(m.combination_plans(ordered,{"same":req},{3,4,5,6,7},{}),[])
+        repeated=rows+[row(0,1,3,4)]
+        for ordered in (repeated,list(reversed(repeated))):
+            self.assertEqual(m.combination_plans(ordered,{"same":req},{3,4,5,6},{})[0][0]["changes"],r["changes"])
         rows[1]["variant"]=result(100)
         self.assertEqual(m.combination_plans(rows,{"same":req},{3,4,5,6},{}),[])
 
