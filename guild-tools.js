@@ -1685,6 +1685,36 @@ function nativeItemTrialView(parent,id){
  });
  return c;
 }
+const healerNativeStatFields={intellect:"智力",healingPower:"治療能量",spellDamage:"法術傷害",spirit:"精神",critRating:"爆擊等級",hasteRating:"急速等級",mana:"法力值",mp5:"每5秒回魔"};
+function validatedHealerNativeStats(data,id,commit,build){
+ if(data?.format!=="tomb-healer-stat-research/1"||data.commit!==commit||data.build!==build||!Array.isArray(data.rows)||!["spec-13","spec-14"].includes(id))return null;
+ const matches=data.rows.filter(x=>x?.spec===id);
+ if(matches.length!==1)return null;
+ const row=matches[0],validStats=x=>x&&Object.keys(healerNativeStatFields).every(k=>Number.isFinite(x[k]))&&x.mana>0;
+ if(!Number.isSafeInteger(row.referenceHeadId)||row.referenceHeadId<=0||typeof row.talents!=="string"||!/^[0-5-]+$/.test(row.talents)||!validStats(row.reference))return null;
+ if(row.comparison!==null&&(!row.comparison||!Number.isSafeInteger(row.comparison.id)||row.comparison.id<=0||row.comparison.id===row.referenceHeadId||typeof row.comparison.name!=="string"||!validStats(row.comparison.stats)))return null;
+ return row;
+}
+let healerNativeStatsPromise=null;
+function healerNativeStatView(parent,id){
+ if(!["spec-13","spec-14"].includes(id))return;
+ const c=box(parent,"固定永恆引擎｜治療角色原生面板","無團隊增益、消耗品或戰鬥循環的靜態角色屬性對照；不代表有效治療、HPS、溢補或最終BiS。");
+ if(!healerNativeStatsPromise)healerNativeStatsPromise=fetch("healer-stat-research.json",{cache:"no-cache"}).then(r=>{if(!r.ok)throw Error("HTTP "+r.status);return r.json();}).catch(()=>null);
+ healerNativeStatsPromise.then(data=>{
+  if(!c.isConnected)return;
+  const row=validatedHealerNativeStats(data,id,combatPresetCommit,"1.60.1.71139");
+  if(!row){c.append(node("p","目前無此專精的有效原生面板資料；不以推估數值替代。","gt-stat-warning"));return;}
+  const ref=node("p","固定版參考頭部（取得資格未必確認）：");ref.append(link(String(row.referenceHeadId),"https://www.wowhead.com/forever/tw/item="+row.referenceHeadId));c.append(ref);
+  if(row.comparison){const alt=node("p","取得初審候選頭部：");alt.append(link(zhDisplay(row.comparison.name),"https://www.wowhead.com/forever/tw/item="+row.comparison.id));c.append(alt);}
+  else c.append(node("p","尚無可比的合資格頭部候選。","gt-stat-warning"));
+  for(const [key,label] of Object.entries(healerNativeStatFields)){
+   const a=row.reference[key],b=row.comparison?.stats[key],delta=Number.isFinite(b)?b-a:null;
+   c.append(node("p",label+"："+a.toFixed(2)+(delta===null?"":" → "+b.toFixed(2)+"（"+(delta>=0?"+":"")+delta.toFixed(2)+"）"),"gt-muted"));
+  }
+  c.append(link("查看原生面板資料","healer-stat-research.json"));
+  c.append(node("p","僅抽樣一件頭部候選；未測其餘部位、觸發效果及戰鬥法力消耗，不能判定治療BiS。","gt-stat-warning"));
+ });
+}
 function healerDraftView(parent,id){
  const c=box(parent,"治療專精逐部位研究配裝","只使用當前取得初審與治療相關屬性。可比較固定版部分EP與純治療量；尚無有效HPS、溢補、吸收、法力消耗或套裝／觸發實戰驗證，不是正式BiS。");
  const mode=select([["profile","固定版部分EP（缺資料時純治療量）"],["healing","純治療量"]]),profile=select([["theory","理論候選"],["budget","平民候選"]]),out=node("div");
@@ -1706,7 +1736,7 @@ function healerDraftView(parent,id){
  return c;
 }
 function nativeSetTrialView(parent,id){
- if(combatRole(id)==="heal")healerDraftView(parent,id);
+ if(combatRole(id)==="heal"){healerDraftView(parent,id);healerNativeStatView(parent,id);}
  nativeItemTrialView(parent,id);
  const c=box(parent,"套裝效果原生實戰比較","比較同一目標、技能策略、天賦與團隊條件的0件散裝對照與各已登錄套裝門檻；原生引擎自動計入已實作效果。");
  if(!nativeSetTrialsPromise)nativeSetTrialsPromise=fetch("set-trials.json",{cache:"no-cache"}).then(r=>{if(!r.ok)throw Error("HTTP "+r.status);return r.json();}).then(d=>{if(d?.commit!==combatPresetCommit||!Array.isArray(d.trials))throw Error("版本不符");return d;}).catch(()=>null);

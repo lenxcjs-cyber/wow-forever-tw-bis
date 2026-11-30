@@ -40,6 +40,8 @@ globalThis.wasmready=()=>setTimeout(()=>{
    const row={spec,label,talents,reference,referenceHeadId:gear.items[0].id,comparison:null};
    if(candidates.length){
     const x=candidates[0],variant=structuredClone(player);
+    player.equipment.items[0]={id:gear.items[0].id};
+    row.reference=stats(player); // normalize both changed-slot enchants/affixes
     variant.equipment.items[0]={id:Number(x.id)};
     row.comparison={id:Number(x.id),name:x.name,stats:stats(variant)};
    }

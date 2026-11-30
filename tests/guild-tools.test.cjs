@@ -2974,3 +2974,19 @@ console.log("PASS: observed pinned quest source remains conservative about phase
  assert.equal(eligible("spec-17",item("Off Hand","One-Handed Axe")),false);
  console.log("PASS: pinned Forever weapon qualifications override legacy proficiency");
 }
+
+{
+ const {validatedHealerNativeStats}=new Function(section("const healerNativeStatFields=","let healerNativeStatsPromise=")+";return {validatedHealerNativeStats};")();
+ const v={intellect:10,healingPower:20,spellDamage:5,spirit:10,critRating:0,hasteRating:0,mana:100,mp5:0};
+ const row={spec:"spec-13",talents:"005-3",referenceHeadId:1,reference:v,comparison:{id:2,name:"Fixture",stats:{...v,healingPower:25}}};
+ const data={format:"tomb-healer-stat-research/1",commit:"pin",build:"1.60.1.71139",rows:[row]};
+ assert.equal(validatedHealerNativeStats(data,"spec-13","pin",data.build),row);
+ assert.equal(validatedHealerNativeStats(data,"spec-14","pin",data.build),null);
+ assert.equal(validatedHealerNativeStats(data,"spec-13","wrong",data.build),null);
+ assert.equal(validatedHealerNativeStats({...data,rows:[row,row]},"spec-13","pin",data.build),null);
+ for(const bad of [null,"25",NaN,Infinity]){
+  assert.equal(validatedHealerNativeStats({...data,rows:[{...row,comparison:{...row.comparison,stats:{...v,healingPower:bad}}}]},"spec-13","pin",data.build),null);
+ }
+ assert.equal(validatedHealerNativeStats({...data,rows:[{...row,comparison:null}]},"spec-13","pin",data.build).comparison,null);
+ console.log("PASS: native healer static stat provenance and finite values");
+}
