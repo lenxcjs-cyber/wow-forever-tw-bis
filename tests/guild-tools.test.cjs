@@ -3077,3 +3077,26 @@ console.log("PASS: observed pinned quest source remains conservative about phase
  assert.equal(priestWeaponLayouts(spec,gear,catalog,{items,setIds:{...setIds,100:9}}).reason,"reference-conflict-or-set");
  console.log("PASS: native priest legal weapon layouts and fixed comparison");
 }
+
+{
+ const healer=fs.readFileSync(path.join(__dirname,"..","scripts","healer-stat-research.cjs"),"utf8");
+ const {priestSetPlans,measurePriestSets}=new Function("structuredClone","const slots=['Head','Neck','Shoulder','Back','Chest','Wrist','Hands','Waist','Legs','Feet','Finger','Finger','Trinket','Trinket'],types=[1,2,3,4,5,6,7,8,9,10,11,11,12,12];"+healer.slice(healer.indexOf("function priestSetPlans("),healer.indexOf("const timer=setTimeout"))+";return {priestSetPlans,measurePriestSets};")(structuredClone);
+ const gear={items:Array.from({length:17},()=>({}))},meta={items:{},setIds:{},baselineItems:{}},catalog={items:[]};
+ for(const [p,slot] of [[0,"Head"],[2,"Shoulder"],[4,"Chest"]]){
+  const old=100+p;gear.items[p]={id:old,enchant:9};
+  for(const [id,setId] of [[old,0],[200+p,42],[300+p,0]]){
+   meta.items[id]=[p+1,0,0,1,0,60,5];meta.setIds[id]=setId;meta.baselineItems[id]=["Item "+id,60,3,setId?"Fixture":""];
+   if(id!==old)catalog.items.push({id,name:"Item "+id,allowedSpecs:["spec-13"],slot,item_class:"Armor",healing:id});
+  }
+ }
+ const registry=[{id:42,name:"Fixture",bonuses:[{pieces:2},{pieces:3},{pieces:5}]}];
+ const plan=priestSetPlans("spec-13",gear,catalog,meta,registry);
+ assert.equal(plan.eligibleCount,1);assert.deepEqual(plan.plans[0].reachable,[2,3]);
+ assert.deepEqual(plan.plans[0].cases.map(x=>x.count),[0,1,2,3]);
+ const measured=measurePriestSets({equipment:gear},plan,p=>{assert.equal(p.equipment.items[0].enchant,undefined);return {mana:100};});
+ assert.equal(measured.sets[0].samples.length,4);assert.equal(gear.items[0].enchant,9);
+ const valid=new Function(section("function validPriestSetResearch(","function priestSetResearchView(")+";return validPriestSetResearch;")();
+ assert.equal(valid(measured,x=>x.mana===100),true);
+ assert.equal(valid({...measured,sets:[{...measured.sets[0],samples:measured.sets[0].samples.slice(1)}]},x=>x.mana===100),false);
+ console.log("PASS: native priest registered set thresholds and matched scatter controls");
+}

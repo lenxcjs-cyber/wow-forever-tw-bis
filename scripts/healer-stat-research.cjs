@@ -116,6 +116,73 @@ function measurePriestWeapons(player,plan,compute){
  }
  return {reason:plan.reason,counts:plan.counts,samples,failures};
 }
+// ID-first registered sets; matched acquired-candidate scatter controls.
+function priestSetPlans(spec,gear,catalog,meta,registry){
+ const groups=[[13965,13966,13968],[272437,272438,272439,272440],Array.from({length:17},(_,i)=>275968+i)];
+ const compatible=ids=>new Set(ids).size===ids.length&&groups.every(g=>ids.filter(i=>g.includes(i)).length<=1);
+ const original=gear.items.map(x=>Number(x.id)||0),ids=meta.setIds||{},details=meta.baselineItems||{},index=meta.items||{};
+ const known=id=>Number.isSafeInteger(ids[id])&&ids[id]>=0&&Array.isArray(details[id])&&typeof details[id][3]==="string";
+ const scatter=id=>known(id)&&ids[id]===0&&!details[id][3].trim();
+ if(!compatible(original.filter(Boolean)))return {eligibleCount:0,plans:[],reason:"reference-conflict"};
+ const pools=Array.from({length:14},()=>[]);
+ const cmp=(a,b)=>(Number(b.healing)||0)-(Number(a.healing)||0)||(Number(b.spell_power)||0)-(Number(a.spell_power)||0)||Number(b.item_level||0)-Number(a.item_level||0)||Number(a.id)-Number(b.id);
+ for(const x of catalog.items){
+  const id=Number(x.id),a=index[id];
+  if(!Number.isSafeInteger(id)||id<=0||!known(id)||!x.allowedSpecs?.includes(spec)||x.nativeResearchOnly===true||Number(x.estimated)||x.required_skill||x.required_profession||x.item_class!=="Armor"||typeof x.name!=="string"||!Array.isArray(a)||a.length<6||!a.every(Number.isInteger)||![0,1].includes(a[3])||a[5]<0||a[5]>60||(a.length>6&&!a.slice(6).includes(5)))continue;
+  for(let p=0;p<14;p++)if(a[0]===types[p]&&(x.slot===slots[p]||slots[p]==="Chest"&&x.slot==="Robe"))pools[p].push(x);
+ }
+ for(const pool of pools)pool.sort(cmp);
+ const plans=[];
+ for(const set of registry){
+  const ident=set?.id,name=set?.name;
+  if(!Number.isSafeInteger(ident)||ident<=0||typeof name!=="string"||!name.trim()||set.requiredProfession||registry.filter(x=>x?.id===ident).length!==1)continue;
+  const aliases=[name,set.alternativeName].filter(x=>typeof x==="string"&&x.trim());
+  const belongs=id=>known(id)&&ids[id]===ident&&aliases.includes(details[id][3].trim());
+  const thresholds=[...new Set((Array.isArray(set.bonuses)?set.bonuses:[]).map(b=>b?.pieces).filter(n=>Number.isSafeInteger(n)&&n>=1&&n<=14))].sort((a,b)=>a-b);
+  if(!thresholds.length||original.slice(14).some(id=>id&&(!known(id)||ids[id]===ident)))continue;
+  if(original.some(id=>id&&(!known(id)||(ids[id]===ident&&!belongs(id))||(aliases.includes(details[id][3].trim())&&!belongs(id)))))continue;
+  const positions=[],reserved=new Set(original.filter(Boolean)),used=new Set();
+  const order=Array.from({length:14},(_,i)=>i).sort((a,b)=>Number(belongs(original[b]))-Number(belongs(original[a]))||a-b);
+  for(const p of order){
+   const old=original[p];
+   if(!old||(!belongs(old)&&!scatter(old)))continue;
+   const blocked=[...new Set([...reserved,...used])].filter(id=>id!==old);
+   const legal=x=>compatible([...blocked,Number(x.id)]);
+   const yes=pools[p].find(x=>belongs(Number(x.id))&&legal(x)),no=pools[p].find(x=>scatter(Number(x.id))&&legal(x));
+   if(!yes||!no)continue;
+   const setId=Number(yes.id),scatterId=Number(no.id);
+   used.add(setId);used.add(scatterId);
+   positions.push({position:p,setId,scatterId,setName:yes.name,scatterName:no.name});
+  }
+  if(original.some((id,p)=>belongs(id)&&!positions.some(x=>x.position===p)))continue;
+  const reachable=thresholds.filter(n=>n<=positions.length);
+  if(!reachable.length)continue;
+  const worn=positions.filter(x=>belongs(original[x.position])).length;
+  positions.splice(Math.max(worn,reachable.at(-1)));
+  const counts=[...new Set([0,...reachable,...reachable.map(n=>n-1)])].sort((a,b)=>a-b),cases=[];
+  for(const count of counts){
+   const equipment=structuredClone(gear);
+   for(const [rank,x] of positions.entries())equipment.items[x.position]={id:rank<count?x.setId:x.scatterId};
+   const all=equipment.items.map(x=>Number(x.id)||0).filter(Boolean);
+   if(!compatible(all)||all.filter(belongs).length!==count)break;
+   cases.push({count,equipment});
+  }
+  if(cases.length!==counts.length)continue;
+  plans.push({id:ident,name,thresholds,reachable,positions,cases});
+ }
+ plans.sort((a,b)=>b.reachable.length-a.reachable.length||b.reachable.at(-1)-a.reachable.at(-1)||a.id-b.id);
+ return {eligibleCount:plans.length,plans:plans.slice(0,2),reason:plans.length?"sampled":"no-controlled-set"};
+}
+function measurePriestSets(player,plan,compute){
+ return {eligibleCount:plan.eligibleCount,reason:plan.reason,sets:plan.plans.map(({cases,...set})=>{
+  const samples=[],failures=[];
+  for(const {count,equipment} of cases){
+   const variant=structuredClone(player);variant.equipment=structuredClone(equipment);
+   try{samples.push({count,stats:compute(variant)});}catch(e){failures.push({count,reason:String(e.message||e).slice(0,120)});}
+  }
+  return {...set,samples,failures};
+ })};
+}
 const timer=setTimeout(()=>process.exit(1),120000);
 globalThis.wasmready=()=>setTimeout(()=>{
  const rows=[],failed=[];
@@ -136,6 +203,11 @@ globalThis.wasmready=()=>setTimeout(()=>{
     else row.slotGaps.push({position:pos,...measured});
    }
    row.weaponLayouts=measurePriestWeapons(player,priestWeaponLayouts(spec,gear,catalog,meta),stats);
+   try{
+    const registry=read(path.join(site,"set-effects.json"));
+    assert.equal(registry.commit,commit);assert.ok(Array.isArray(registry.sets));
+    row.setResearch=measurePriestSets(player,priestSetPlans(spec,gear,catalog,meta,registry.sets),stats);
+   }catch(e){row.setResearch={eligibleCount:0,reason:"registry-or-native-error",sets:[]};console.warn("Native healer set research unavailable:",spec,String(e.message||e).slice(0,120));}
    rows.push(row);console.log("Native healer stats:",JSON.stringify(row));
   }catch(e){failed.push({spec,reason:String(e.message||e).slice(0,300)});console.warn("Native healer stat failed:",spec,failed.at(-1).reason);}
  }

@@ -1694,6 +1694,7 @@ function validatedHealerNativeStats(data,id,commit,build){
  if(!Number.isSafeInteger(row.referenceHeadId)||row.referenceHeadId<=0||typeof row.talents!=="string"||!/^[0-5-]+$/.test(row.talents)||!validStats(row.reference))return null;
  if(row.comparison!==null&&(!row.comparison||!Number.isSafeInteger(row.comparison.id)||row.comparison.id<=0||row.comparison.id===row.referenceHeadId||typeof row.comparison.name!=="string"||!validStats(row.comparison.stats)))return null;
  if(row.weaponLayouts!==undefined&&!validPriestWeaponLayouts(row.weaponLayouts,validStats))return null;
+ if(row.setResearch!==undefined&&!validPriestSetResearch(row.setResearch,validStats))return null;
  if(row.slotComparisons!==undefined){
   if(!Array.isArray(row.slotComparisons)||!Array.isArray(row.slotGaps))return null;
   const positions=new Set(),slots=["Head","Neck","Shoulder","Back","Chest","Wrist","Hands","Waist","Legs","Feet","Finger","Finger","Trinket","Trinket"];
@@ -1749,6 +1750,52 @@ function priestWeaponLayoutView(c,w){
  }
  c.append(node("p","雙方均移除主副手附魔，其他裝備及遠程欄不變；只比較靜態面板，不包含武器觸發、治療循環或法力消耗。","gt-stat-warning"));
 }
+function validPriestSetResearch(r,validStats){
+ if(!r||!["sampled","reference-conflict","no-controlled-set","registry-or-native-error"].includes(r.reason)||!Number.isSafeInteger(r.eligibleCount)||r.eligibleCount<0||!Array.isArray(r.sets)||r.sets.length!==Math.min(2,r.eligibleCount)||(r.reason==="sampled")!==(r.sets.length>0))return false;
+ const seen=new Set();
+ for(const x of r.sets){
+  if(!x||!Number.isSafeInteger(x.id)||x.id<=0||seen.has(x.id)||typeof x.name!=="string"||!Array.isArray(x.positions)||!x.positions.length||x.positions.length>14||!Array.isArray(x.thresholds)||!x.thresholds.length||!Array.isArray(x.reachable)||!x.reachable.length||!Array.isArray(x.samples)||!Array.isArray(x.failures))return false;
+  seen.add(x.id);
+  const pos=new Set(),items=new Set();
+  for(const p of x.positions){
+   if(!p||!Number.isSafeInteger(p.position)||p.position<0||p.position>=14||pos.has(p.position)||![p.setId,p.scatterId].every(id=>Number.isSafeInteger(id)&&id>0)||p.setId===p.scatterId||items.has(p.setId)||items.has(p.scatterId)||typeof p.setName!=="string"||typeof p.scatterName!=="string")return false;
+   pos.add(p.position);items.add(p.setId);items.add(p.scatterId);
+  }
+  if(x.thresholds.some((n,i)=>!Number.isSafeInteger(n)||n<1||n>14||(i&&n<=x.thresholds[i-1])))return false;
+  if(JSON.stringify(x.reachable)!==JSON.stringify(x.thresholds.filter(n=>n<=x.positions.length)))return false;
+  const expected=new Set([0,...x.reachable,...x.reachable.map(n=>n-1)]),actual=new Set();
+  for(const [rows,success] of [[x.samples,true],[x.failures,false]])for(const y of rows){
+   if(!y||!expected.has(y.count)||actual.has(y.count)||(success?!validStats(y.stats):typeof y.reason!=="string"))return false;
+   actual.add(y.count);
+  }
+  if(actual.size!==expected.size)return false;
+ }
+ return true;
+}
+function priestSetResearchView(c,r){
+ if(!r)return;
+ c.append(node("h4","套裝門檻｜固定永恆原生面板"));
+ if(r.reason!=="sampled"){c.append(node("p",({"reference-conflict":"基準裝備互斥","no-controlled-set":"沒有足夠取得初審套裝與散裝對照","registry-or-native-error":"套裝登錄或原生測量不可用"})[r.reason],"gt-stat-warning"));return;}
+ c.append(node("p","可建構對照 "+r.eligibleCount+" 套；抽樣 "+r.sets.length+" 套。","gt-muted"));
+ for(const x of r.sets){
+  const d=node("details");d.append(node("summary",zhDisplay(x.name)+"｜可測門檻 "+x.reachable.join("、")+" 件"));
+  d.append(node("p","登錄門檻："+x.thresholds.join("、")+" 件；未達門檻："+(x.thresholds.filter(n=>!x.reachable.includes(n)).join("、")||"無"),"gt-muted"));
+  for(const p of x.positions){
+   const line=node("p","欄位 "+(p.position+1)+"：");line.append(link(zhDisplay(p.scatterName),"https://www.wowhead.com/forever/tw/item="+p.scatterId),node("span"," → "),link(zhDisplay(p.setName),"https://www.wowhead.com/forever/tw/item="+p.setId));d.append(line);
+  }
+  const base=x.samples.find(y=>y.count===0);
+  for(const y of x.samples.slice().sort((a,b)=>a.count-b.count)){
+   d.append(node("p",y.count+" 件套裝"+(x.reachable.includes(y.count)?"（登錄門檻）":""),"gt-muted"));
+   for(const [key,label] of Object.entries(healerNativeStatFields)){
+    const delta=base?y.stats[key]-base.stats[key]:null;
+    d.append(node("p",label+"："+y.stats[key].toFixed(2)+(delta===null?"；零件對照失敗":"（對散裝 "+(delta>=0?"+":"")+delta.toFixed(2)+"）"),"gt-muted"));
+   }
+  }
+  for(const y of x.failures)d.append(node("p",y.count+" 件：原生測量失敗","gt-stat-warning"));
+  c.append(d);
+ }
+ c.append(node("p","相同替換欄位、清除雙方附魔。靜態面板差異包含裝備本身屬性及引擎靜態效果；不是單獨套裝效果，也不代表有效治療或最終BiS。","gt-stat-warning"));
+}
 let healerNativeStatsPromise=null;
 function healerNativeStatView(parent,id){
  if(!["spec-13","spec-14"].includes(id))return;
@@ -1777,8 +1824,9 @@ function healerNativeStatView(parent,id){
    }
    for(const x of row.slotGaps)c.append(node("p",names[x.position]+"："+({"empty-or-set-reference":"空欄或套裝基準，暫不拆套","no-eligible-candidate":"缺合資格候選","native-error":"原生驗證失敗"})[x.reason]+(x.attemptedCount===undefined?"":"（已嘗試 "+x.attemptedCount+" 件）"),"gt-stat-warning"));
    priestWeaponLayoutView(c,row.weaponLayouts);
+   priestSetResearchView(c,row.setResearch);
    c.append(link("查看原生面板資料","healer-stat-research.json"));
-   c.append(node("p","每部位獨立替換並清除雙方該欄附魔；未比較完整套裝、觸發或有效治療，不能加總為整套最優。","gt-stat-warning"));
+   c.append(node("p","單部位獨立替換與套裝門檻抽樣均不涵蓋全部配置、觸發或有效治療，不能加總為整套最優。","gt-stat-warning"));
    return;
   }
   const ref=node("p","固定版參考頭部（取得資格未必確認）：");ref.append(link(String(row.referenceHeadId),"https://www.wowhead.com/forever/tw/item="+row.referenceHeadId));c.append(ref);
