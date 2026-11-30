@@ -29,7 +29,7 @@ rm "$root/gt_export_engine_items.go"
 node "$site/tests/wasm-engine-smoke.cjs" "$tmp" "$site"
 # Separate stat-only evidence; never block the verified DPS engine on a healer fixture.
 rm -f "$site/healer-stat-research.json"
-if ! node "$site/scripts/healer-stat-research.cjs" "$tmp" "$site" "$root/../wowsims-presets/source"; then
+if ! node "$site/scripts/healer-stat-research.cjs" "$tmp" "$site" "$root/../wowsims-presets/source" "$root"; then
   rm -f "$site/healer-stat-research.json"
   echo "::warning::Healer native stat evidence unavailable."
 fi

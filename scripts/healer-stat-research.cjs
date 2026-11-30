@@ -1,10 +1,16 @@
 // Execute the exact pinned engine's ComputeStats, not a DPS/HPS approximation.
 "use strict";
 const fs=require("node:fs"),path=require("node:path"),assert=require("node:assert/strict");
-const [dir,site,root]=process.argv.slice(2);
+const [dir,site,root,engineRoot]=process.argv.slice(2);
 const commit="3b9c125a9b1387cd53ce2bb12969e0c6b54b813e",build="1.60.1.71139";
 const read=p=>JSON.parse(fs.readFileSync(p,"utf8"));
 const source="ui/specs/priest/healer/";
+// Validate the strict protojson Player field names against the same pinned engine source.
+assert.equal(require("node:child_process").execFileSync("git",["-C",engineRoot,"rev-parse","HEAD"],{encoding:"utf8"}).trim(),commit);
+const api=fs.readFileSync(path.join(engineRoot,"proto/api.proto"),"utf8");
+const playerProto=api.slice(api.indexOf("message Player {"),api.indexOf("message Party {"));
+assert.ok(playerProto.startsWith("message Player {")&&playerProto.includes("healer_priest = 55;"));
+const playerFields=new Set([...playerProto.matchAll(/^\s*(?:repeated\s+)?[A-Za-z_][\w.]*\s+([a-z_][a-z_0-9]*)\s*=\s*\d+;/gm)].map(m=>m[1].replace(/_([a-z])/g,(_,c)=>c.toUpperCase())));
 assert.equal(require("node:child_process").execFileSync("git",["-C",root,"rev-parse","HEAD"],{encoding:"utf8"}).trim(),commit);
 const preset=fs.readFileSync(path.join(root,source,"presets.ts"),"utf8"),gear=read(path.join(root,source,"gear_sets/preraid.gear.json"));
 assert.equal(gear.items.length,17);
@@ -19,8 +25,11 @@ globalThis.performance ||= require("node:perf_hooks").performance;
 require(path.join(dir,"wasm_exec.js"));
 const fields={intellect:3,healingPower:4,spellDamage:5,spirit:13,critRating:18,hasteRating:19,mana:30,mp5:31};
 function stats(player){
- const r=JSON.parse(globalThis.computeStatsJson(JSON.stringify({raid:{parties:[{players:[player]}]},encounter,skipRotation:true})));
- assert.ok(!r.errorResult,String(r.errorResult||"").slice(0,300));
+ for(const key of Object.keys(player))assert.ok(playerFields.has(key),"Unknown pinned Player field: "+key);
+ const raw=globalThis.computeStatsJson(JSON.stringify({raid:{parties:[{players:[player]}]},encounter,skipRotation:true}));
+ assert.ok(typeof raw==="string"&&raw.length,"ComputeStats rejected request before producing JSON");
+ const r=JSON.parse(raw);
+ assert.ok(r&&typeof r==="object"&&!r.errorResult,String(r?.errorResult||"Missing ComputeStats result").slice(0,300));
  const v=r.raidStats.parties[0].players[0].finalStats.stats;
  assert.equal(v.length,39);
  assert.ok(v.every(Number.isFinite));assert.ok(v[30]>0);
@@ -33,7 +42,7 @@ globalThis.wasmready=()=>setTimeout(()=>{
   try{
    const line=preset.split("\n").find(x=>x.startsWith("export const "+decl+" ="));
    const talents=line?.match(/talentsString: '([0-5-]+)'/)?.[1];assert.ok(talents);
-   const player={name:label,class:"ClassPriest",race:"RaceDwarf",level:60,talentsString:talents,equipment:structuredClone(gear),healerPriest:{options:{prayerOfMendingJumps:5,prayerOfMendingDelay:2.5,holyNovaHealTargets:5}},rotation:{type:"TypeAPL"}};
+   const player={name:label,class:"ClassPriest",race:"RaceDwarf",talentsString:talents,equipment:structuredClone(gear),healerPriest:{options:{classOptions:{armor:"NoArmor"},prayerOfMendingJumps:5,prayerOfMendingDelay:2.5,holyNovaHealTargets:5}},rotation:{type:"TypeAPL"}};
    const reference=stats(player);
    const candidates=catalog.items.filter(x=>x.allowedSpecs?.includes(spec)&&x.slot==="Head"&&x.item_class==="Armor"&&x.subclass==="Cloth"&&!x.required_skill&&!x.required_profession&&!x.estimated&&!x.nativeResearchOnly&&x.id!==gear.items[0].id&&meta.items[String(x.id)]?.[0]===1&&meta.items[String(x.id)]?.[3]===1&&!gear.items.some(z=>z.id===x.id));
    candidates.sort((a,b)=>(Number(b.healing)||0)-(Number(a.healing)||0)||(Number(b.spell_power)||0)-(Number(a.spell_power)||0)||Number(b.item_level||0)-Number(a.item_level||0)||a.id-b.id);
