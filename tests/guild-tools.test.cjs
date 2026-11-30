@@ -3053,3 +3053,27 @@ console.log("PASS: observed pinned quest source remains conservative about phase
  assert.equal(all.candidateCount,6);
  console.log("PASS: healer native candidate retry and bounded multi-candidate samples");
 }
+
+{
+ const healer=fs.readFileSync(path.join(__dirname,"..","scripts","healer-stat-research.cjs"),"utf8");
+ const {priestWeaponLayouts,measurePriestWeapons}=new Function(healer.slice(healer.indexOf("function priestWeaponLayouts("),healer.indexOf("const timer=setTimeout"))+";return {priestWeaponLayouts,measurePriestWeapons};")();
+ const spec="spec-13",gear={items:Array.from({length:17},()=>({}))};
+ gear.items[14]={id:100,enchant:9};gear.items[16]={id:200,enchant:8};
+ const items={},setIds={100:0,200:0},catalog={items:[]};
+ function add(id,hand,family,label,slot="One-Hand"){
+  items[id]=[13,hand,family,0,0,60,5];setIds[id]=0;
+  catalog.items.push({id,name:"Item "+id,allowedSpecs:[spec],allowedWeaponPositions:{[spec]:[label]},item_class:"Weapon",slot,healing:id});
+ }
+ add(1,4,8,"雙手武器");add(2,1,2,"主手");add(3,3,5,"副手","Held In Off-hand");
+ add(4,1,8,"主手");add(5,3,4,"副手");add(6,4,4,"雙手武器");
+ const plan=priestWeaponLayouts(spec,gear,catalog,{items,setIds});
+ assert.deepEqual(plan.counts,{staff:1,pair:1});
+ const result=measurePriestWeapons({equipment:gear},plan,p=>{
+  assert.equal(p.equipment.items[16].enchant,8);assert.equal(p.equipment.items[14].enchant,undefined);
+  assert.equal(p.equipment.items[15].id,p.equipment.items[14].id===1?undefined:3);
+  return {mana:100};
+ });
+ assert.equal(result.samples.length,2);assert.equal(gear.items[14].enchant,9);
+ assert.equal(priestWeaponLayouts(spec,gear,catalog,{items,setIds:{...setIds,100:9}}).reason,"reference-conflict-or-set");
+ console.log("PASS: native priest legal weapon layouts and fixed comparison");
+}

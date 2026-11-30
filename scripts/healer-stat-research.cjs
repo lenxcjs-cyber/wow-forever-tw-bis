@@ -71,6 +71,51 @@ function measureSlot(player,pos,old,candidates,compute,maxAttempts=5,sampleAll=f
  if(first)return {comparison:{...first,samples,totalAttempts}};
  return {reason:"native-error",detail:failures.join("; ").slice(0,200),attemptedCount:failures.length};
 }
+// Same native weapon-family enums as run-item-trials.py; Priest cannot dual wield.
+function priestWeaponLayouts(spec,gear,catalog,meta){
+ const index=meta.items,setids=meta.setIds||{};
+ const blocked=gear.items.filter((_,pos)=>pos!==14&&pos!==15).map(x=>Number(x.id)||0).filter(Boolean);
+ const groups=[[13965,13966,13968],[272437,272438,272439,272440],Array.from({length:17},(_,i)=>275968+i)];
+ const compatible=ids=>new Set(ids).size===ids.length&&groups.every(group=>ids.filter(i=>group.includes(i)).length<=1);
+ if(!compatible(blocked)||gear.items.slice(14,16).some(x=>x.id&&setids[String(x.id)]!==0))return {reason:"reference-conflict-or-set",layouts:[],counts:{staff:0,pair:0}};
+ const pools={staff:[],main:[],off:[]},seen=new Set();
+ for(const x of catalog.items){
+  const id=Number(x.id),a=index[String(id)];
+  if(!Number.isSafeInteger(id)||id<=0||seen.has(id)||!compatible([...blocked,id])||!x.allowedSpecs?.includes(spec)||x.nativeResearchOnly===true||Number(x.estimated)||x.required_skill||x.required_profession||setids[String(id)]!==0||!Array.isArray(a)||a.length<6||!a.every(Number.isInteger)||a[0]!==13||![0,1].includes(a[3])||a[5]<0||a[5]>60||(a.length>6&&!a.slice(6).includes(5)))continue;
+  const label=x.allowedWeaponPositions?.[spec]||[];
+  let pool;
+  if(a[1]===4&&a[2]===8&&x.item_class==="Weapon"&&label.includes("雙手武器"))pool="staff";
+  else if([1,2].includes(a[1])&&[2,4].includes(a[2])&&x.item_class==="Weapon"&&label.includes("主手"))pool="main";
+  else if([2,3].includes(a[1])&&a[2]===5&&x.slot==="Held In Off-hand"&&["Armor","Weapon"].includes(x.item_class)&&label.includes("副手"))pool="off";
+  if(!pool||typeof x.name!=="string")continue;
+  seen.add(id);pools[pool].push({id,name:x.name,healing:Number(x.healing)||0,spell:Number(x.spell_power)||0,ilvl:Number(x.item_level)||0});
+ }
+ const cmp=(a,b)=>b.healing-a.healing||b.spell-a.spell||b.ilvl-a.ilvl||a.id-b.id;
+ for(const pool of Object.values(pools))pool.sort(cmp);
+ const staff=pools.staff.map(x=>({kind:"staff",mainId:x.id,mainName:x.name,offId:0}));
+ const pairs=[];
+ let pairCount=0;
+ // Bounded top-five pair portfolio while counting all legal combinations.
+ for(const main of pools.main)for(const off of pools.off){
+  if(!compatible([...blocked,main.id,off.id]))continue;
+  pairCount++;
+  const score={id:main.id,healing:main.healing+off.healing,spell:main.spell+off.spell,ilvl:main.ilvl+off.ilvl,kind:"pair",mainId:main.id,mainName:main.name,offId:off.id,offName:off.name};
+  pairs.push(score);pairs.sort((a,b)=>cmp(a,b)||a.offId-b.offId);if(pairs.length>5)pairs.pop();
+ }
+ const layouts=[...staff.slice(0,5),...pairs.map(({kind,mainId,mainName,offId,offName})=>({kind,mainId,mainName,offId,offName}))];
+ return {reason:layouts.length?"sampled":"no-eligible-layout",layouts,counts:{staff:staff.length,pair:pairCount}};
+}
+function measurePriestWeapons(player,plan,compute){
+ const samples=[],failures=[];
+ for(const layout of plan.layouts){
+  const variant=structuredClone(player);
+  variant.equipment.items[14]={id:layout.mainId};
+  variant.equipment.items[15]=layout.offId?{id:layout.offId}:{};
+  try{samples.push({...layout,stats:compute(variant)});}
+  catch(e){failures.push({...layout,reason:String(e.message||e).slice(0,120)});}
+ }
+ return {reason:plan.reason,counts:plan.counts,samples,failures};
+}
 const timer=setTimeout(()=>process.exit(1),120000);
 globalThis.wasmready=()=>setTimeout(()=>{
  const rows=[],failed=[];
@@ -90,6 +135,7 @@ globalThis.wasmready=()=>setTimeout(()=>{
     if(measured.comparison)row.slotComparisons.push(measured.comparison);
     else row.slotGaps.push({position:pos,...measured});
    }
+   row.weaponLayouts=measurePriestWeapons(player,priestWeaponLayouts(spec,gear,catalog,meta),stats);
    rows.push(row);console.log("Native healer stats:",JSON.stringify(row));
   }catch(e){failed.push({spec,reason:String(e.message||e).slice(0,300)});console.warn("Native healer stat failed:",spec,failed.at(-1).reason);}
  }

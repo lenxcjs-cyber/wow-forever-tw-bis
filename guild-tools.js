@@ -1693,6 +1693,7 @@ function validatedHealerNativeStats(data,id,commit,build){
  const row=matches[0],validStats=x=>x&&Object.keys(healerNativeStatFields).every(k=>Number.isFinite(x[k]))&&x.mana>0;
  if(!Number.isSafeInteger(row.referenceHeadId)||row.referenceHeadId<=0||typeof row.talents!=="string"||!/^[0-5-]+$/.test(row.talents)||!validStats(row.reference))return null;
  if(row.comparison!==null&&(!row.comparison||!Number.isSafeInteger(row.comparison.id)||row.comparison.id<=0||row.comparison.id===row.referenceHeadId||typeof row.comparison.name!=="string"||!validStats(row.comparison.stats)))return null;
+ if(row.weaponLayouts!==undefined&&!validPriestWeaponLayouts(row.weaponLayouts,validStats))return null;
  if(row.slotComparisons!==undefined){
   if(!Array.isArray(row.slotComparisons)||!Array.isArray(row.slotGaps))return null;
   const positions=new Set(),slots=["Head","Neck","Shoulder","Back","Chest","Wrist","Hands","Waist","Legs","Feet","Finger","Finger","Trinket","Trinket"];
@@ -1719,6 +1720,34 @@ function validatedHealerNativeStats(data,id,commit,build){
   if(positions.size!==14)return null;
  }
  return row;
+}
+function validPriestWeaponLayouts(w,validStats){
+ if(!w||!["sampled","reference-conflict-or-set","no-eligible-layout"].includes(w.reason)||!w.counts||!["staff","pair"].every(k=>Number.isSafeInteger(w.counts[k])&&w.counts[k]>=0)||!Array.isArray(w.samples)||!Array.isArray(w.failures))return false;
+ const seen=new Set(),attempts={staff:0,pair:0};
+ for(const [rows,success] of [[w.samples,true],[w.failures,false]])for(const x of rows){
+  if(!x||!["staff","pair"].includes(x.kind)||!Number.isSafeInteger(x.mainId)||x.mainId<=0||typeof x.mainName!=="string"||!Number.isSafeInteger(x.offId)||(x.kind==="staff"?x.offId!==0:x.offId<=0||x.offId===x.mainId||typeof x.offName!=="string")||(success?!validStats(x.stats):typeof x.reason!=="string"))return false;
+  const key=x.mainId+":"+x.offId;if(seen.has(key))return false;seen.add(key);attempts[x.kind]++;
+ }
+ if(!["staff","pair"].every(k=>attempts[k]===Math.min(5,w.counts[k])))return false;
+ return (w.reason==="sampled")===(seen.size>0);
+}
+function priestWeaponLayoutView(c,w){
+ if(!w)return;
+ c.append(node("h4","武器組合｜固定永恆原生面板"));
+ if(w.reason!=="sampled"){c.append(node("p",w.reason==="reference-conflict-or-set"?"基準套裝或裝備互斥，暫不更換武器。":"沒有合資格武器配置。","gt-stat-warning"));return;}
+ for(const [kind,label] of [["staff","雙手法杖"],["pair","主手＋副手"]]){
+  const rows=w.samples.filter(x=>x.kind===kind),failed=w.failures.filter(x=>x.kind===kind);
+  c.append(node("p",label+"：成功 "+rows.length+"／"+(rows.length+failed.length)+"；合資格 "+w.counts[kind]+" 組","gt-muted"));
+  for(const x of rows){
+   const d=node("details");d.append(node("summary",zhDisplay(x.mainName)+(x.offId?" ＋ "+zhDisplay(x.offName):"")));
+   d.append(link(zhDisplay(x.mainName),"https://www.wowhead.com/forever/tw/item="+x.mainId));
+   if(x.offId)d.append(link(zhDisplay(x.offName),"https://www.wowhead.com/forever/tw/item="+x.offId));
+   for(const [key,label] of Object.entries(healerNativeStatFields))d.append(node("p",label+"："+x.stats[key].toFixed(2),"gt-muted"));
+   c.append(d);
+  }
+  for(const x of failed)c.append(node("p",zhDisplay(x.mainName)+(x.offId?" ＋ "+zhDisplay(x.offName):"")+"：原生測量失敗","gt-stat-warning"));
+ }
+ c.append(node("p","雙方均移除主副手附魔，其他裝備及遠程欄不變；只比較靜態面板，不包含武器觸發、治療循環或法力消耗。","gt-stat-warning"));
 }
 let healerNativeStatsPromise=null;
 function healerNativeStatView(parent,id){
@@ -1747,8 +1776,9 @@ function healerNativeStatView(parent,id){
     c.append(detail);
    }
    for(const x of row.slotGaps)c.append(node("p",names[x.position]+"："+({"empty-or-set-reference":"空欄或套裝基準，暫不拆套","no-eligible-candidate":"缺合資格候選","native-error":"原生驗證失敗"})[x.reason]+(x.attemptedCount===undefined?"":"（已嘗試 "+x.attemptedCount+" 件）"),"gt-stat-warning"));
+   priestWeaponLayoutView(c,row.weaponLayouts);
    c.append(link("查看原生面板資料","healer-stat-research.json"));
-   c.append(node("p","每部位獨立替換並清除雙方該欄附魔；未比較武器、完整套裝、觸發或有效治療，不能加總為整套最優。","gt-stat-warning"));
+   c.append(node("p","每部位獨立替換並清除雙方該欄附魔；未比較完整套裝、觸發或有效治療，不能加總為整套最優。","gt-stat-warning"));
    return;
   }
   const ref=node("p","固定版參考頭部（取得資格未必確認）：");ref.append(link(String(row.referenceHeadId),"https://www.wowhead.com/forever/tw/item="+row.referenceHeadId));c.append(ref);
