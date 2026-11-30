@@ -1693,6 +1693,19 @@ function validatedHealerNativeStats(data,id,commit,build){
  const row=matches[0],validStats=x=>x&&Object.keys(healerNativeStatFields).every(k=>Number.isFinite(x[k]))&&x.mana>0;
  if(!Number.isSafeInteger(row.referenceHeadId)||row.referenceHeadId<=0||typeof row.talents!=="string"||!/^[0-5-]+$/.test(row.talents)||!validStats(row.reference))return null;
  if(row.comparison!==null&&(!row.comparison||!Number.isSafeInteger(row.comparison.id)||row.comparison.id<=0||row.comparison.id===row.referenceHeadId||typeof row.comparison.name!=="string"||!validStats(row.comparison.stats)))return null;
+ if(row.slotComparisons!==undefined){
+  if(!Array.isArray(row.slotComparisons)||!Array.isArray(row.slotGaps))return null;
+  const positions=new Set(),slots=["Head","Neck","Shoulder","Back","Chest","Wrist","Hands","Waist","Legs","Feet","Finger","Finger","Trinket","Trinket"];
+  for(const x of row.slotComparisons){
+   if(!Number.isInteger(x?.position)||x.position<0||x.position>=14||positions.has(x.position)||x.slot!==slots[x.position]||![x.id,x.referenceId,x.candidateCount].every(v=>Number.isSafeInteger(v)&&v>0)||x.id===x.referenceId||typeof x.name!=="string"||!validStats(x.reference)||!validStats(x.stats))return null;
+   positions.add(x.position);
+  }
+  for(const x of row.slotGaps){
+   if(!Number.isInteger(x?.position)||x.position<0||x.position>=14||positions.has(x.position)||!["empty-or-set-reference","no-eligible-candidate","native-error"].includes(x.reason))return null;
+   positions.add(x.position);
+  }
+  if(positions.size!==14)return null;
+ }
  return row;
 }
 let healerNativeStatsPromise=null;
@@ -1704,6 +1717,24 @@ function healerNativeStatView(parent,id){
   if(!c.isConnected)return;
   const row=validatedHealerNativeStats(data,id,combatPresetCommit,"1.60.1.71139");
   if(!row){c.append(node("p","目前無此專精的有效原生面板資料；不以推估數值替代。","gt-stat-warning"));return;}
+  if(Array.isArray(row.slotComparisons)){
+   c.append(node("p","原生面板逐欄實測 "+row.slotComparisons.length+"／14；候選為取得初審抽樣，不代表排名。","gt-muted"));
+   for(const [key,label] of Object.entries(healerNativeStatFields))c.append(node("p","參考面板 "+label+"："+row.reference[key].toFixed(2),"gt-muted"));
+   const names=["頭部","頸部","肩部","背部","胸部","手腕","手部","腰部","腿部","腳部","戒指1","戒指2","飾品1","飾品2"];
+   for(const x of row.slotComparisons){
+    const detail=node("details");detail.append(node("summary",names[x.position]+"｜"+zhDisplay(x.name)));
+    const ref=node("p","原始對照（取得待核）：");ref.append(link(String(x.referenceId),"https://www.wowhead.com/forever/tw/item="+x.referenceId));detail.append(ref,link("取得初審候選："+zhDisplay(x.name),"https://www.wowhead.com/forever/tw/item="+x.id));
+    for(const [key,label] of Object.entries(healerNativeStatFields)){
+     const a=x.reference[key],b=x.stats[key],delta=b-a;
+     detail.append(node("p",label+"："+a.toFixed(2)+" → "+b.toFixed(2)+"（"+(delta>=0?"+":"")+delta.toFixed(2)+"）","gt-muted"));
+    }
+    c.append(detail);
+   }
+   for(const x of row.slotGaps)c.append(node("p",names[x.position]+"："+({"empty-or-set-reference":"空欄或套裝基準，暫不拆套","no-eligible-candidate":"缺合資格候選","native-error":"原生驗證失敗"})[x.reason],"gt-stat-warning"));
+   c.append(link("查看原生面板資料","healer-stat-research.json"));
+   c.append(node("p","每部位獨立替換並清除雙方該欄附魔；未比較武器、完整套裝、觸發或有效治療，不能加總為整套最優。","gt-stat-warning"));
+   return;
+  }
   const ref=node("p","固定版參考頭部（取得資格未必確認）：");ref.append(link(String(row.referenceHeadId),"https://www.wowhead.com/forever/tw/item="+row.referenceHeadId));c.append(ref);
   if(row.comparison){const alt=node("p","取得初審候選頭部：");alt.append(link(zhDisplay(row.comparison.name),"https://www.wowhead.com/forever/tw/item="+row.comparison.id));c.append(alt);}
   else c.append(node("p","尚無可比的合資格頭部候選。","gt-stat-warning"));

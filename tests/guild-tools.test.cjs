@@ -2988,5 +2988,9 @@ console.log("PASS: observed pinned quest source remains conservative about phase
   assert.equal(validatedHealerNativeStats({...data,rows:[{...row,comparison:{...row.comparison,stats:{...v,healingPower:bad}}}]},"spec-13","pin",data.build),null);
  }
  assert.equal(validatedHealerNativeStats({...data,rows:[{...row,comparison:null}]},"spec-13","pin",data.build).comparison,null);
+ const multi={...row,comparison:null,slotComparisons:[{position:0,slot:"Head",referenceId:1,id:2,name:"Fixture",reference:v,stats:v,candidateCount:1}],slotGaps:Array.from({length:13},(_,i)=>({position:i+1,reason:"no-eligible-candidate"}))};
+ assert.equal(validatedHealerNativeStats({...data,rows:[multi]},"spec-13","pin",data.build),multi);
+ assert.equal(validatedHealerNativeStats({...data,rows:[{...multi,slotGaps:multi.slotGaps.slice(1)}]},"spec-13","pin",data.build),null);
+ assert.equal(validatedHealerNativeStats({...data,rows:[{...multi,slotComparisons:[...multi.slotComparisons,...multi.slotComparisons]}]},"spec-13","pin",data.build),null);
  console.log("PASS: native healer static stat provenance and finite values");
 }

@@ -35,6 +35,19 @@ function stats(player){
  assert.ok(v.every(Number.isFinite));assert.ok(v[30]>0);
  return Object.fromEntries(Object.entries(fields).map(([k,i])=>[k,v[i]]));
 }
+const slots=["Head","Neck","Shoulder","Back","Chest","Wrist","Hands","Waist","Legs","Feet","Finger","Finger","Trinket","Trinket"];
+const types=[1,2,3,4,5,6,7,8,9,10,11,11,12,12];
+function candidatesAt(spec,pos){
+ const old=Number(gear.items[pos].id),blocked=new Set(gear.items.map(x=>Number(x.id)).filter(i=>i&&i!==old));
+ return catalog.items.filter(x=>{
+  const i=Number(x.id),m=meta.items[String(i)];
+  return Number.isSafeInteger(i)&&i>0&&i!==old&&!blocked.has(i)&&x.allowedSpecs?.includes(spec)&&
+   (x.slot===slots[pos]||slots[pos]==="Chest"&&x.slot==="Robe")&&x.item_class==="Armor"&&
+   !x.required_skill&&!x.required_profession&&!Number(x.estimated)&&x.nativeResearchOnly!==true&&
+   Array.isArray(m)&&m.length>=6&&m[0]===types[pos]&&[0,1].includes(m[3])&&m[5]>=0&&m[5]<=60&&
+   (m.length===6||m.slice(6).includes(5))&&meta.setIds?.[String(i)]===0;
+ }).sort((a,b)=>(Number(b.healing)||0)-(Number(a.healing)||0)||(Number(b.spell_power)||0)-(Number(a.spell_power)||0)||Number(b.item_level||0)-Number(a.item_level||0)||Number(a.id)-Number(b.id));
+}
 const timer=setTimeout(()=>process.exit(1),120000);
 globalThis.wasmready=()=>setTimeout(()=>{
  const rows=[],failed=[];
@@ -44,15 +57,19 @@ globalThis.wasmready=()=>setTimeout(()=>{
    const talents=line?.match(/talentsString: '([0-5-]+)'/)?.[1];assert.ok(talents);
    const player={name:label,class:"ClassPriest",race:"RaceDwarf",talentsString:talents,equipment:structuredClone(gear),healerPriest:{options:{classOptions:{armor:"NoArmor"},prayerOfMendingJumps:5,prayerOfMendingDelay:2.5,holyNovaHealTargets:5}},rotation:{type:"TypeAPL"}};
    const reference=stats(player);
-   const candidates=catalog.items.filter(x=>x.allowedSpecs?.includes(spec)&&x.slot==="Head"&&x.item_class==="Armor"&&x.subclass==="Cloth"&&!x.required_skill&&!x.required_profession&&!x.estimated&&!x.nativeResearchOnly&&x.id!==gear.items[0].id&&meta.items[String(x.id)]?.[0]===1&&meta.items[String(x.id)]?.[3]===1&&!gear.items.some(z=>z.id===x.id));
-   candidates.sort((a,b)=>(Number(b.healing)||0)-(Number(a.healing)||0)||(Number(b.spell_power)||0)-(Number(a.spell_power)||0)||Number(b.item_level||0)-Number(a.item_level||0)||a.id-b.id);
-   const row={spec,label,talents,reference,referenceHeadId:gear.items[0].id,comparison:null};
-   if(candidates.length){
-    const x=candidates[0],variant=structuredClone(player);
-    player.equipment.items[0]={id:gear.items[0].id};
-    row.reference=stats(player); // normalize both changed-slot enchants/affixes
-    variant.equipment.items[0]={id:Number(x.id)};
-    row.comparison={id:Number(x.id),name:x.name,stats:stats(variant)};
+   const row={spec,label,talents,reference,referenceHeadId:gear.items[0].id,comparison:null,slotComparisons:[],slotGaps:[]};
+   for(let pos=0;pos<slots.length;pos++){
+    const old=Number(gear.items[pos].id);
+    if(!old||meta.setIds?.[String(old)]!==0){row.slotGaps.push({position:pos,reason:"empty-or-set-reference"});continue;}
+    const candidates=candidatesAt(spec,pos);
+    if(!candidates.length){row.slotGaps.push({position:pos,reason:"no-eligible-candidate"});continue;}
+    const x=candidates[0],control=structuredClone(player),variant=structuredClone(player);
+    // Each replacement is compared with the same original equipment.
+    control.equipment.items[pos]={id:old};
+    variant.equipment.items[pos]={id:Number(x.id)};
+    try{
+     row.slotComparisons.push({position:pos,slot:slots[pos],referenceId:old,id:Number(x.id),name:x.name,reference:stats(control),stats:stats(variant),candidateCount:candidates.length});
+    }catch(e){row.slotGaps.push({position:pos,reason:"native-error",detail:String(e.message||e).slice(0,200)});}
    }
    rows.push(row);console.log("Native healer stats:",JSON.stringify(row));
   }catch(e){failed.push({spec,reason:String(e.message||e).slice(0,300)});console.warn("Native healer stat failed:",spec,failed.at(-1).reason);}
