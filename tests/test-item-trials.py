@@ -112,6 +112,25 @@ class Trials(unittest.TestCase):
         self.assertEqual({pair[0][0]["baseId"],pair[0][0]["itemId"]},{2,3})
         self.assertEqual([r["itemId"] for r,_,_ in m.weapon_plans(req,"spec-1",[x for x in formal if x.get("budgetAdmitted") is True],meta)],[3])
 
+    def test_caster_layout_compares_two_hand_to_legal_stat_offhand(self):
+        gear=[{} for _ in range(17)];gear[14]={"id":1,"enchant":7}
+        req={"raid":{"parties":[{"players":[{"equipment":{"items":gear},"rotation":{"type":"TypeAPL"}}]}]}}
+        index={"1":[13,4,8,0,0,60],"2":[13,4,8,0,0,60],"3":[13,2,2,0,0,60],"4":[13,3,5,0,0,60],"5":[13,3,7,0,0,60]}
+        meta={"items":index,"setIds":{i:0 for i in index},"baselineItems":{i:["Item "+i,60,3,""] for i in index}}
+        def item(i,label,slot,kind="Weapon"):
+            return {"id":i,"item_class":kind,"slot":slot,"allowedSpecs":["spec-19","spec-10"],"allowedWeaponPositions":{"spec-19":[label],"spec-10":[label]}}
+        pool=[item(2,"雙手武器","Two-Hand"),item(3,"主手","One-Hand"),item(4,"副手","Held In Off-hand","Armor"),item(5,"副手","Shield","Armor")]
+        row,a,b=m.caster_layout_plan(req,"spec-19",pool,meta)
+        self.assertEqual((row["baseId"],row["itemId"],row["offhandId"]),(2,3,4))
+        self.assertTrue(row["layoutTrial"]);self.assertFalse(row["admittedPair"])
+        self.assertEqual(m.sets.player(a)["equipment"]["items"][14:16],[{"id":2},{}])
+        self.assertEqual(m.sets.player(b)["equipment"]["items"][14:16],[{"id":3},{"id":4}])
+        self.assertEqual(gear[14],{"id":1,"enchant":7})
+        self.assertIsNone(m.caster_layout_plan(req,"spec-10",pool,meta))
+        self.assertIsNone(m.caster_layout_plan(req,"spec-19",[x for x in pool if x["id"]!=4],meta))
+        meta["setIds"]["1"]=99
+        self.assertIsNone(m.caster_layout_plan(req,"spec-19",pool,meta))
+
     def test_weapon_alternate_keeps_slot_and_separates_research(self):
         gear=[{} for _ in range(17)];gear[14]={"id":1};gear[15]={"id":2}
         req={"raid":{"parties":[{"players":[{"equipment":{"items":gear},"rotation":{"type":"TypeAPL"}}]}]}}

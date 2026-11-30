@@ -237,6 +237,59 @@ def weapon_plans(request,sid,formal,metadata,limit=3,research=(),per_slot=1,admi
     # Give each occupied weapon position its first trial before any second.
     return [(row,a,b) for _,_,row,a,b in sorted(plans,key=lambda v:v[:2])[:limit]]
 
+def caster_layout_plan(request,sid,formal,metadata,ep=None):
+    """Compare legal fixed two-hand vs main+stat offhand, never a local slot winner."""
+    if sid not in CROSS_FAMILY_SPECS or not isinstance(metadata,dict):return None
+    p=sets.player(request);gear=p.get("equipment",{}).get("items",[])
+    if len(gear)!=17 or any(not isinstance(x,dict) for x in gear) or controlled_weapon_swap_items(p,metadata)!=[]:return None
+    cls=sets.CLASSES[int(sid.split("-")[1])-1];clsid=sets.CLASS_IDS[cls]
+    index=metadata.get("items",{});details=metadata.get("baselineItems",{});setids=metadata.get("setIds",{})
+    blocked=[x["id"] for pos,x in enumerate(gear) if pos not in (14,15) and x.get("id")]
+    if not sets.compatible_gear_ids(blocked):return None
+    # Do not change a worn set threshold in this layout-only experiment.
+    for old in gear[14:16]:
+        if old.get("id") and setids.get(str(old["id"]))!=0:return None
+    pools={"雙手武器":[],"主手":[],"副手":[]}
+    weights=ep.get("catalogWeights",{}) if isinstance(ep,dict) else {}
+    for x in formal:
+        i=sets.num(x.get("id"));a=index.get(str(i));detail=details.get(str(i))
+        if i<=0 or i in blocked or sets.quest_choice_conflict(i,blocked) or x.get("nativeResearchOnly") is True or sets.num(x.get("estimated")) or x.get("required_skill") or x.get("required_profession") or sid not in x.get("allowedSpecs",[]):continue
+        if not isinstance(a,list) or len(a)<6 or any(type(v) is not int for v in a) or not 0<=a[5]<=60 or a[6:] and clsid not in a[6:] or setids.get(str(i))!=0 or not isinstance(detail,list) or len(detail)!=4 or detail[3] or type(detail[1]) is not int or detail[1]<=0:continue
+        if a[0]!=13:continue
+        if a[2] in (5,7):
+            if a[1] not in (2,3) or x.get("slot")!=("Shield" if a[2]==7 else "Held In Off-hand") or x.get("item_class") not in ("Armor","Weapon"):continue
+            label="副手"
+        elif x.get("item_class")=="Weapon" and a[1] in (1,2,4):
+            label="雙手武器" if a[1]==4 else "主手"
+        else:continue
+        if label not in x.get("allowedWeaponPositions",{}).get(sid,[]):continue
+        # Only the pinned family and hand check may establish legality.
+        test=copy.deepcopy(gear);test[14]={"id":i};test[15]={}
+        if label=="副手":
+            if a[2] not in NATIVE_WEAPONS[cls][0]:continue
+        elif native_weapon_slot(cls,a,14,test,index)!=label:continue
+        pools[label].append(((-sets.ep_score(x,weights),-detail[1],i),i,detail[0]))
+    if any(not v for v in pools.values()):return None
+    two=min(pools["雙手武器"])
+    pair=None
+    for main in sorted(pools["主手"]):
+        for off in sorted(pools["副手"]):
+            ids=blocked+[main[1],off[1]]
+            if not sets.compatible_gear_ids(ids):continue
+            test=copy.deepcopy(gear);test[14]={"id":main[1]};test[15]={"id":off[1]}
+            if native_weapon_slot(cls,index[str(off[1])],15,test,index)!="副手":continue
+            pair=(main,off);break
+        if pair:break
+    if not pair:return None
+    main,off=pair
+    a,b=copy.deepcopy(request),copy.deepcopy(request)
+    ga=sets.player(a)["equipment"]["items"];gb=sets.player(b)["equipment"]["items"]
+    ga[14]={"id":two[1]};ga[15]={}
+    gb[14]={"id":main[1]};gb[15]={"id":off[1]}
+    if not sets.compatible_gear_ids(blocked+[two[1]]):return None
+    row={"spec":sid,"slot":"主副手配置","position":14,"baseId":two[1],"baseName":two[2],"itemId":main[1],"itemName":main[2],"offhandId":off[1],"offhandName":off[2],"weaponTrial":True,"layoutTrial":True,"researchCandidate":False,"admittedPair":False,"specialCandidate":False,"inactiveSwapReference":sets.batch.has_item_swap(p)}
+    return row,a,b
+
 def pair_effect_complete(job,coverage,metadata):
     """Predict known effect coverage on both exact request arms."""
     if coverage is None:return False
@@ -541,7 +594,7 @@ def run(cli,root,site):
     for n in range(1,29):
         sid="spec-"+str(n)
         if sid in mod.HEALERS:continue
-        best=[];best_weapons=[];pair_portfolios=[];fallback=[];diagnostic={};requests=0
+        best=[];best_weapons=[];pair_portfolios=[];layouts=[];fallback=[];diagnostic={};requests=0
         for c in snapshot.get("cases",[]):
             file=c.get("requestFile")
             if c.get("spec")!=sid or c.get("scenario")!="guild-boss" or not isinstance(file,str) or not file.startswith("combat-requests/"+sid+"-") or ".." in file:continue
@@ -555,7 +608,9 @@ def run(cli,root,site):
                 weapons=weapon_plans(request,sid,formal,metadata,limit=6,per_slot=2,research=[x for x in research if x.get("nativeResearchOnly") is True])
                 pairs=candidate_plans(request,sid,formal,[],metadata,limit=len(sets.SLOTS),allow_set_loss=True,admitted_pair=True,ep=source_ep[file])
                 weapon_pairs=weapon_plans(request,sid,formal,metadata,limit=3,per_slot=2,admitted_pair=True,cross_family=True)
-                for row,a,b in plans+weapons+reserve+pairs+weapon_pairs:row.update(scenario="guild-boss",baseLabel=c.get("label"),sourceRequestFile=file,researchOnly=True)
+                layout=caster_layout_plan(request,sid,formal,metadata,source_ep[file])
+                if layout:layouts.append(layout)
+                for row,a,b in plans+weapons+reserve+pairs+weapon_pairs+([layout] if layout else []):row.update(scenario="guild-boss",baseLabel=c.get("label"),sourceRequestFile=file,researchOnly=True)
                 pair_portfolios.append((file,pairs,weapon_pairs))
                 if len(reserve)>len(fallback):fallback=reserve
                 if len(plans)>len(best) or len(plans)==len(best) and sum(not x[0]["researchCandidate"] for x in plans)>sum(not x[0]["researchCandidate"] for x in best):best=plans
@@ -563,6 +618,7 @@ def run(cli,root,site):
             except (ValueError,TypeError,KeyError,OSError):continue
         if not best:best=fallback
         pair_source,best_pairs,best_weapon_pairs=shared_pair_portfolio(pair_portfolios,coverage,metadata)
+        if layouts:best_weapons=[min(layouts,key=lambda j:(not pair_effect_complete(j,coverage,metadata),j[0]["sourceRequestFile"]))]+best_weapons
         planning.append({"spec":sid,"requests":requests,"sharedPairSource":pair_source,"sharedPairPositions":sorted({j[0]["position"] for j in best_pairs+best_weapon_pairs}),"plannedPositions":sorted({j[0]["position"] for j in best+best_weapons+best_pairs+best_weapon_pairs}),"effectCompletePairPositions":sorted({j[0]["position"] for j in best_pairs+best_weapon_pairs if pair_effect_complete(j,coverage,metadata)}),"armorPlans":len(best)+len(best_pairs),"admittedPairPlans":len(best_pairs)+len(best_weapon_pairs),"admittedWeaponPairPlans":len(best_weapon_pairs),"weaponPlans":len(best_weapons)+len(best_weapon_pairs),"setLossPlans":sum(x[0].get("setLoss") is True for x in best),"rejections":diagnostic})
         # Prefer complete-effect pairs within each family; retain incomplete research.
         best_pairs.sort(key=lambda j:not pair_effect_complete(j,coverage,metadata))

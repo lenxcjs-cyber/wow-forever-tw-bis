@@ -1581,7 +1581,7 @@ function nativeSetCaseCoverage(row,commit){
 let nativeSetTrialsPromise=null;
 let nativeItemTrialsPromise=null;
 function nativeItemTrialView(parent,id){
- const c=box(parent,"單件裝備原生比較","同一首領遭遇、天賦與技能循環，優先比較非套裝防具、飾品或同手別武器（法系輸出另允許合法主手跨類型）；若缺少純散件對照，另外標示拆下套裝的總收益；兩邊移除該欄附魔及詞綴。主副手固定原有配置，原生引擎計入已實作技能及觸發效果。研究對照，非完整 BiS。");
+ const c=box(parent,"單件裝備原生比較","同一首領遭遇、天賦與技能循環，優先比較非套裝防具、飾品或同手別武器（法系輸出另允許合法主手跨類型）；若缺少純散件對照，另外標示拆下套裝的總收益；兩邊移除該欄附魔及詞綴。單件比較固定原有配置；法系另有雙手對主副手的獨立整組研究。原生引擎計入已實作技能及觸發效果。研究對照，非完整 BiS。");
  if(!nativeItemTrialsPromise)nativeItemTrialsPromise=fetch("item-trials.json",{cache:"no-cache"}).then(r=>{if(!r.ok)throw Error("HTTP "+r.status);return r.json();}).then(d=>d?.format==="tomb-item-trials/1"&&d.commit===combatPresetCommit&&Array.isArray(d.trials)?d:null).catch(()=>null);
  nativeItemTrialsPromise.then(data=>{
   if(!c.isConnected)return;
@@ -1652,8 +1652,8 @@ function nativeItemTrialView(parent,id){
   if(!rows.length){c.append(node("p","尚無可用單件對照；未測不等於無收益。","gt-muted"));return;}
   for(const r of rows){
    if(![r.baseId,r.itemId].every(v=>Number.isSafeInteger(v)&&v>0))continue;
-   const d=node("details");d.append(node("summary",(gearSlotNames[r.slot]||r.slot)+"｜"+zhDisplay(r.itemName||String(r.itemId))));
-   d.append(node("p","基準 "+zhDisplay(r.baseName||String(r.baseId))+" → "+zhDisplay(r.itemName||String(r.itemId))+"；"+(r.researchCandidate?"候選台服數值待核":"候選通過取得初審")+"；基準未必可取得。"+(r.weaponTrial?(r.crossFamily?" 跨武器類型、同手別；":" 同武器類型、同手別；")+(r.specialCandidate?"特殊效果候選優先。":"一般武器對照。"):""),"gt-muted"));
+   const d=node("details");d.append(node("summary",r.layoutTrial===true?"雙手 vs 主副手｜"+zhDisplay(r.baseName)+" → "+zhDisplay(r.itemName)+" + "+zhDisplay(r.offhandName):(gearSlotNames[r.slot]||r.slot)+"｜"+zhDisplay(r.itemName||String(r.itemId))));
+   if(r.layoutTrial===true){d.append(node("p","兩組主副手皆通過取得初審；雙手："+zhDisplay(r.baseName)+"；單手："+zhDisplay(r.itemName)+"＋"+zhDisplay(r.offhandName)+"。兩組均清除主副手附魔，保留其餘裝備及循環。不作單欄位勝者或最終BiS。","gt-stat-warning"));}else d.append(node("p","基準 "+zhDisplay(r.baseName||String(r.baseId))+" → "+zhDisplay(r.itemName||String(r.itemId))+"；"+(r.researchCandidate?"候選台服數值待核":"候選通過取得初審")+"；基準未必可取得。"+(r.weaponTrial?(r.crossFamily?" 跨武器類型、同手別；":" 同武器類型、同手別；")+(r.specialCandidate?"特殊效果候選優先。":"一般武器對照。"):""),"gt-muted"));
    if(r.admittedPair===true)d.append(node("p","【現階段取得初審雙候選】兩件同部位裝備皆通過取得初審；其餘基準裝備仍可能待核。僅比較本次兩件，不代表整套 BiS。","gt-muted"));
    if(r.admittedPair===true&&r.weaponTrial===true)d.append(node("p",(r.crossFamily?"跨武器類型、同手別":"同武器類型及手別")+"的合資格對照；基準"+(r.specialControl===true?"帶特殊效果":"未標示特殊效果")+"，替換"+(r.specialCandidate===true?"帶特殊效果":"未標示特殊效果")+"。","gt-muted"));
    if(r.changedReferenceFamily===true)d.append(node("p","與原始武器類型不同；保留原天賦、循環及手別，僅為此構築的實測對照，不代表其他構築最佳。","gt-stat-warning"));
