@@ -75,7 +75,7 @@ def controlled_weapon_swap_items(player,metadata):
     if not any(x.get("id") for x in rows):return None
     return [x for x in rows if x.get("id")]
 
-def candidate_plans(request,sid,formal,research,metadata,limit=2,allow_set_loss=False,diagnostics=None,admitted_pair=False):
+def candidate_plans(request,sid,formal,research,metadata,limit=2,allow_set_loss=False,diagnostics=None,admitted_pair=False,ep=None):
     """Keep all other equipment/APL fixed; optionally study removal of one worn set piece."""
     def note(key):
         if diagnostics is not None:diagnostics[key]=diagnostics.get(key,0)+1
@@ -101,6 +101,7 @@ def candidate_plans(request,sid,formal,research,metadata,limit=2,allow_set_loss=
         if setid or d[3]:
             if not (baseline and allow_set_loss and setid>0 and d[3].strip()):return None
         return d
+    weights=ep.get("catalogWeights",{}) if isinstance(ep,dict) else {}
     plans=[]
     for pos,slot in enumerate(sets.SLOTS):
         old=sets.num(gear[pos].get("id"))
@@ -130,7 +131,9 @@ def candidate_plans(request,sid,formal,research,metadata,limit=2,allow_set_loss=
             _,first,control_detail=ranked[0];control_id=sets.num(first["id"])
             remaining=[v for v in ranked if sets.num(v[1]["id"])!=control_id]
             if not remaining:continue
-            key,x,d=min(remaining,key=lambda v:(-v[2][1],v[0][2],v[0][3]))
+            # Use matched partial EP to sample a promising formal challenger.
+            # No EP comparison with estimated/research items, no simulated win claim.
+            key,x,d=min(remaining,key=lambda v:(-sets.ep_score(v[1],weights),-v[2][1],v[0][2],v[0][3]))
         else:
             key,x,d=min(pool,key=lambda a:a[0])
         i=sets.num(x["id"])
@@ -138,6 +141,8 @@ def candidate_plans(request,sid,formal,research,metadata,limit=2,allow_set_loss=
         sets.player(control)["equipment"]["items"][pos]={"id":control_id}
         sets.player(variant)["equipment"]["items"][pos]={"id":i}
         record={"spec":sid,"slot":slot,"position":pos,"baseId":control_id,"baseName":control_detail[0],"itemId":i,"itemName":d[0],"researchCandidate":bool(key[0]),"baseIlvl":control_detail[1],"itemIlvl":d[1],"setLoss":set_loss and not admitted_pair,"removedSet":base[3] if set_loss and not admitted_pair else None,"removedSetId":setids.get(str(old)) if set_loss and not admitted_pair else None,"preservedWeaponSwap":bool(swaps),"inactiveSwapReference":not swaps and sets.batch.has_item_swap(p),"swapItemIds":sorted(swap_ids),"admittedPair":admitted_pair,"referenceItemId":old if admitted_pair else None}
+        if admitted_pair and weights:
+            record["candidateEP"]={"label":ep.get("label"),"variant":ep.get("variant"),"control":sets.ep_score(first,weights),"challenger":sets.ep_score(x,weights),"partial":True}
         # Include trinkets early because their effects are not captured by panel stats.
         plans.append(((set_loss,key[0],0 if slot=="Trinket" else 1,key[1],pos),record,control,variant))
     return [(r,a,b) for _,r,a,b in sorted(plans,key=lambda x:x[0])[:limit]]
@@ -302,7 +307,7 @@ def combination_plans(rows,requests,allowed,metadata):
         if sid not in plans or len(changes)>len(plans[sid][0]["changes"]):plans[sid]=(rec,a,b)
     return list(plans.values())
 
-def admitted_seed(request,sid,formal,metadata,trial_rows=(),research=()):
+def admitted_seed(request,sid,formal,metadata,trial_rows=(),research=(),ep=None):
     """A positional draft, not a simulated optimum. Keep unresolved slots visible."""
     req=copy.deepcopy(request);p=sets.player(req);gear=p.get("equipment",{}).get("items",[])
     if len(gear)!=17 or any(not isinstance(x,dict) for x in gear):return None
@@ -328,6 +333,7 @@ def admitted_seed(request,sid,formal,metadata,trial_rows=(),research=()):
     def compatible(pos,i):
         other={x["id"] for j,x in enumerate(gear) if j!=pos and x.get("id")}|{x["id"] for x in swaps}
         return admitted(pos,i) and i not in other and not sets.quest_choice_conflict(i,other)
+    weights=ep.get("catalogWeights",{}) if isinstance(ep,dict) else {}
     def armor_draft_options(pos,old):
         # Unlike a single-scatter trial, a positional draft may contain set
         # pieces. Their thresholds are checked in the subsequent full sim.
@@ -339,8 +345,8 @@ def admitted_seed(request,sid,formal,metadata,trial_rows=(),research=()):
             d=details.get(str(i));setid=metadata.get("setIds",{}).get(str(i))
             if not isinstance(d,list) or len(d)!=4 or type(d[1]) is not int or d[1]<=0 or not isinstance(d[3],str) or type(setid) is not int or setid<0 or bool(setid)!=bool(d[3].strip()):continue
             # Coverage draft only; item level is not a DPS prediction.
-            options.append((abs(d[1]-base[1]),-sets.num(x.get("quality")),i))
-        return [i for _,_,i in sorted(options)]
+            options.append((-sets.ep_score(x,weights),abs(d[1]-base[1]),-sets.num(x.get("quality")),i))
+        return [i for _,_,_,i in sorted(options)]
     statuses={};reasons={}
     for pos,old in enumerate(original):
         if not old:continue # empty offhand with two-hander is not a missing item
@@ -437,6 +443,13 @@ def run(cli,root,site):
             research=[x for x in r.get("items",[]) if x.get("nativeResearchOnly") is True and sets.num(x["id"]) not in allowed]
     except (OSError,ValueError,TypeError,KeyError):pass
     coverage=sets.batch.load_effect_coverage(site/"engine-effect-coverage.json")
+    ep_by_spec={};source_ep={}
+    try:
+        ep_data=read("ep-presets.json")
+        if ep_data.get("commit")==mod.COMMIT:
+            for profile in ep_data.get("profiles",[]):
+                if isinstance(profile,dict) and isinstance(profile.get("catalogWeights"),dict):ep_by_spec.setdefault(profile["spec"],[]).append(profile)
+    except (OSError,ValueError,TypeError,KeyError):pass
     jobs=[];planning=[];source_requests={}
     for n in range(1,29):
         sid="spec-"+str(n)
@@ -447,10 +460,11 @@ def run(cli,root,site):
             if c.get("spec")!=sid or c.get("scenario")!="guild-boss" or not isinstance(file,str) or not file.startswith("combat-requests/"+sid+"-") or ".." in file:continue
             try:
                 request=read(file);requests+=1;source_requests[file]=request
+                source_ep[file]=sets.profile_for(ep_by_spec,sid,c.get("label"))
                 plans=candidate_plans(request,sid,formal,research,metadata,limit=3,diagnostics=diagnostic)
                 reserve=candidate_plans(request,sid,formal,research,metadata,limit=3,allow_set_loss=True) if not plans else []
                 weapons=weapon_plans(request,sid,formal,metadata,limit=5,per_slot=2,research=[x for x in research if x.get("nativeResearchOnly") is True])
-                pairs=candidate_plans(request,sid,formal,[],metadata,limit=3,allow_set_loss=True,admitted_pair=True)
+                pairs=candidate_plans(request,sid,formal,[],metadata,limit=3,allow_set_loss=True,admitted_pair=True,ep=source_ep[file])
                 weapon_pairs=weapon_plans(request,sid,formal,metadata,limit=3,per_slot=2,admitted_pair=True,cross_family=True)
                 for row,a,b in plans+weapons+reserve+pairs+weapon_pairs:row.update(scenario="guild-boss",baseLabel=c.get("label"),sourceRequestFile=file,researchOnly=True)
                 if len(pairs)>len(best_pairs):best_pairs=pairs
@@ -528,7 +542,8 @@ def run(cli,root,site):
     best_seeds={}
     for file,req in source_requests.items():
         sid=file.split("/")[1].rsplit("-",1)[0]
-        draft=admitted_seed(req,sid,formal,metadata,[r for r in rows if r.get("sourceRequestFile")==file],research)
+        draft=admitted_seed(req,sid,formal,metadata,[r for r in rows if r.get("sourceRequestFile")==file],research,ep=source_ep.get(file))
+        if draft and source_ep.get(file):draft["candidateEPProfile"]={k:source_ep[file].get(k) for k in ("label","variant","source","omitted")}
         if not draft:continue
         draft["sourceRequestFile"]=file
         key=(draft["admitted"],-len(draft["unresolvedSwapIds"]),sum(x["status"]=="local-winner" for x in draft["slots"]))

@@ -5,6 +5,24 @@ spec=importlib.util.spec_from_file_location("item_trials",p)
 m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
 
 class Trials(unittest.TestCase):
+    def test_partial_ep_samples_lower_level_formal_challenger_and_draft(self):
+        gear=[{} for _ in range(17)];gear[0]={"id":1}
+        req={"raid":{"parties":[{"players":[{"equipment":{"items":gear},"rotation":{"type":"TypeAPL"}}]}]}}
+        meta={"items":{str(i):[1,0,0,2,0,60] for i in range(1,5)},
+              "setIds":{str(i):0 for i in range(1,5)},
+              "baselineItems":{"1":["Old",60,3,""],"2":["Control",60,3,""],"3":["High level",65,3,""],"4":["High strength",55,3,""]}}
+        def item(i,strength):
+            return {"id":i,"item_class":"Armor","slot":"Head","subclass":"Leather","source_summary":"fixture","quality":3,"allowedSpecs":["spec-1"],"strength":strength}
+        formal=[item(2,5),item(3,10),item(4,30)]
+        ep={"label":"Fixture","variant":"arms","catalogWeights":{"strength":2}}
+        self.assertEqual(m.candidate_plans(req,"spec-1",formal,[],meta,admitted_pair=True)[0][0]["itemId"],3)
+        row=m.candidate_plans(req,"spec-1",formal,[],meta,admitted_pair=True,ep=ep)[0][0]
+        self.assertEqual((row["baseId"],row["itemId"]),(2,4))
+        self.assertEqual(row["candidateEP"]["challenger"],60)
+        draft=m.admitted_seed(req,"spec-1",formal,meta,ep=ep)
+        self.assertEqual((draft["slots"][0]["id"],draft["slots"][0]["status"]),(4,"unmeasured-candidate"))
+        self.assertEqual(m.admitted_seed(req,"spec-1",formal,meta)["slots"][0]["id"],2)
+
     def test_single_slot_control(self):
         gear=[{} for _ in range(17)];gear[0]={"id":1,"enchant":7,"randomSuffix":8};gear[2]={"id":4,"enchant":9}
         req={"raid":{"parties":[{"players":[{"equipment":{"items":gear},"rotation":{"type":"TypeAPL"}}]}]}}
