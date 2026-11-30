@@ -238,4 +238,25 @@ class Trials(unittest.TestCase):
         self.assertEqual(m.sets.player(b)["equipment"]["items"][15],gear[15])
         self.assertEqual(m.weapon_plans(req,"spec-10",pool,meta,per_slot=2,admitted_pair=True,cross_family=True),[])
 
+    def test_inactive_apl_swap_is_not_an_active_equipment_swap(self):
+        gear=[{} for _ in range(17)];gear[0]={"id":1};gear[14]={"id":3}
+        rotation={"type":"TypeAPL","priorityList":[{"action":{"itemSwap":{"swapSet":"Swap1"}}}]}
+        p={"equipment":{"items":gear},"rotation":rotation}
+        req={"raid":{"parties":[{"players":[p]}]}}
+        meta={"items":{"1":[1,0,0,4,0,60],"2":[1,0,0,2,0,60],"3":[13,4,4,0,0,60],"4":[13,4,4,0,0,60]},"setIds":{"1":0,"2":0,"3":0,"4":0},"baselineItems":{"1":["Old",60,3,""],"2":["New",60,3,""],"3":["Main",60,3,""],"4":["Swap",60,3,""]}}
+        item={"id":2,"item_class":"Armor","slot":"Head","subclass":"Leather","source_summary":"fixture","allowedSpecs":["spec-3"]}
+        diag={}
+        row,a,b=m.candidate_plans(req,"spec-3",[item],[],meta,diagnostics=diag)[0]
+        self.assertTrue(row["inactiveSwapReference"]);self.assertFalse(row["preservedWeaponSwap"])
+        self.assertEqual(diag["inactive_swap_reference_preserved"],1)
+        self.assertEqual(m.sets.player(a)["rotation"],rotation)
+        self.assertEqual(m.sets.player(b)["rotation"],rotation)
+        self.assertNotIn("itemSwap",m.sets.player(b))
+        p["enableItemSwap"]=True
+        self.assertEqual(m.candidate_plans(req,"spec-3",[item],[],meta),[])
+        p["itemSwap"]={"items":[{} for _ in range(14)]+[{"id":4}]}
+        self.assertTrue(m.candidate_plans(req,"spec-3",[item],[],meta)[0][0]["preservedWeaponSwap"])
+        p["itemSwap"]={"items":[{"id":4}]}
+        self.assertEqual(m.candidate_plans(req,"spec-3",[item],[],meta),[])
+
 if __name__=="__main__":unittest.main()

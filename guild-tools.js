@@ -1607,6 +1607,7 @@ function nativeItemTrialView(parent,id){
    if(r.admittedPair===true)d.append(node("p","【現階段取得初審雙候選】兩件同部位裝備皆通過取得初審；其餘基準裝備仍可能待核。僅比較本次兩件，不代表整套 BiS。","gt-muted"));
    if(r.admittedPair===true&&r.weaponTrial===true)d.append(node("p",(r.crossFamily?"跨武器類型、同手別":"同武器類型及手別")+"的合資格對照；基準"+(r.specialControl===true?"帶特殊效果":"未標示特殊效果")+"，替換"+(r.specialCandidate===true?"帶特殊效果":"未標示特殊效果")+"。","gt-muted"));
    if(r.changedReferenceFamily===true)d.append(node("p","與原始武器類型不同；保留原天賦、循環及手別，僅為此構築的實測對照，不代表其他構築最佳。","gt-stat-warning"));
+   if(r.inactiveSwapReference===true)d.append(node("p","原始技能循環有換裝指令，但未啟用實際換裝設定；兩組完整保留指令，不當成已啟用換裝。","gt-muted"));
    if(r.preservedWeaponSwap===true)d.append(node("p","保留原始戰鬥中武器切換；僅比較未參與切換的防具。備用武器亦列入未驗證取得與缺失效果檢查，切換期間套裝門檻待核。","gt-stat-warning"));
    if(r.setLoss===true)d.append(node("p","拆套研究："+zhDisplay(r.removedSet||"未知套裝")+" 減少1件；差值包含屬性及可能失去的套裝效果，不可當作純散件屬性收益。","gt-stat-warning"));
    const a=r.control,b=r.variant,x=a?.metrics?.[metric],y=b?.metrics?.[metric];

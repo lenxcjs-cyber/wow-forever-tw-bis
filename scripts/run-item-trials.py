@@ -15,9 +15,18 @@ def controlled_weapon_swap_items(player,metadata):
     if not sets.batch.has_item_swap(player):return []
     if "item_swap" in player or "enable_item_swap" in player:return None
     swap=player.get("itemSwap")
+    # Pinned character.go only enables the swap when EnableItemSwap is
+    # true AND ItemSwap is non-nil. APL references alone do not equip items.
+    # Preserve those references exactly; do not remove or rewrite actions.
+    enabled=player.get("enableItemSwap",False)
+    if type(enabled) is not bool:return None
+    if not enabled and swap is None:return []
     if not isinstance(swap,dict) or set(swap)-{"items","prepullBonusStats"}:return None
-    rows=swap.get("items")
-    if not isinstance(rows,list) or len(rows)!=17 or any(not isinstance(x,dict) for x in rows):return None
+    rows=swap.get("items",[])
+    # The engine indexes repeated items by position; a shorter list is
+    # trailing empty slots, not a compact list of arbitrary weapon IDs.
+    if not isinstance(rows,list) or len(rows)>17 or any(not isinstance(x,dict) for x in rows):return None
+    if not enabled and not any(x.get("id") or any(x.values()) for x in rows) and not swap.get("prepullBonusStats"):return []
     index=metadata.get("items",{})
     for pos,x in enumerate(rows):
         if not x.get("id"):
@@ -40,6 +49,7 @@ def candidate_plans(request,sid,formal,research,metadata,limit=2,allow_set_loss=
     swaps=controlled_weapon_swap_items(p,metadata)
     if swaps is None:note("unsupported_item_swap");return []
     if swaps:note("preserved_weapon_swap")
+    elif sets.batch.has_item_swap(p):note("inactive_swap_reference_preserved")
     swap_ids={x["id"] for x in swaps}
     ids=[sets.num(x.get("id")) for x in gear if x.get("id")]
     if not sets.compatible_gear_ids(ids):note("duplicate_or_exclusive_baseline");return []
@@ -90,7 +100,7 @@ def candidate_plans(request,sid,formal,research,metadata,limit=2,allow_set_loss=
         control=copy.deepcopy(request);variant=copy.deepcopy(request)
         sets.player(control)["equipment"]["items"][pos]={"id":control_id}
         sets.player(variant)["equipment"]["items"][pos]={"id":i}
-        record={"spec":sid,"slot":slot,"position":pos,"baseId":control_id,"baseName":control_detail[0],"itemId":i,"itemName":d[0],"researchCandidate":bool(key[0]),"baseIlvl":control_detail[1],"itemIlvl":d[1],"setLoss":set_loss and not admitted_pair,"removedSet":base[3] if set_loss and not admitted_pair else None,"removedSetId":setids.get(str(old)) if set_loss and not admitted_pair else None,"preservedWeaponSwap":bool(swaps),"swapItemIds":sorted(swap_ids),"admittedPair":admitted_pair,"referenceItemId":old if admitted_pair else None}
+        record={"spec":sid,"slot":slot,"position":pos,"baseId":control_id,"baseName":control_detail[0],"itemId":i,"itemName":d[0],"researchCandidate":bool(key[0]),"baseIlvl":control_detail[1],"itemIlvl":d[1],"setLoss":set_loss and not admitted_pair,"removedSet":base[3] if set_loss and not admitted_pair else None,"removedSetId":setids.get(str(old)) if set_loss and not admitted_pair else None,"preservedWeaponSwap":bool(swaps),"inactiveSwapReference":not swaps and sets.batch.has_item_swap(p),"swapItemIds":sorted(swap_ids),"admittedPair":admitted_pair,"referenceItemId":old if admitted_pair else None}
         # Include trinkets early because their effects are not captured by panel stats.
         plans.append(((set_loss,key[0],0 if slot=="Trinket" else 1,key[1],pos),record,control,variant))
     return [(r,a,b) for _,r,a,b in sorted(plans,key=lambda x:x[0])[:limit]]
