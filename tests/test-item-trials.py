@@ -220,4 +220,22 @@ class Trials(unittest.TestCase):
         pool.append(item(2,"Shield","副手"))
         self.assertEqual([r["itemId"] for r,_,_ in m.weapon_plans(req,"spec-5",pool,meta)],[6])
 
+    def test_cross_family_caster_main_only_and_never_relaxes_rogue(self):
+        gear=[{} for _ in range(17)];gear[14]={"id":1};gear[15]={"id":2};gear[16]={"id":3}
+        req={"raid":{"parties":[{"players":[{"equipment":{"items":gear},"rotation":{"type":"TypeAPL"}}]}]}}
+        index={"1":[13,2,9,0,0,60],"2":[13,3,5,0,0,60],"3":[14,0,0,0,5,60],"4":[13,2,2,0,0,60],"5":[13,1,9,0,0,60],"6":[13,4,8,0,0,60],"7":[13,3,7,0,0,60]}
+        meta={"items":index,"setIds":{i:0 for i in index},"baselineItems":{i:["Item "+i,60,3,""] for i in index}}
+        def item(i,slot="主手",**kw):
+            return {"id":i,"item_class":"Weapon","allowedSpecs":["spec-19","spec-10"],"allowedWeaponPositions":{"spec-19":[slot],"spec-10":[slot]},"quality":3,**kw}
+        pool=[item(4,pinnedProcRate=1),item(5),item(6,"雙手武器"),item(7,"副手",item_class="Armor",slot_override="Shield")]
+        self.assertEqual(m.weapon_plans(req,"spec-19",pool,meta,per_slot=2,admitted_pair=True),[])
+        plans=m.weapon_plans(req,"spec-19",pool,meta,per_slot=2,admitted_pair=True,cross_family=True)
+        self.assertEqual(len(plans),1)
+        r,a,b=plans[0]
+        self.assertEqual({r["baseId"],r["itemId"]},{4,5})
+        self.assertTrue(r["crossFamily"]);self.assertTrue(r["changedReferenceFamily"])
+        self.assertEqual(m.sets.player(a)["equipment"]["items"][15],gear[15])
+        self.assertEqual(m.sets.player(b)["equipment"]["items"][15],gear[15])
+        self.assertEqual(m.weapon_plans(req,"spec-10",pool,meta,per_slot=2,admitted_pair=True,cross_family=True),[])
+
 if __name__=="__main__":unittest.main()

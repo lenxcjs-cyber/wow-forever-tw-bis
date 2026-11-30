@@ -5,6 +5,9 @@ loader=importlib.util.spec_from_file_location("set_trials",Path(__file__).with_n
 sets=importlib.util.module_from_spec(loader);loader.loader.exec_module(sets)
 mod=sets.mod
 SLOT_TYPES=[1,2,3,4,5,6,7,8,9,10,11,11,12,12]
+# Spell-centric DPS only. No relaxation for weapon-skill-dependent melee,
+# feral, hunters, tank shield mechanics, ranged weapons or relics.
+CROSS_FAMILY_SPECS={"spec-15","spec-16","spec-19","spec-20","spec-21","spec-22","spec-23","spec-24","spec-25"}
 
 def controlled_weapon_swap_items(player,metadata):
     """Pinned engine supports one swap set. Preserve it, and never change its slots.
@@ -92,7 +95,7 @@ def candidate_plans(request,sid,formal,research,metadata,limit=2,allow_set_loss=
         plans.append(((set_loss,key[0],0 if slot=="Trinket" else 1,key[1],pos),record,control,variant))
     return [(r,a,b) for _,r,a,b in sorted(plans,key=lambda x:x[0])[:limit]]
 
-def weapon_plans(request,sid,formal,metadata,limit=3,research=(),per_slot=1,admitted_pair=False):
+def weapon_plans(request,sid,formal,metadata,limit=3,research=(),per_slot=1,admitted_pair=False,cross_family=False):
     """Keep weapon family, hand configuration, rotation and all other slots fixed."""
     if not isinstance(metadata,dict):return []
     p=sets.player(request);gear=p.get("equipment",{}).get("items",[])
@@ -136,7 +139,10 @@ def weapon_plans(request,sid,formal,metadata,limit=3,research=(),per_slot=1,admi
             if not new:continue
             b,e=new
             # Same family (including dagger vs sword), legal hand, and same ranged type.
-            if position(b,pos)!=label or (a[0],a[2],a[4])!=(b[0],b[2],b[4]):continue
+            if position(b,pos)!=label:continue
+            same_family=(a[0],a[2],a[4])==(b[0],b[2],b[4])
+            caster_main_change=cross_family and sid in CROSS_FAMILY_SPECS and pos==14 and a[0]==b[0]==13 and a[2] in (1,2,3,4,6,8,9) and b[2] in (1,2,3,4,6,8,9)
+            if not same_family and not caster_main_change:continue
             # Client catalog classifies shields, held items and relics as Armor;
             # native types remain Weapon/Ranged. Require agreement on both.
             auxiliary=b[0]==13 and b[2] in (5,7) or b[0]==14 and b[4] in (6,7,8,9)
@@ -159,7 +165,9 @@ def weapon_plans(request,sid,formal,metadata,limit=3,research=(),per_slot=1,admi
             if not remaining:break
             # Prefer an effect-category contrast, then formal acquisition and
             # highest level. This is sampling, not a performance prediction.
-            other=min(remaining,key=lambda v:(v[0][1]==first[0][1],v[0][0],-v[2][1],v[0][3],v[0][4]))
+            # For admitted spell-caster trials, sample another weapon family
+            # as well as effects; still fix the original hand configuration.
+            other=min(remaining,key=lambda v:(cross_family and sid in CROSS_FAMILY_SPECS and pos==14 and index[str(v[0][4])][2]==index[str(first[0][4])][2],v[0][1]==first[0][1],v[0][0],-v[2][1],v[0][3],v[0][4]))
             chosen.append(other);unique.add(sets.num(other[1]["id"]))
         control_id=old;control_detail=d
         if admitted_pair:
@@ -172,7 +180,7 @@ def weapon_plans(request,sid,formal,metadata,limit=3,research=(),per_slot=1,admi
             control=copy.deepcopy(request);variant=copy.deepcopy(request)
             sets.player(control)["equipment"]["items"][pos]={"id":control_id}
             sets.player(variant)["equipment"]["items"][pos]={"id":i}
-            row={"spec":sid,"slot":label,"position":pos,"baseId":control_id,"baseName":control_detail[0],"itemId":i,"itemName":e[0],"researchCandidate":key[0],"baseIlvl":control_detail[1],"itemIlvl":e[1],"weaponTrial":True,"specialCandidate":not key[1],"candidateIndex":rank+1,"admittedPair":admitted_pair,"referenceItemId":old if admitted_pair else None,"specialControl":not first[0][1] if admitted_pair else None}
+            row={"spec":sid,"slot":label,"position":pos,"baseId":control_id,"baseName":control_detail[0],"itemId":i,"itemName":e[0],"researchCandidate":key[0],"baseIlvl":control_detail[1],"itemIlvl":e[1],"weaponTrial":True,"specialCandidate":not key[1],"candidateIndex":rank+1,"admittedPair":admitted_pair,"referenceItemId":old if admitted_pair else None,"specialControl":not first[0][1] if admitted_pair else None,"crossFamily":index[str(control_id)][2]!=index[str(i)][2],"changedReferenceFamily":index[str(control_id)][2]!=a[2] or index[str(i)][2]!=a[2]}
             plans.append((rank,pos,row,control,variant))
     # Give each occupied weapon position its first trial before any second.
     return [(row,a,b) for _,_,row,a,b in sorted(plans,key=lambda v:v[:2])[:limit]]
@@ -298,7 +306,7 @@ def admitted_seed(request,sid,formal,metadata,trial_rows=(),research=()):
             if pos<14:
                 options=armor_draft_options(pos,old)
             else:
-                options=[r["itemId"] for r,_,_ in weapon_plans(req,sid,list(formal_by_id.values()),metadata,limit=3) if r["position"]==pos and compatible(pos,r["itemId"])]
+                options=[r["itemId"] for r,_,_ in weapon_plans(req,sid,list(formal_by_id.values()),metadata,limit=3,cross_family=True) if r["position"]==pos and compatible(pos,r["itemId"])]
             chosen=options[0] if options else old
             statuses[pos]="unmeasured-candidate" if options else "unresolved"
             if not options:
@@ -387,7 +395,7 @@ def run(cli,root,site):
                 reserve=candidate_plans(request,sid,formal,research,metadata,limit=3,allow_set_loss=True) if not plans else []
                 weapons=weapon_plans(request,sid,formal,metadata,limit=5,per_slot=2,research=[x for x in research if x.get("nativeResearchOnly") is True])
                 pairs=candidate_plans(request,sid,formal,[],metadata,limit=3,allow_set_loss=True,admitted_pair=True)
-                weapon_pairs=weapon_plans(request,sid,formal,metadata,limit=3,per_slot=2,admitted_pair=True)
+                weapon_pairs=weapon_plans(request,sid,formal,metadata,limit=3,per_slot=2,admitted_pair=True,cross_family=True)
                 for row,a,b in plans+weapons+reserve+pairs+weapon_pairs:row.update(scenario="guild-boss",baseLabel=c.get("label"),sourceRequestFile=file,researchOnly=True)
                 if len(pairs)>len(best_pairs):best_pairs=pairs
                 if len(weapon_pairs)>len(best_weapon_pairs):best_weapon_pairs=weapon_pairs

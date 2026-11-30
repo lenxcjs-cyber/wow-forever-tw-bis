@@ -1546,7 +1546,7 @@ function nativeSetCaseCoverage(row,commit){
 let nativeSetTrialsPromise=null;
 let nativeItemTrialsPromise=null;
 function nativeItemTrialView(parent,id){
- const c=box(parent,"單件裝備原生比較","同一首領遭遇、天賦與技能循環，優先比較非套裝防具、飾品或同類型武器；若缺少純散件對照，另外標示拆下套裝的總收益；兩邊移除該欄附魔及詞綴。主副手固定原有配置，原生引擎計入已實作技能及觸發效果。研究對照，非完整 BiS。");
+ const c=box(parent,"單件裝備原生比較","同一首領遭遇、天賦與技能循環，優先比較非套裝防具、飾品或同手別武器（法系輸出另允許合法主手跨類型）；若缺少純散件對照，另外標示拆下套裝的總收益；兩邊移除該欄附魔及詞綴。主副手固定原有配置，原生引擎計入已實作技能及觸發效果。研究對照，非完整 BiS。");
  if(!nativeItemTrialsPromise)nativeItemTrialsPromise=fetch("item-trials.json",{cache:"no-cache"}).then(r=>{if(!r.ok)throw Error("HTTP "+r.status);return r.json();}).then(d=>d?.format==="tomb-item-trials/1"&&d.commit===combatPresetCommit&&Array.isArray(d.trials)?d:null).catch(()=>null);
  nativeItemTrialsPromise.then(data=>{
   if(!c.isConnected)return;
@@ -1603,9 +1603,10 @@ function nativeItemTrialView(parent,id){
   for(const r of rows){
    if(![r.baseId,r.itemId].every(v=>Number.isSafeInteger(v)&&v>0))continue;
    const d=node("details");d.append(node("summary",(gearSlotNames[r.slot]||r.slot)+"｜"+zhDisplay(r.itemName||String(r.itemId))));
-   d.append(node("p","基準 "+zhDisplay(r.baseName||String(r.baseId))+" → "+zhDisplay(r.itemName||String(r.itemId))+"；"+(r.researchCandidate?"候選台服數值待核":"候選通過取得初審")+"；基準未必可取得。"+(r.weaponTrial?" 同武器類型、同手別；"+(r.specialCandidate?"特殊效果候選優先。":"一般武器對照。"):""),"gt-muted"));
+   d.append(node("p","基準 "+zhDisplay(r.baseName||String(r.baseId))+" → "+zhDisplay(r.itemName||String(r.itemId))+"；"+(r.researchCandidate?"候選台服數值待核":"候選通過取得初審")+"；基準未必可取得。"+(r.weaponTrial?(r.crossFamily?" 跨武器類型、同手別；":" 同武器類型、同手別；")+(r.specialCandidate?"特殊效果候選優先。":"一般武器對照。"):""),"gt-muted"));
    if(r.admittedPair===true)d.append(node("p","【現階段取得初審雙候選】兩件同部位裝備皆通過取得初審；其餘基準裝備仍可能待核。僅比較本次兩件，不代表整套 BiS。","gt-muted"));
-   if(r.admittedPair===true&&r.weaponTrial===true)d.append(node("p","同武器類型及手別的合資格對照；基準"+(r.specialControl===true?"帶特殊效果":"未標示特殊效果")+"，替換"+(r.specialCandidate===true?"帶特殊效果":"未標示特殊效果")+"。","gt-muted"));
+   if(r.admittedPair===true&&r.weaponTrial===true)d.append(node("p",(r.crossFamily?"跨武器類型、同手別":"同武器類型及手別")+"的合資格對照；基準"+(r.specialControl===true?"帶特殊效果":"未標示特殊效果")+"，替換"+(r.specialCandidate===true?"帶特殊效果":"未標示特殊效果")+"。","gt-muted"));
+   if(r.changedReferenceFamily===true)d.append(node("p","與原始武器類型不同；保留原天賦、循環及手別，僅為此構築的實測對照，不代表其他構築最佳。","gt-stat-warning"));
    if(r.preservedWeaponSwap===true)d.append(node("p","保留原始戰鬥中武器切換；僅比較未參與切換的防具。備用武器亦列入未驗證取得與缺失效果檢查，切換期間套裝門檻待核。","gt-stat-warning"));
    if(r.setLoss===true)d.append(node("p","拆套研究："+zhDisplay(r.removedSet||"未知套裝")+" 減少1件；差值包含屬性及可能失去的套裝效果，不可當作純散件屬性收益。","gt-stat-warning"));
    const a=r.control,b=r.variant,x=a?.metrics?.[metric],y=b?.metrics?.[metric];
