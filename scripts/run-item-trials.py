@@ -228,7 +228,18 @@ def weapon_plans(request,sid,formal,metadata,limit=3,research=(),per_slot=1,admi
     # Give each occupied weapon position its first trial before any second.
     return [(row,a,b) for _,_,row,a,b in sorted(plans,key=lambda v:v[:2])[:limit]]
 
-def shared_pair_portfolio(portfolios):
+def pair_effect_complete(job,coverage,metadata):
+    """Predict known effect coverage on both exact request arms."""
+    if coverage is None:return False
+    for req in job[1:]:
+        player=sets.player(req)
+        swaps=controlled_weapon_swap_items(player,metadata)
+        if swaps is None or swaps:return False
+        effect=sets.set_trial_effect_coverage(player["equipment"]["items"],coverage,metadata)
+        if any(effect.get(k)!=[] for k in ("missingEffectItemIds","missingEffectEnchantIds","missingSetThresholds")):return False
+    return True
+
+def shared_pair_portfolio(portfolios,coverage=None,metadata=None):
     """Choose one original request for admitted armor/weapon pairs.
 
     Maximize distinct positions, not duplicate trials of the same slot.
@@ -238,7 +249,8 @@ def shared_pair_portfolio(portfolios):
     def rank(entry):
         file,armor,weapons=entry
         positions={job[0]["position"] for job in armor+weapons}
-        return (-len(positions),-int(bool(armor) and bool(weapons)),
+        complete={job[0]["position"] for job in armor+weapons if pair_effect_complete(job,coverage,metadata)}
+        return (-len(complete),-len(positions),-int(bool(armor) and bool(weapons)),
                 -len(armor)-len(weapons),file)
     eligible=[entry for entry in portfolios if entry[1] or entry[2]]
     return min(eligible,key=rank) if eligible else (None,[],[])
@@ -539,8 +551,11 @@ def run(cli,root,site):
                 if len(weapons)>len(best_weapons) or len(weapons)==len(best_weapons) and sum(x[0]["specialCandidate"] for x in weapons)>sum(x[0]["specialCandidate"] for x in best_weapons):best_weapons=weapons
             except (ValueError,TypeError,KeyError,OSError):continue
         if not best:best=fallback
-        pair_source,best_pairs,best_weapon_pairs=shared_pair_portfolio(pair_portfolios)
+        pair_source,best_pairs,best_weapon_pairs=shared_pair_portfolio(pair_portfolios,coverage,metadata)
         planning.append({"spec":sid,"requests":requests,"sharedPairSource":pair_source,"sharedPairPositions":sorted({j[0]["position"] for j in best_pairs+best_weapon_pairs}),"armorPlans":len(best)+len(best_pairs),"admittedPairPlans":len(best_pairs)+len(best_weapon_pairs),"admittedWeaponPairPlans":len(best_weapon_pairs),"weaponPlans":len(best_weapons)+len(best_weapon_pairs),"setLossPlans":sum(x[0].get("setLoss") is True for x in best),"rejections":diagnostic})
+        # Prefer complete-effect pairs within each family; retain incomplete research.
+        best_pairs.sort(key=lambda j:not pair_effect_complete(j,coverage,metadata))
+        best_weapon_pairs.sort(key=lambda j:not pair_effect_complete(j,coverage,metadata))
         # Interleave weapon and armor comparisons rather than crowding out either family.
         for j in range(max(len(best),len(best_weapons),len(best_pairs),len(best_weapon_pairs))):
             if j<len(best_pairs):jobs.append(best_pairs[j])

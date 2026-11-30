@@ -149,6 +149,16 @@ class Trials(unittest.TestCase):
         self.assertEqual(len(cache),before)
         self.assertEqual(sum(x[0]==3 for x in calls),2)
 
+    def test_shared_pair_portfolio_prefers_effect_complete_positions(self):
+        from unittest.mock import patch
+        def job(pos,complete):
+            return ({"position":pos,"complete":complete},None,None)
+        large=("missing",[job(0,False),job(1,False),job(2,False)],[job(14,False)])
+        small=("covered",[job(0,True)],[job(14,True)])
+        with patch.object(m,"pair_effect_complete",side_effect=lambda j,c,meta:j[0]["complete"]):
+            self.assertEqual(m.shared_pair_portfolio([large,small],{}, {})[0],"covered")
+        self.assertEqual(m.shared_pair_portfolio([large,small])[0],"missing")
+
     def test_round_robin_keeps_all_planned_jobs(self):
         a=[({"spec":"spec-1","n":i},None,None) for i in range(8)]
         b=[({"spec":"spec-2","n":i},None,None) for i in range(2)]
