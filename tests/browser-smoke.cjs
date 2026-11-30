@@ -689,12 +689,12 @@ const server=http.createServer((req,res)=>{
   assert.equal(await batchResults.getByText(/^本次固定版引擎已建模指標勝出（非實戰BiS）：測試候選。/).count(),0);
   await lab.getByRole("textbox",{name:"三遭遇批次結果 JSON"}).fill("{}");
   assert.equal(await batchResults.getByText(/^本次固定版引擎已建模指標勝出（非實戰BiS）：測試候選。/).count(),0);
-  assert.ok(await batchResults.getByText("結果資料已變更，請重新比較。",{exact:true}).isVisible());
+  assert.ok(await lab.getByText("結果資料已變更，請重新比較。",{exact:true}).isVisible());
   await lab.getByRole("button",{name:"比較三遭遇批次結果",exact:true}).click();
   assert.ok(await lab.getByText(/匯入失敗：批次結果格式/).isVisible());
   console.log("PASS: editing a batch import immediately removes stale gear rankings");
 
-  await batchResults.getByText("匯入外部或整套面板配裝",{exact:true}).click();
+  await lab.getByText("匯入外部或整套面板配裝",{exact:true}).click();
   await lab.getByLabel("匯入武器模式").selectOption("two");
   const importedGear={items:Array.from({length:17},(_,i)=>i===0?{id:123456789,enchant:22,randomSuffix:-15}:i===12?{id:13965}:i===13?{id:11815}:i===14?{id:19323}:{})};
   await lab.getByRole("textbox",{name:"匯入配裝 JSON"}).fill(JSON.stringify(importedGear));
