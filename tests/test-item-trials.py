@@ -251,6 +251,9 @@ class Trials(unittest.TestCase):
         self.assertEqual(m.candidate_plans(req,"spec-1",[item(2)],[item(3,nativeResearchOnly=True)],meta,admitted_pair=True),[])
         self.assertEqual(m.candidate_plans(req,"spec-1",[item(2),item(2)],[],meta,admitted_pair=True),[])
         self.assertEqual(m.candidate_plans(req,"spec-1",[item(1),item(2)],[],meta,admitted_pair=True)[0][0]["baseId"],1)
+        multi=m.candidate_plans(req,"spec-1",[item(1),item(2),item(3)],[],meta,admitted_pair=True,per_slot=3)
+        self.assertEqual(len(multi),2)
+        self.assertTrue(all(r["sampledIds"]==[1,2,3] and r["baseId"]==1 for r,_,_ in multi))
 
     def test_admitted_weapon_pair_keeps_family_and_hand(self):
         gear=[{} for _ in range(17)];gear[14]={"id":1,"enchant":7};gear[15]={"id":2,"enchant":9}
@@ -270,6 +273,27 @@ class Trials(unittest.TestCase):
         self.assertEqual([i for i in range(17) if ga[i]!=gb[i]],[14])
         self.assertEqual(ga[15],gear[15]);self.assertEqual(gb[15],gear[15])
         self.assertEqual(m.weapon_plans(req,"spec-10",[item(3)],meta,per_slot=2,admitted_pair=True,research=[item(5,nativeResearchOnly=True)]),[])
+
+    def test_common_control_multi_candidate_requires_all_arms_and_direct_wins(self):
+        def arm(v):
+            return {"duration":180,"iterations":1000,"metrics":{"dps":v,"dpsStdev":1},
+                    "missingEffectItemIds":[],"missingEffectEnchantIds":[],"missingSetThresholds":[]}
+        def row(i,v):
+            return {"spec":"spec-1","sourceRequestFile":"same","position":0,"referenceItemId":1,
+                    "admittedPair":True,"baseId":1,"itemId":i,"sampledIds":[1,2,3],
+                    "control":arm(100),"variant":arm(v)}
+        self.assertEqual(m.resolved_pair_rows([row(2,110)]),[])
+        for rows in ([row(2,110),row(3,120)],[row(3,120),row(2,110)]):
+            result=m.resolved_pair_rows(rows)
+            self.assertEqual(len(result),1)
+            self.assertEqual(m.measured_winner(result[0]),(3,1))
+            self.assertTrue(result[0]["sampleResolved"])
+        self.assertEqual(m.resolved_pair_rows([row(2,110),row(3,110)]),[])
+        bad=row(3,120);bad["variant"]["missingEffectItemIds"]=[3]
+        self.assertEqual(m.resolved_pair_rows([row(2,110),bad]),[])
+        bad=row(3,120);bad["control"]=arm(99)
+        self.assertEqual(m.resolved_pair_rows([row(2,110),bad]),[])
+        self.assertEqual(m.measured_winner(m.resolved_pair_rows([row(2,90),row(3,80)])[0]),(1,2))
 
     def test_combination_same_context_and_no_duplicate(self):
         gear=[{} for _ in range(17)];gear[0]={"id":1};gear[2]={"id":2};gear[3]={"id":9}

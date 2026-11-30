@@ -79,7 +79,7 @@ def controlled_weapon_swap_items(player,metadata):
     if not any(x.get("id") for x in rows):return None
     return [x for x in rows if x.get("id")]
 
-def candidate_plans(request,sid,formal,research,metadata,limit=2,allow_set_loss=False,diagnostics=None,admitted_pair=False,ep=None):
+def candidate_plans(request,sid,formal,research,metadata,limit=2,allow_set_loss=False,diagnostics=None,admitted_pair=False,ep=None,per_slot=2):
     """Keep all other equipment/APL fixed; optionally study removal of one worn set piece."""
     def note(key):
         if diagnostics is not None:diagnostics[key]=diagnostics.get(key,0)+1
@@ -137,18 +137,21 @@ def candidate_plans(request,sid,formal,research,metadata,limit=2,allow_set_loss=
             if not remaining:continue
             # Use matched partial EP to sample a promising formal challenger.
             # No EP comparison with estimated/research items, no simulated win claim.
-            key,x,d=min(remaining,key=lambda v:(-sets.ep_score(v[1],weights),-v[2][1],v[0][2],v[0][3]))
+            chosen=sorted(remaining,key=lambda v:(-sets.ep_score(v[1],weights),-v[2][1],v[0][2],v[0][3]))[:max(1,per_slot-1)]
         else:
-            key,x,d=min(pool,key=lambda a:a[0])
-        i=sets.num(x["id"])
-        control=copy.deepcopy(request);variant=copy.deepcopy(request)
-        sets.player(control)["equipment"]["items"][pos]={"id":control_id}
-        sets.player(variant)["equipment"]["items"][pos]={"id":i}
-        record={"spec":sid,"slot":slot,"position":pos,"baseId":control_id,"baseName":control_detail[0],"itemId":i,"itemName":d[0],"researchCandidate":bool(key[0]),"baseIlvl":control_detail[1],"itemIlvl":d[1],"setLoss":set_loss and not admitted_pair,"removedSet":base[3] if set_loss and not admitted_pair else None,"removedSetId":setids.get(str(old)) if set_loss and not admitted_pair else None,"preservedWeaponSwap":bool(swaps),"inactiveSwapReference":not swaps and sets.batch.has_item_swap(p),"swapItemIds":sorted(swap_ids),"admittedPair":admitted_pair,"referenceItemId":old if admitted_pair else None}
-        if admitted_pair and weights:
-            record["candidateEP"]={"label":ep.get("label"),"variant":ep.get("variant"),"control":sets.ep_score(first,weights),"challenger":sets.ep_score(x,weights),"partial":True}
-        # Include trinkets early because their effects are not captured by panel stats.
-        plans.append(((set_loss,key[0],0 if slot=="Trinket" else 1,key[1],pos),record,control,variant))
+            chosen=[min(pool,key=lambda a:a[0])]
+        sampled=sorted({control_id,*[sets.num(x["id"]) for _,x,_ in chosen]})
+        for rank,(key,x,d) in enumerate(chosen):
+            i=sets.num(x["id"])
+            control=copy.deepcopy(request);variant=copy.deepcopy(request)
+            sets.player(control)["equipment"]["items"][pos]={"id":control_id}
+            sets.player(variant)["equipment"]["items"][pos]={"id":i}
+            record={"spec":sid,"slot":slot,"position":pos,"baseId":control_id,"baseName":control_detail[0],"itemId":i,"itemName":d[0],"researchCandidate":bool(key[0]),"baseIlvl":control_detail[1],"itemIlvl":d[1],"setLoss":set_loss and not admitted_pair,"removedSet":base[3] if set_loss and not admitted_pair else None,"removedSetId":setids.get(str(old)) if set_loss and not admitted_pair else None,"preservedWeaponSwap":bool(swaps),"inactiveSwapReference":not swaps and sets.batch.has_item_swap(p),"swapItemIds":sorted(swap_ids),"admittedPair":admitted_pair,"referenceItemId":old if admitted_pair else None}
+            if admitted_pair and weights:
+                record["candidateEP"]={"label":ep.get("label"),"variant":ep.get("variant"),"control":sets.ep_score(first,weights),"challenger":sets.ep_score(x,weights),"partial":True}
+            # Include trinkets early because their effects are not captured by panel stats.
+            if admitted_pair and len(sampled)>2:record["sampledIds"]=sampled
+            plans.append(((rank,set_loss,key[0],0 if slot=="Trinket" else 1,key[1],pos),record,control,variant))
     return [(r,a,b) for _,r,a,b in sorted(plans,key=lambda x:x[0])[:limit]]
 
 def weapon_plans(request,sid,formal,metadata,limit=3,research=(),per_slot=1,admitted_pair=False,cross_family=False):
@@ -233,6 +236,7 @@ def weapon_plans(request,sid,formal,metadata,limit=3,research=(),per_slot=1,admi
             sets.player(control)["equipment"]["items"][pos]={"id":control_id}
             sets.player(variant)["equipment"]["items"][pos]={"id":i}
             row={"spec":sid,"slot":label,"position":pos,"baseId":control_id,"baseName":control_detail[0],"itemId":i,"itemName":e[0],"researchCandidate":key[0],"baseIlvl":control_detail[1],"itemIlvl":e[1],"weaponTrial":True,"specialCandidate":not key[1],"candidateIndex":rank+1,"admittedPair":admitted_pair,"referenceItemId":old if admitted_pair else None,"specialControl":not first[0][1] if admitted_pair else None,"inactiveSwapReference":sets.batch.has_item_swap(p),"crossFamily":index[str(control_id)][2]!=index[str(i)][2],"changedReferenceFamily":index[str(control_id)][2]!=a[2] or index[str(i)][2]!=a[2]}
+            if admitted_pair and len(chosen)>1:row["sampledIds"]=sorted({control_id,*[sets.num(v[1]["id"]) for v in chosen]})
             plans.append((rank,pos,row,control,variant))
     # Give each occupied weapon position its first trial before any second.
     return [(row,a,b) for _,_,row,a,b in sorted(plans,key=lambda v:v[:2])[:limit]]
@@ -368,11 +372,44 @@ def measured_winner(row):
         if any(win[k]>lose[k]+1e-8 for k in ("dtps","death")):return None
     return (row["itemId"],row["baseId"]) if delta>0 else (row["baseId"],row["itemId"])
 
+def resolved_pair_rows(rows):
+    """Resolve common-control multi-candidate samples only when every arm is measured.
+
+    The same native request, normalized slot and random seed are shared.
+    No inferred transitive win: compare the measured best directly with all
+    other sampled arms using the existing uncertainty and survival gates.
+    """
+    singles=[];groups={}
+    for row in rows:
+        if row.get("admittedPair") is not True:continue
+        if "sampledIds" not in row:singles.append(row);continue
+        key=(row.get("spec"),row.get("sourceRequestFile"),row.get("position"),row.get("referenceItemId"))
+        groups.setdefault(key,[]).append(row)
+    for (_,_,_,old),group in groups.items():
+        first=group[0];expected=first.get("sampledIds");base=first.get("baseId")
+        if not isinstance(expected,list) or len(expected)<3 or any(type(i) is not int or i<=0 for i in expected) or len(set(expected))!=len(expected) or base not in expected:continue
+        if any(r.get("error") or r.get("sampledIds")!=expected or r.get("baseId")!=base or r.get("control")!=first.get("control") for r in group):continue
+        arms={base:first.get("control")}
+        valid=True
+        for r in group:
+            i=r.get("itemId")
+            if i==base or i not in expected or i in arms and arms[i]!=r.get("variant"):valid=False;break
+            arms[i]=r.get("variant")
+        if not valid or set(arms)!=set(expected) or any(not isinstance(a,dict) for a in arms.values()):continue
+        def duel(a,b):
+            return {**first,"baseId":a,"itemId":b,"control":arms[a],"variant":arms[b]}
+        winners=[i for i in expected if all(measured_winner(duel(j,i))==(i,j) for j in expected if j!=i)]
+        if len(winners)!=1:continue
+        winner=winners[0]
+        loser=old if old in arms and old!=winner else next(i for i in expected if i!=winner)
+        singles.append({**duel(loser,winner),"sampleResolved":True})
+    return singles
+
 def combination_plans(rows,requests,allowed,metadata):
     """Combine only distinct-slot winners from the exact same original request.
     Re-simulate all winners versus all losers; never sum single-item deltas."""
     groups={}
-    for row in rows:
+    for row in resolved_pair_rows(rows):
         result=measured_winner(row)
         file=row.get("sourceRequestFile")
         if not result or file not in requests or not all(i in allowed for i in result):continue
@@ -453,6 +490,7 @@ def admitted_seed(request,sid,formal,metadata,trial_rows=(),research=(),ep=None)
             options.append((-sets.ep_score(x,weights),abs(d[1]-base[1]),-sets.num(x.get("quality")),i))
         return [i for _,_,_,i in sorted(options)]
     statuses={};reasons={}
+    trial_rows=resolved_pair_rows(trial_rows)
     for pos,old in enumerate(original):
         if not old:continue # empty offhand with two-hander is not a missing item
         current_ok=admitted(pos,old)
@@ -606,8 +644,8 @@ def run(cli,root,site):
                 plans=candidate_plans(request,sid,formal,research,metadata,limit=len(sets.SLOTS),allow_set_loss=True,diagnostics=diagnostic)
                 reserve=[]
                 weapons=weapon_plans(request,sid,formal,metadata,limit=6,per_slot=2,research=[x for x in research if x.get("nativeResearchOnly") is True])
-                pairs=candidate_plans(request,sid,formal,[],metadata,limit=len(sets.SLOTS),allow_set_loss=True,admitted_pair=True,ep=source_ep[file])
-                weapon_pairs=weapon_plans(request,sid,formal,metadata,limit=3,per_slot=2,admitted_pair=True,cross_family=True)
+                pairs=candidate_plans(request,sid,formal,[],metadata,limit=2*len(sets.SLOTS),allow_set_loss=True,admitted_pair=True,ep=source_ep[file],per_slot=3)
+                weapon_pairs=weapon_plans(request,sid,formal,metadata,limit=6,per_slot=3,admitted_pair=True,cross_family=True)
                 layout=caster_layout_plan(request,sid,formal,metadata,source_ep[file])
                 if layout:layouts.append(layout)
                 for row,a,b in plans+weapons+reserve+pairs+weapon_pairs+([layout] if layout else []):row.update(scenario="guild-boss",baseLabel=c.get("label"),sourceRequestFile=file,researchOnly=True)
