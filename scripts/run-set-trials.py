@@ -29,8 +29,8 @@ def profession_allowed(registry,player):
 def num(value,default=0):
     try:return int(value)
     except (ValueError,TypeError):return default
-def eligible(item,cls):
-    if item.get("item_class")!="Armor" or num(item.get("estimated")) or not item.get("source_summary") or num(item.get("required_level"))>60 or item.get("required_reputation") or item.get("required_skill") or item.get("required_profession"):return False
+def eligible(item,cls,allow_reputation=False):
+    if item.get("item_class")!="Armor" or num(item.get("estimated")) or not item.get("source_summary") or num(item.get("required_level"))>60 or (not allow_reputation and item.get("required_reputation")) or item.get("required_skill") or item.get("required_profession"):return False
     mask=num(item.get("class_mask"),-1)
     if mask not in (0,-1) and not mask&(1<<(CLASS_IDS[cls]-1)):return False
     sub=item.get("subclass")

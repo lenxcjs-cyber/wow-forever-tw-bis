@@ -361,6 +361,27 @@ class Trials(unittest.TestCase):
                 row[side][key]=[]
         self.assertEqual(m.measured_winner(row),(2,1))
 
+    def test_formal_reputation_armor_and_draft_eligibility(self):
+        gear=[{} for _ in range(17)];gear[0]={"id":1}
+        req={"raid":{"parties":[{"players":[{"equipment":{"items":gear},"rotation":{"type":"TypeAPL"}}]}]}}
+        index={str(i):[1,0,0,2,0,60] for i in range(1,7)}
+        meta={"items":index,"setIds":{i:0 for i in index},"baselineItems":{i:["Item "+i,60,3,""] for i in index}}
+        def item(i,**kw):return {"id":i,"item_class":"Armor","slot":"Head","subclass":"Leather","source_summary":"fixture","allowedSpecs":["spec-1"],**kw}
+        formal=[item(2,required_reputation="Exalted",budgetAdmitted=False),item(3,budgetAdmitted=True),item(4,required_skill="fixture")]
+        self.assertFalse(m.sets.eligible(formal[0],"Warrior"))
+        self.assertTrue(m.sets.eligible(formal[0],"Warrior",allow_reputation=True))
+        pair=m.candidate_plans(req,"spec-1",formal,[],meta,admitted_pair=True)[0][0]
+        self.assertEqual({pair["baseId"],pair["itemId"]},{2,3})
+        self.assertEqual(m.candidate_plans(req,"spec-1",[],[item(5,nativeResearchOnly=True,required_reputation="Exalted")],meta),[])
+        self.assertEqual(m.admitted_seed(req,"spec-1",[formal[0]],meta)["slots"][0]["id"],2)
+        self.assertEqual(m.budget_seed(req,"spec-1",formal,meta)["slots"][0]["id"],3)
+        def arm(v):return {"duration":180,"iterations":1000,"metrics":{"dps":v,"dpsStdev":1},"missingEffectItemIds":[],"missingEffectEnchantIds":[],"missingSetThresholds":[]}
+        def duel(a,b):return {"spec":"spec-1","position":0,"referenceItemId":1,"admittedPair":True,"baseId":a,"itemId":b,"control":arm(100),"variant":arm(120)}
+        pool=formal+[item(6)]
+        self.assertEqual(m.admitted_seed(req,"spec-1",pool,meta,[duel(2,3)])["slots"][0]["status"],"local-winner")
+        self.assertNotEqual(m.admitted_seed(req,"spec-1",pool,meta,[duel(2,3),duel(6,3)])["slots"][0]["status"],"local-winner")
+        self.assertNotEqual(m.admitted_seed(req,"spec-1",pool,meta,[duel(5,3)])["slots"][0]["status"],"local-winner")
+
     def test_admitted_seed_preserves_unknown_slots_and_avoids_duplicate(self):
         gear=[{} for _ in range(17)];gear[0]={"id":1,"enchant":7};gear[10]={"id":2};gear[11]={"id":3};gear[14]={"id":4}
         req={"raid":{"parties":[{"players":[{"equipment":{"items":gear},"rotation":{"type":"TypeAPL"}}]}]}}

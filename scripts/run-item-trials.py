@@ -119,7 +119,8 @@ def candidate_plans(request,sid,formal,research,metadata,limit=2,allow_set_loss=
         for tier,items in enumerate((formal,[] if admitted_pair else research)):
             for x in items:
                 i=sets.num(x.get("id"))
-                if i<=0 or (i==old and not admitted_pair) or i in blocked or sets.quest_choice_conflict(i,blocked) or sid not in x.get("allowedSpecs",[]) or not sets.slot_matches(x,slot) or not sets.eligible(x,cls):continue
+                if i<=0 or (i==old and not admitted_pair) or i in blocked or sets.quest_choice_conflict(i,blocked) or sid not in x.get("allowedSpecs",[]) or not sets.slot_matches(x,slot) or not sets.eligible(x,cls,allow_reputation=tier==0 and x.get("nativeResearchOnly") is not True):continue
+                if (x.get("nativeResearchOnly") is True)!=bool(tier):continue
                 d=row(i,pos)
                 if not d:continue
                 if tier and x.get("nativeResearchOnly") is not True:continue
@@ -426,7 +427,7 @@ def accessory_pair_plans(request,sid,formal,metadata,ep=None):
         pool={}
         for x in formal:
             i=sets.num(x.get("id"));a=index.get(str(i));detail=details.get(str(i))
-            if i<=0 or i in blocked or i in swap_ids or sets.quest_choice_conflict(i,set(blocked)|swap_ids) or x.get("nativeResearchOnly") is True or sid not in x.get("allowedSpecs",[]) or not sets.slot_matches(x,slot) or not sets.eligible({**x,"required_reputation":""},cls):continue
+            if i<=0 or i in blocked or i in swap_ids or sets.quest_choice_conflict(i,set(blocked)|swap_ids) or x.get("nativeResearchOnly") is True or sid not in x.get("allowedSpecs",[]) or not sets.slot_matches(x,slot) or not sets.eligible(x,cls,allow_reputation=True):continue
             if not isinstance(a,list) or len(a)<6 or any(type(v) is not int for v in a) or a[0]!=SLOT_TYPES[pos] or a[3]!=0 or not 0<=a[5]<=60 or a[6:] and clsid not in a[6:] or setids.get(str(i))!=0 or not isinstance(detail,list) or len(detail)!=4 or detail[3] or type(detail[1]) is not int or detail[1]<=0:continue
             pool[i]=(detail[1],sets.ep_score(x,weights),bool(x.get("pinnedProcRate") or x.get("effects")),detail[0])
         # Bound the research sample; the source pool is not an exhaustive optimum.
@@ -514,8 +515,8 @@ def admitted_seed(request,sid,formal,metadata,trial_rows=(),research=(),ep=None)
         return "雙手武器" if len(a)>1 and a[1]==4 else "主手"
     def admitted(pos,i):
         x=formal_by_id.get(i);a=index.get(str(i))
-        if not x or not isinstance(a,list) or len(a)<6 or any(type(v) is not int for v in a) or not 0<=a[5]<=60 or (a[6:] and clsid not in a[6:]):return False
-        if pos<14:return a[0]==SLOT_TYPES[pos] and 0<=a[3]<=sets.ARMOR[cls]+1 and sets.slot_matches(x,sets.SLOTS[pos])
+        if not x or sets.num(x.get("estimated")) or x.get("required_skill") or x.get("required_profession") or not isinstance(a,list) or len(a)<6 or any(type(v) is not int for v in a) or not 0<=a[5]<=60 or (a[6:] and clsid not in a[6:]):return False
+        if pos<14:return a[0]==SLOT_TYPES[pos] and 0<=a[3]<=sets.ARMOR[cls]+1 and sets.slot_matches(x,sets.SLOTS[pos]) and sets.eligible(x,cls,allow_reputation=True)
         native_label=native_weapon_slot(cls,a,pos,gear,index)
         return native_label is not None and native_label in x.get("allowedWeaponPositions",{}).get(sid,[])
     def compatible(pos,i):
@@ -529,7 +530,7 @@ def admitted_seed(request,sid,formal,metadata,trial_rows=(),research=(),ep=None)
         if not isinstance(base,list) or len(base)!=4 or type(base[1]) is not int:return []
         options=[]
         for i,x in formal_by_id.items():
-            if i==old or not compatible(pos,i) or not sets.eligible(x,cls):continue
+            if i==old or not compatible(pos,i) or not sets.eligible(x,cls,allow_reputation=True):continue
             d=details.get(str(i));setid=metadata.get("setIds",{}).get(str(i))
             if not isinstance(d,list) or len(d)!=4 or type(d[1]) is not int or d[1]<=0 or not isinstance(d[3],str) or type(setid) is not int or setid<0 or bool(setid)!=bool(d[3].strip()):continue
             # Coverage draft only; item level is not a DPS prediction.
@@ -545,9 +546,9 @@ def admitted_seed(request,sid,formal,metadata,trial_rows=(),research=(),ep=None)
         for r in trial_rows:
             if r.get("spec")!=sid or r.get("position")!=pos or r.get("referenceItemId")!=old:continue
             winner=measured_winner(r)
-            if winner and (not current_ok or old in winner) and compatible(pos,winner[0]):tested.append(winner[0])
+            if winner and all(i in formal_by_id for i in winner) and (not current_ok or old in winner) and compatible(pos,winner[0]):tested.append(winner)
         if len(set(tested))==1:
-            chosen=tested[0];statuses[pos]="local-winner"
+            chosen=tested[0][0];statuses[pos]="local-winner"
         elif current_ok:
             chosen=old;statuses[pos]="retained-admitted"
         else:
@@ -603,7 +604,8 @@ def budget_seed(request,sid,formal,metadata,trial_rows=(),ep=None):
     pool=[x for x in formal if x.get("budgetAdmitted") is True and x.get("nativeResearchOnly") is not True]
     allowed={sets.num(x.get("id")) for x in pool if sid in x.get("allowedSpecs",[])}
     if not allowed:return None # original gear alone is not a budget candidate
-    pairs=[r for r in trial_rows if r.get("baseId") in allowed and r.get("itemId") in allowed]
+    pairs=[r for r in trial_rows if r.get("baseId") in allowed and r.get("itemId") in allowed
+           and ("sampledIds" not in r or isinstance(r["sampledIds"],list) and all(i in allowed for i in r["sampledIds"]))]
     draft=admitted_seed(request,sid,pool,metadata,pairs,(),ep=ep)
     if draft is not None:draft["profile"]="budget"
     return draft
