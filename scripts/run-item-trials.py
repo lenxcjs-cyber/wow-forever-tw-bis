@@ -228,6 +228,21 @@ def weapon_plans(request,sid,formal,metadata,limit=3,research=(),per_slot=1,admi
     # Give each occupied weapon position its first trial before any second.
     return [(row,a,b) for _,_,row,a,b in sorted(plans,key=lambda v:v[:2])[:limit]]
 
+def shared_pair_portfolio(portfolios):
+    """Choose one original request for admitted armor/weapon pairs.
+
+    Maximize distinct positions, not duplicate trials of the same slot.
+    Prefer both families when coverage ties; then more sampled comparisons.
+    The stable file order is only a deterministic tie-break, not a DPS claim.
+    """
+    def rank(entry):
+        file,armor,weapons=entry
+        positions={job[0]["position"] for job in armor+weapons}
+        return (-len(positions),-int(bool(armor) and bool(weapons)),
+                -len(armor)-len(weapons),file)
+    eligible=[entry for entry in portfolios if entry[1] or entry[2]]
+    return min(eligible,key=rank) if eligible else (None,[],[])
+
 def round_robin_jobs(jobs):
     """Preserve each spec's interleaved ordering without silently truncating."""
     groups={}
@@ -454,7 +469,7 @@ def run(cli,root,site):
     for n in range(1,29):
         sid="spec-"+str(n)
         if sid in mod.HEALERS:continue
-        best=[];best_weapons=[];best_pairs=[];best_weapon_pairs=[];fallback=[];diagnostic={};requests=0
+        best=[];best_weapons=[];pair_portfolios=[];fallback=[];diagnostic={};requests=0
         for c in snapshot.get("cases",[]):
             file=c.get("requestFile")
             if c.get("spec")!=sid or c.get("scenario")!="guild-boss" or not isinstance(file,str) or not file.startswith("combat-requests/"+sid+"-") or ".." in file:continue
@@ -467,14 +482,14 @@ def run(cli,root,site):
                 pairs=candidate_plans(request,sid,formal,[],metadata,limit=3,allow_set_loss=True,admitted_pair=True,ep=source_ep[file])
                 weapon_pairs=weapon_plans(request,sid,formal,metadata,limit=3,per_slot=2,admitted_pair=True,cross_family=True)
                 for row,a,b in plans+weapons+reserve+pairs+weapon_pairs:row.update(scenario="guild-boss",baseLabel=c.get("label"),sourceRequestFile=file,researchOnly=True)
-                if len(pairs)>len(best_pairs):best_pairs=pairs
-                if len(weapon_pairs)>len(best_weapon_pairs):best_weapon_pairs=weapon_pairs
+                pair_portfolios.append((file,pairs,weapon_pairs))
                 if len(reserve)>len(fallback):fallback=reserve
                 if len(plans)>len(best) or len(plans)==len(best) and sum(not x[0]["researchCandidate"] for x in plans)>sum(not x[0]["researchCandidate"] for x in best):best=plans
                 if len(weapons)>len(best_weapons) or len(weapons)==len(best_weapons) and sum(x[0]["specialCandidate"] for x in weapons)>sum(x[0]["specialCandidate"] for x in best_weapons):best_weapons=weapons
             except (ValueError,TypeError,KeyError,OSError):continue
         if not best:best=fallback
-        planning.append({"spec":sid,"requests":requests,"armorPlans":len(best)+len(best_pairs),"admittedPairPlans":len(best_pairs)+len(best_weapon_pairs),"admittedWeaponPairPlans":len(best_weapon_pairs),"weaponPlans":len(best_weapons)+len(best_weapon_pairs),"setLossPlans":sum(x[0].get("setLoss") is True for x in best),"rejections":diagnostic})
+        pair_source,best_pairs,best_weapon_pairs=shared_pair_portfolio(pair_portfolios)
+        planning.append({"spec":sid,"requests":requests,"sharedPairSource":pair_source,"sharedPairPositions":sorted({j[0]["position"] for j in best_pairs+best_weapon_pairs}),"armorPlans":len(best)+len(best_pairs),"admittedPairPlans":len(best_pairs)+len(best_weapon_pairs),"admittedWeaponPairPlans":len(best_weapon_pairs),"weaponPlans":len(best_weapons)+len(best_weapon_pairs),"setLossPlans":sum(x[0].get("setLoss") is True for x in best),"rejections":diagnostic})
         # Interleave weapon and armor comparisons rather than crowding out either family.
         for j in range(max(len(best),len(best_weapons),len(best_pairs),len(best_weapon_pairs))):
             if j<len(best_pairs):jobs.append(best_pairs[j])

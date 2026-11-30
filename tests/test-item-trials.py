@@ -106,6 +106,21 @@ class Trials(unittest.TestCase):
         self.assertEqual(m.control_cache_key(plans[0][1],"spec-10"),m.control_cache_key(plans[-1][1],"spec-10"))
         self.assertNotEqual(m.control_cache_key(plans[0][1],"spec-10"),m.control_cache_key(plans[-1][2],"spec-10"))
 
+    def test_shared_pair_portfolio_maximizes_distinct_slots_in_one_context(self):
+        def jobs(*positions):
+            return [({"position":p},None,None) for p in positions]
+        portfolios=[("armor-only",jobs(0,1,2),[]),
+                    ("weapon-only",[],jobs(14,15,16)),
+                    ("shared",jobs(0,1),jobs(14,15)),
+                    ("duplicate",jobs(0,0,0),jobs(14,14,14))]
+        for ordered in (portfolios,list(reversed(portfolios))):
+            file,armor,weapons=m.shared_pair_portfolio(ordered)
+            self.assertEqual(file,"shared")
+            self.assertEqual([j[0]["position"] for j in armor+weapons],[0,1,14,15])
+        self.assertEqual(m.shared_pair_portfolio([("a",jobs(0,1),[]),("b",jobs(0),jobs(14))])[0],"b")
+        self.assertEqual(m.shared_pair_portfolio([("a",[],[])]),(None,[],[]))
+        self.assertEqual(m.shared_pair_portfolio([("z",jobs(0),[]),("a",jobs(0),[])])[0],"a")
+
     def test_round_robin_keeps_all_planned_jobs(self):
         a=[({"spec":"spec-1","n":i},None,None) for i in range(8)]
         b=[({"spec":"spec-2","n":i},None,None) for i in range(2)]
