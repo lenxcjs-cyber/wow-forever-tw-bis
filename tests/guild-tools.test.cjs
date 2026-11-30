@@ -2992,5 +2992,49 @@ console.log("PASS: observed pinned quest source remains conservative about phase
  assert.equal(validatedHealerNativeStats({...data,rows:[multi]},"spec-13","pin",data.build),multi);
  assert.equal(validatedHealerNativeStats({...data,rows:[{...multi,slotGaps:multi.slotGaps.slice(1)}]},"spec-13","pin",data.build),null);
  assert.equal(validatedHealerNativeStats({...data,rows:[{...multi,slotComparisons:[...multi.slotComparisons,...multi.slotComparisons]}]},"spec-13","pin",data.build),null);
+
+ const attempted={...multi,slotComparisons:[{...multi.slotComparisons[0],candidateCount:3,attemptedCount:2}]};
+ assert.equal(validatedHealerNativeStats({...data,rows:[attempted]},"spec-13","pin",data.build),attempted);
+ for(const bad of [0,4,1.5,"2",null]){
+  assert.equal(validatedHealerNativeStats({...data,rows:[{...attempted,slotComparisons:[{...attempted.slotComparisons[0],attemptedCount:bad}]}]},"spec-13","pin",data.build),null);
+ }
+ const gap={...multi,slotGaps:[{position:1,reason:"native-error",attemptedCount:5},...multi.slotGaps.slice(1)]};
+ assert.equal(validatedHealerNativeStats({...data,rows:[gap]},"spec-13","pin",data.build),gap);
+ for(const invalid of [{reason:"native-error",attemptedCount:6},{reason:"no-eligible-candidate",attemptedCount:1}]){
+  assert.equal(validatedHealerNativeStats({...data,rows:[{...gap,slotGaps:[{position:1,...invalid},...gap.slotGaps.slice(1)]}]},"spec-13","pin",data.build),null);
+ }
  console.log("PASS: native healer static stat provenance and finite values");
+}
+
+{
+ const healer=fs.readFileSync(path.join(__dirname,"..","scripts","healer-stat-research.cjs"),"utf8");
+ const a=healer.indexOf("function measureSlot("),b=healer.indexOf("const timer=setTimeout",a);
+ assert.ok(a>=0&&b>a);
+ const measureSlot=new Function("const slots=['Head'];"+healer.slice(a,b)+";return measureSlot;")();
+ const player={equipment:{items:[{id:1,enchant:9},{id:99}]}};
+ const candidates=[{id:2,name:"bad"},{id:3,name:"valid"},{id:4,name:"later"}];
+ const calls=[];
+ const result=measureSlot(player,0,1,candidates,p=>{
+  assert.deepEqual(p.equipment.items[1],{id:99});
+  assert.equal(p.equipment.items[0].enchant,undefined);
+  const id=p.equipment.items[0].id;calls.push(id);
+  if(id===2)throw Error("invalid candidate");
+  return {mana:id*100};
+ });
+ assert.equal(result.comparison.id,3);
+ assert.equal(result.comparison.candidateCount,3);
+ assert.equal(result.comparison.attemptedCount,2);
+ assert.deepEqual(calls,[1,2,3]);
+ assert.equal(player.equipment.items[0].enchant,9);
+ const gap=measureSlot(player,0,1,candidates,p=>{
+  if(p.equipment.items[0].id!==1)throw Error("invalid candidate");
+  return {mana:100};
+ },2);
+ assert.equal(gap.reason,"native-error");assert.equal(gap.attemptedCount,2);
+ assert.match(gap.detail,/2: invalid candidate/);
+ const badReference=measureSlot(player,0,1,candidates,()=>{throw Error("bad reference");});
+ assert.equal(badReference.reason,"native-error");
+ assert.match(badReference.detail,/^Reference:/);
+ assert.equal(badReference.attemptedCount,undefined);
+ console.log("PASS: healer native candidate retry preserves control, bounded attempts and reference failure");
 }
