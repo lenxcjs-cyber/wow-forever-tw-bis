@@ -566,6 +566,41 @@ def write_request_file(output_dir,spec,request):
     temp.replace(path)
     return "combat-requests/"+name
 
+# Pinned Forever ui/sim/player/classes/capabilities_auto_gen.ts and
+# ui/sim/proto/utils.ts raceToFaction, not Classic-era restrictions.
+ALLIANCE_RACES=(
+    ("RaceHuman","RaceDwarf","RaceNightElf","RaceGnome","RaceHighOrderSkyborne"),
+    ("RaceHuman","RaceDwarf"),
+    ("RaceHuman","RaceDwarf","RaceNightElf","RaceHighOrderSkyborne"),
+    ("RaceHuman","RaceDwarf","RaceNightElf","RaceGnome","RaceHighOrderSkyborne"),
+    ("RaceHuman","RaceDwarf","RaceNightElf","RaceGnome"),
+    ("RaceDwarf",),
+    ("RaceHuman","RaceGnome","RaceHighOrderSkyborne"),
+    ("RaceHuman","RaceGnome"),
+    ("RaceNightElf","RaceHighOrderSkyborne"),
+)
+RACE_ENUM={0:"RaceUnknown",1:"RaceBloodElf",2:"RaceDwarf",3:"RaceGnome",4:"RaceHuman",5:"RaceNightElf",6:"RaceOrc",7:"RaceTauren",8:"RaceTroll",9:"RaceUndead",10:"RaceHighOrderSkyborne",11:"RaceWindshaperSkyborne"}
+
+def guild_alliance_race(spec,request):
+    """Normalize the actual request before running; retain legal Alliance
+    race choices. Never treat a Horde reference's racial DPS as guild DPS."""
+    n=int(spec.split("-")[1])
+    if not 1<=n<=28:raise ValueError("Invalid guild spec")
+    # Druid has four specs; the other classes have three.
+    allowed=ALLIANCE_RACES[min(8,(n-1)//3)]
+    p=request["raid"]["parties"][0]["players"][0]
+    old=p.get("race")
+    if type(old) is int:race=RACE_ENUM.get(old)
+    elif isinstance(old,str):race=old
+    elif old is None:race="RaceUnknown"
+    else:raise ValueError("Invalid race type")
+    if race not in RACE_ENUM.values():raise ValueError("Unknown Forever race")
+    if n in (26,27):allowed=("RaceNightElf",)
+    if race in allowed:return {"original":race,"effective":race,"changed":False}
+    # Deterministic reference, not a claim of optimal racial DPS.
+    p["race"]=allowed[0]
+    return {"original":race,"effective":allowed[0],"changed":True}
+
 def validate_feral_fixed_request(spec,request):
     if spec not in ("spec-26","spec-27"):return
     p=request["raid"]["parties"][0]["players"][0]
@@ -579,6 +614,9 @@ def direct_case(cli,root,job,duration=None,output_dir=None,targets=None,scenario
     data,settings,apl,source_paths,config=direct_settings(root,cli,job)
     request=direct_request(data,duration,targets)
     if scenario is not None:request=guild_scenario(request,spec,scenario,duration)
+    race_audit=guild_alliance_race(spec,request)
+    if race_audit["changed"]:
+        config+=" 公會聯盟種族基準："+race_audit["original"]+" → "+race_audit["effective"]+"；保留原天賦及技能策略，原生引擎重新計算種族效果；不是種族最佳化。"
     validate_feral_fixed_request(spec,request)
     with tempfile.TemporaryDirectory() as tmp:
         path=Path(tmp)/"request.json"
@@ -602,7 +640,7 @@ def direct_case(cli,root,job,duration=None,output_dir=None,targets=None,scenario
     request_file=write_request_file(output_dir,spec,request) if output_dir is not None else None
     suffix=("／"+GUILD_SCENARIOS[scenario]["label"] if scenario else "")+("／"+str(duration)+"秒" if duration is not None else "")+("／"+str(targets)+"目標" if targets is not None else "")
     if scenario:config+=" 公會標準遭遇覆蓋原目標；零基礎護甲及抗性、固定時間、坦克正面／其他背面；坦克受擊為示意每2秒300（首領1000）基礎傷害。非擊殺模擬。"
-    return {"requestFile":request_file,"spec":spec,"label":label+suffix,"nominalDuration":nominal,"targetCount":len(request["encounter"]["targets"]),"scenario":scenario,"targetHealth":GUILD_SCENARIOS[scenario]["health"] if scenario else None,"targetLevel":GUILD_SCENARIOS[scenario]["level"] if scenario else None,"inFrontOfTarget":request["raid"]["parties"][0]["players"][0].get("inFrontOfTarget"),"settings":settings,"apl":apl,"configuration":config+" 名義戰鬥 "+str(nominal)+"±"+str(variation)+" 秒；"+str(len(request["encounter"]["targets"]))+" 個相同屬性目標。","comparisonGroup":group,"duration":actual,"iterations":ITERATIONS,"dps":metrics["dps"],"nativeMetrics":metrics,"nativeTargets":native_target_damage(result,request) if scenario else [],"nativeActions":direct_action_rows(result),"nativeLog":logs,"timeline":[],"sources":sources,"character":{"talents":p.get("talentsString",""),"race":p.get("race","")}}
+    return {"requestFile":request_file,"spec":spec,"label":label+suffix,"nominalDuration":nominal,"targetCount":len(request["encounter"]["targets"]),"scenario":scenario,"targetHealth":GUILD_SCENARIOS[scenario]["health"] if scenario else None,"targetLevel":GUILD_SCENARIOS[scenario]["level"] if scenario else None,"inFrontOfTarget":request["raid"]["parties"][0]["players"][0].get("inFrontOfTarget"),"settings":settings,"apl":apl,"configuration":config+" 名義戰鬥 "+str(nominal)+"±"+str(variation)+" 秒；"+str(len(request["encounter"]["targets"]))+" 個相同屬性目標。","comparisonGroup":group,"duration":actual,"iterations":ITERATIONS,"dps":metrics["dps"],"nativeMetrics":metrics,"nativeTargets":native_target_damage(result,request) if scenario else [],"nativeActions":direct_action_rows(result),"nativeLog":logs,"timeline":[],"sources":sources,"character":{"talents":p.get("talentsString",""),"race":p.get("race","")},"guildRaceAudit":race_audit}
 
 def guild_schedule(first_direct,extra_direct,siml_first,siml_extra):
     def raw_siml(entry):
@@ -740,6 +778,10 @@ def main(cli,root,output):
                 parsed,combined=parse_siml_settings(root,cli,settings,apl)
                 fallback=ensure_encounter(parsed,root)
                 template=direct_request(parsed)
+                race_audit=guild_alliance_race(spec,template)
+                if race_audit["changed"]:
+                    d["configuration"]+=" 上方 SIML 數值屬原始上游種族參考，不列公會標準 BiS；下載的聯盟範本需重新模擬。"
+                    d["guildRaceAudit"]=race_audit
                 validate_feral_fixed_request(spec,template)
                 d["templateFile"]=write_request_file(output.parent,spec,template)
                 notes=[]

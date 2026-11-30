@@ -750,5 +750,17 @@ priority:
         player["enableItemSwap"]=True
         with self.assertRaises(ValueError):mod.validate_feral_fixed_request("spec-26",req)
 
+    def test_guild_alliance_races_follow_pinned_forever_class_eligibility(self):
+        for sid,race,expected in [("spec-22","RaceOrc","RaceHuman"),("spec-16","RaceWindshaperSkyborne","RaceDwarf"),("spec-25","RaceWindshaperSkyborne","RaceNightElf"),("spec-25","RaceHighOrderSkyborne","RaceHighOrderSkyborne"),("spec-7",None,"RaceHuman"),("spec-17","RaceDwarf","RaceDwarf"),("spec-26",5,5),("spec-28","RaceTauren","RaceNightElf")]:
+            req={"raid":{"parties":[{"players":[{"race":race,"talentsString":"unchanged","rotation":{"type":"TypeAPL"}}]}]}}
+            audit=mod.guild_alliance_race(sid,req)
+            player=req["raid"]["parties"][0]["players"][0]
+            self.assertEqual(player["race"],expected)
+            self.assertEqual(player["talentsString"],"unchanged")
+            self.assertEqual(player["rotation"],{"type":"TypeAPL"})
+            self.assertEqual(audit["changed"],race!=expected)
+        req={"raid":{"parties":[{"players":[{"race":"OtherVersionRace"}]}]}}
+        with self.assertRaises(ValueError):mod.guild_alliance_race("spec-25",req)
+
 if __name__=="__main__":
     unittest.main()
