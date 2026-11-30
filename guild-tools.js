@@ -1571,7 +1571,8 @@ function nativeItemTrialView(parent,id){
     for(const x of seed.slots){if(!Number.isSafeInteger(x.id)||x.id<=0||!Object.hasOwn(names,x.status))continue;const line=node("p",(gearSlotNames[x.slot]||x.slot)+"：");line.append(link(zhDisplay(x.name||String(x.id)),"https://www.wowhead.com/forever/tw/item="+x.id),node("span","｜"+names[x.status]+(x.setName?"｜套裝："+zhDisplay(x.setName):"")+(Object.hasOwn(gaps,x.reason)?"｜"+gaps[x.reason]:"")));section.append(line);
      if(x.status==="unresolved"&&Array.isArray(x.researchAlternatives))for(const alt of x.researchAlternatives){if(alt.researchOnly!==true||!Number.isSafeInteger(alt.id)||alt.id<=0)continue;const hint=node("p","　研究替代（台服數值待核，非正式 BiS）：","gt-muted");hint.append(link(zhDisplay(alt.name||String(alt.id)),"https://www.wowhead.com/forever/tw/item="+alt.id));section.append(hint);}
     }
-    if(seed.swapPositionReview===true)section.append(node("p","原始戰鬥武器切換未改動；備用裝備手別與資格仍需驗證。","gt-stat-warning"));
+    if(seed.swapPositionReview===true)section.append(node("p","原始戰鬥武器切換未改動；備用裝備手別與資格仍需驗證。此為換裝情境研究，不得當成固定武器 BiS。","gt-stat-warning"));
+    else if(seed.inactiveSwapReference===true)section.append(node("p","固定武器研究：技能循環有預留換裝指令，但原始設定未啟用實際換裝；未修改技能循環。","gt-muted"));
     if(Array.isArray(seed.unresolvedSwapIds)&&seed.unresolvedSwapIds.length)section.append(node("p","待核備用物品："+seed.unresolvedSwapIds.join("、"),"gt-stat-warning"));
     const result=seed.comparison,a=result?.control,b=result?.variant,x=a?.metrics?.[metric],y=b?.metrics?.[metric];
     if(seed.comparisonStatus==="measured"&&Number.isFinite(x)&&x>0&&Number.isFinite(y)&&y>=0&&[a.duration,b.duration].every(v=>Number.isFinite(v)&&Math.abs(v-180)<=1e-6)&&Number.isSafeInteger(a.iterations)&&a.iterations>0&&a.iterations===b.iterations){

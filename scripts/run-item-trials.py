@@ -109,7 +109,10 @@ def weapon_plans(request,sid,formal,metadata,limit=3,research=(),per_slot=1,admi
     """Keep weapon family, hand configuration, rotation and all other slots fixed."""
     if not isinstance(metadata,dict):return []
     p=sets.player(request);gear=p.get("equipment",{}).get("items",[])
-    if len(gear)!=17 or any(not isinstance(x,dict) for x in gear) or sets.batch.has_item_swap(p):return []
+    if len(gear)!=17 or any(not isinstance(x,dict) for x in gear):return []
+    # Only compare a fixed weapon loadout. Inactive APL references do
+    # not enable swapping in the pinned engine and remain untouched.
+    if controlled_weapon_swap_items(p,metadata)!=[]:return []
     ids=[sets.num(x.get("id")) for x in gear if x.get("id")]
     if not sets.compatible_gear_ids(ids):return []
     index=metadata.get("items",{});setids=metadata.get("setIds",{});details=metadata.get("baselineItems",{})
@@ -190,7 +193,7 @@ def weapon_plans(request,sid,formal,metadata,limit=3,research=(),per_slot=1,admi
             control=copy.deepcopy(request);variant=copy.deepcopy(request)
             sets.player(control)["equipment"]["items"][pos]={"id":control_id}
             sets.player(variant)["equipment"]["items"][pos]={"id":i}
-            row={"spec":sid,"slot":label,"position":pos,"baseId":control_id,"baseName":control_detail[0],"itemId":i,"itemName":e[0],"researchCandidate":key[0],"baseIlvl":control_detail[1],"itemIlvl":e[1],"weaponTrial":True,"specialCandidate":not key[1],"candidateIndex":rank+1,"admittedPair":admitted_pair,"referenceItemId":old if admitted_pair else None,"specialControl":not first[0][1] if admitted_pair else None,"crossFamily":index[str(control_id)][2]!=index[str(i)][2],"changedReferenceFamily":index[str(control_id)][2]!=a[2] or index[str(i)][2]!=a[2]}
+            row={"spec":sid,"slot":label,"position":pos,"baseId":control_id,"baseName":control_detail[0],"itemId":i,"itemName":e[0],"researchCandidate":key[0],"baseIlvl":control_detail[1],"itemIlvl":e[1],"weaponTrial":True,"specialCandidate":not key[1],"candidateIndex":rank+1,"admittedPair":admitted_pair,"referenceItemId":old if admitted_pair else None,"specialControl":not first[0][1] if admitted_pair else None,"inactiveSwapReference":sets.batch.has_item_swap(p),"crossFamily":index[str(control_id)][2]!=index[str(i)][2],"changedReferenceFamily":index[str(control_id)][2]!=a[2] or index[str(i)][2]!=a[2]}
             plans.append((rank,pos,row,control,variant))
     # Give each occupied weapon position its first trial before any second.
     return [(row,a,b) for _,_,row,a,b in sorted(plans,key=lambda v:v[:2])[:limit]]
@@ -355,7 +358,7 @@ def admitted_seed(request,sid,formal,metadata,trial_rows=(),research=()):
     # Swap equipment isn't replaced in this draft; unknown role/position
     # eligibility must not be upgraded just because an ID is globally admitted.
     unresolved_swap=[i for i in swap_ids if i not in formal_by_id]
-    return {"spec":sid,"slots":slots,"occupied":len(slots),"admitted":sum(x["status"]!="unresolved" for x in slots),"unresolvedSwapIds":unresolved_swap,"swapPositionReview":bool(swap_ids),"researchOnly":True}
+    return {"spec":sid,"slots":slots,"occupied":len(slots),"admitted":sum(x["status"]!="unresolved" for x in slots),"unresolvedSwapIds":unresolved_swap,"swapPositionReview":bool(swap_ids),"inactiveSwapReference":not swaps and sets.batch.has_item_swap(p),"researchOnly":True}
 
 def seed_comparison_requests(original,draft):
     """Rebuild the exact draft; normalize only changed slots in both arms."""

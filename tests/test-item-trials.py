@@ -259,4 +259,22 @@ class Trials(unittest.TestCase):
         p["itemSwap"]={"items":[{"id":4}]}
         self.assertEqual(m.candidate_plans(req,"spec-3",[item],[],meta),[])
 
+    def test_fixed_weapon_trials_preserve_inactive_swap_instructions(self):
+        gear=[{} for _ in range(17)];gear[14]={"id":1,"enchant":7}
+        rotation={"type":"TypeAPL","priorityList":[{"action":{"itemSwap":{"swapSet":"Swap1"}}}]}
+        p={"equipment":{"items":gear},"rotation":rotation}
+        req={"raid":{"parties":[{"players":[p]}]}}
+        meta={"items":{str(i):[13,4,4,0,0,60] for i in range(1,4)},"setIds":{str(i):0 for i in range(1,4)},"baselineItems":{str(i):["Weapon "+str(i),60,3,""] for i in range(1,4)}}
+        item={"id":2,"item_class":"Weapon","allowedSpecs":["spec-26"],"allowedWeaponPositions":{"spec-26":["雙手武器"]}}
+        row,a,b=m.weapon_plans(req,"spec-26",[item],meta)[0]
+        self.assertTrue(row["inactiveSwapReference"])
+        self.assertEqual(m.sets.player(a)["rotation"],rotation)
+        self.assertEqual(m.sets.player(b)["rotation"],rotation)
+        self.assertEqual(m.sets.player(b)["equipment"]["items"][14],{"id":2})
+        self.assertNotIn("itemSwap",m.sets.player(b))
+        p["enableItemSwap"]=True
+        self.assertEqual(m.weapon_plans(req,"spec-26",[item],meta),[])
+        p["itemSwap"]={"items":[{} for _ in range(14)]+[{"id":3}]}
+        self.assertEqual(m.weapon_plans(req,"spec-26",[item],meta),[])
+
 if __name__=="__main__":unittest.main()
