@@ -7,7 +7,7 @@ const raw=JSON.parse(fs.readFileSync("gear-catalog.json","utf8")),snapshot=fs.ex
 if(!api.currentForeverGearCatalog(raw))throw Error("invalid or mismatched Forever client build; acquisition audit withheld");
 const normalized=api.normalizeGearCatalog(raw,snapshot);
 const specs=Array.from({length:28},(_,i)=>({id:"spec-"+(i+1)}));
-const admitted=normalized.items.filter(x=>api.catalogPlanSourceAllowed(x)).map(x=>({...x,allowedSpecs:specs.filter(spec=>!api.catalogRoleReason(spec.id,x)&&api.gearCatalogEligible(spec,x,raw.prof)).map(spec=>spec.id),allowedWeaponPositions:Object.fromEntries(specs.filter(spec=>!api.catalogRoleReason(spec.id,x)).map(spec=>[spec.id,["主手","副手","雙手武器","遠程","聖物"].filter(pos=>api.gearCatalogEligible(spec,x,raw.prof,pos))]).filter(([,positions])=>positions.length))}));
+const admitted=normalized.items.filter(x=>api.catalogPlanSourceAllowed(x)).map(x=>({...x,budgetAdmitted:api.catalogPlanSourceAllowed(x,{profile:"budget"}),allowedSpecs:specs.filter(spec=>!api.catalogRoleReason(spec.id,x)&&api.gearCatalogEligible(spec,x,raw.prof)).map(spec=>spec.id),allowedWeaponPositions:Object.fromEntries(specs.filter(spec=>!api.catalogRoleReason(spec.id,x)).map(spec=>[spec.id,["主手","副手","雙手武器","遠程","聖物"].filter(pos=>api.gearCatalogEligible(spec,x,raw.prof,pos))]).filter(([,positions])=>positions.length))}));
 fs.writeFileSync("acquisition-admitted.json",JSON.stringify({format:"tomb-acquisition-admitted/1",build:raw.meta.client_build,items:admitted})+"\n");
 const report=api.catalogAcquisitionCoverage(normalized,snapshot);
 const researchRows=api.catalogObservedResearch(normalized);

@@ -228,7 +228,7 @@ jobs:
           fi
       - name: Run controlled single-item native research trials
         continue-on-error: true
-        timeout-minutes: 9
+        timeout-minutes: 11
         run: |
           work="$RUNNER_TEMP/wowsims-presets"
           cli="$(find "$work/bin" -type f -name 'wowsimcli*' -print -quit)"

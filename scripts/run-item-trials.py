@@ -440,6 +440,15 @@ def admitted_seed(request,sid,formal,metadata,trial_rows=(),research=(),ep=None)
     unresolved_swap=[i for i in swap_ids if i not in formal_by_id]
     return {"spec":sid,"slots":slots,"occupied":len(slots),"admitted":sum(x["status"]!="unresolved" for x in slots),"unresolvedSwapIds":unresolved_swap,"swapPositionReview":bool(swap_ids),"inactiveSwapReference":not swaps and sets.batch.has_item_swap(p),"researchOnly":True}
 
+def budget_seed(request,sid,formal,metadata,trial_rows=(),ep=None):
+    """Build a separate affordable-source draft without inheriting theory-only winners."""
+    pool=[x for x in formal if x.get("budgetAdmitted") is True and x.get("nativeResearchOnly") is not True]
+    allowed={sets.num(x.get("id")) for x in pool if sid in x.get("allowedSpecs",[])}
+    pairs=[r for r in trial_rows if r.get("baseId") in allowed and r.get("itemId") in allowed]
+    draft=admitted_seed(request,sid,pool,metadata,pairs,(),ep=ep)
+    if draft is not None:draft["profile"]="budget"
+    return draft
+
 def seed_comparison_requests(original,draft):
     """Rebuild the exact draft; normalize only changed slots in both arms."""
     a=copy.deepcopy(original);b=copy.deepcopy(original)
@@ -515,10 +524,10 @@ def run(cli,root,site):
     # Round-robin specs within the shared time budget.
     jobs=round_robin_jobs(jobs)
     print("Item trial planning:",json.dumps(planning,ensure_ascii=False),flush=True)
-    rows=[];combos=[];seeds=[];combo_planned=0;start=time.monotonic();control_cache={};cache_hits=0
+    rows=[];combos=[];seeds=[];budget_seeds=[];combo_planned=0;start=time.monotonic();control_cache={};cache_hits=0
     def save(finished):
         out=site/"item-trials.json";temp=out.with_suffix(".tmp")
-        temp.write_text(json.dumps({"format":"tomb-item-trials/1","commit":mod.COMMIT,"build":build,"finished":finished,"planned":len(jobs),"planning":planning,"trials":rows,"combinationPlanned":combo_planned,"combinations":combos,"admittedSeeds":seeds},ensure_ascii=False,allow_nan=False),encoding="utf-8");temp.replace(out)
+        temp.write_text(json.dumps({"format":"tomb-item-trials/1","commit":mod.COMMIT,"build":build,"finished":finished,"planned":len(jobs),"planning":planning,"trials":rows,"combinationPlanned":combo_planned,"combinations":combos,"admittedSeeds":seeds,"budgetSeeds":budget_seeds},ensure_ascii=False,allow_nan=False),encoding="utf-8");temp.replace(out)
     def measure(req,sid,variant):
         with tempfile.TemporaryDirectory() as tmp:
             f=Path(tmp)/"request.json";f.write_text(json.dumps(req),encoding="utf-8")
@@ -604,6 +613,36 @@ def run(cli,root,site):
             draft["comparisonStatus"]="failed";result["error"]=mod.failure_kind(e)
         draft["comparison"]=result
         save(len(rows)==len(jobs))
+    # Keep the same original character, encounter and rotation as the theory
+    # draft. Only explicitly budget-admitted source records may fill slots.
+    # Old audit exports lacking the flag do not silently become budget gear.
+    deadline=480
+    if all(type(x.get("budgetAdmitted")) is bool for x in formal):
+        for theory in seeds:
+            file=theory["sourceRequestFile"];sid=theory["spec"]
+            draft=budget_seed(source_requests[file],sid,formal,metadata,
+                              [r for r in rows if r.get("sourceRequestFile")==file],source_ep.get(file))
+            if draft is None:continue
+            draft["sourceRequestFile"]=file
+            pair=seed_comparison_requests(source_requests[file],draft)
+            draft["comparisonStatus"]="not-needed" if pair is None else "pending"
+            budget_seeds.append(draft)
+        save(len(rows)==len(jobs))
+        for draft in budget_seeds:
+            if draft["comparisonStatus"]!="pending":continue
+            if time.monotonic()-start>=deadline:break
+            a,b=seed_comparison_requests(source_requests[draft["sourceRequestFile"]],draft)
+            result={}
+            try:
+                result["control"]=measure_reused(a,draft["spec"],False)
+                result["variant"]=measure_reused(b,draft["spec"],True)
+                if result["control"]["iterations"]!=result["variant"]["iterations"] or any(abs(result[k]["duration"]-180)>1e-6 for k in ("control","variant")):raise ValueError("Incomparable encounter")
+                draft["comparisonStatus"]="measured"
+            except (OSError,ValueError,TypeError,KeyError,mod.subprocess.SubprocessError) as e:
+                draft["comparisonStatus"]="failed";result["error"]=mod.failure_kind(e)
+            draft["comparison"]=result
+            save(len(rows)==len(jobs))
+    print("Budget draft comparison results:",json.dumps({"drafts":len(budget_seeds),"measured":sum(d["comparisonStatus"]=="measured" for d in budget_seeds)}),flush=True)
     print("Admitted seed comparison results:",json.dumps({"planned":seed_planned,"attempted":seed_attempted,"successful":seed_success}),flush=True)
     print("Admitted seed coverage:",json.dumps([{"spec":x["spec"],"admitted":x["admitted"],"occupied":x["occupied"],"unresolvedSwapIds":x["unresolvedSwapIds"],"researchGapSlots":sum(bool(y["researchAlternatives"]) for y in x["slots"])} for x in seeds]),flush=True)
     print("Combination trial results:",json.dumps({"planned":combo_planned,"attempted":len(combos),"successful":sum("variant" in r and not r.get("error") for r in combos)}),flush=True)

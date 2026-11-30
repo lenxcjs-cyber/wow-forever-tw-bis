@@ -251,6 +251,24 @@ class Trials(unittest.TestCase):
         self.assertEqual([(x["position"],x["id"],x["status"]) for x in draft["slots"]],[(0,5,"unmeasured-candidate"),(10,6,"unmeasured-candidate"),(11,3,"unresolved"),(14,7,"unmeasured-candidate")])
         self.assertEqual(m.sets.player(req)["equipment"]["items"][0],{"id":1,"enchant":7})
 
+    def test_budget_seed_excludes_theory_only_and_unknown_sources(self):
+        gear=[{} for _ in range(17)];gear[0]={"id":1};gear[2]={"id":5}
+        req={"raid":{"parties":[{"players":[{"equipment":{"items":gear},"rotation":{"type":"TypeAPL"}}]}]}}
+        meta={"items":{str(i):[3 if i==5 else 1,0,0,2,0,60] for i in range(1,6)},
+              "setIds":{str(i):0 for i in range(1,6)},
+              "baselineItems":{str(i):["Item "+str(i),60,3,""] for i in range(1,6)}}
+        def item(i,**kw):
+            return {"id":i,"item_class":"Armor","slot":"Shoulder" if i==5 else "Head","subclass":"Leather",
+                    "source_summary":"fixture","allowedSpecs":["spec-1"],**kw}
+        formal=[item(1,budgetAdmitted=False),item(2,budgetAdmitted=True),
+                item(3,budgetAdmitted=False),item(4),item(5,budgetAdmitted=False)]
+        draft=m.budget_seed(req,"spec-1",formal,meta)
+        self.assertEqual(draft["profile"],"budget")
+        self.assertEqual((draft["admitted"],draft["occupied"]),(1,2))
+        self.assertEqual([(s["id"],s["status"]) for s in draft["slots"]],[(2,"unmeasured-candidate"),(5,"unresolved")])
+        self.assertEqual(m.admitted_seed(req,"spec-1",formal,meta)["admitted"],2)
+        self.assertEqual(m.sets.player(req)["equipment"]["items"][0],{"id":1})
+
     def test_seed_comparison_rebuilds_exact_slots_and_preserves_other_fields(self):
         gear=[{} for _ in range(17)];gear[0]={"id":1,"enchant":7};gear[2]={"id":2,"enchant":9}
         req={"raid":{"parties":[{"players":[{"equipment":{"items":gear},"rotation":{"type":"TypeAPL"}}]}]}}
