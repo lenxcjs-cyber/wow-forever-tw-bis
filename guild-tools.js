@@ -1600,7 +1600,7 @@ function nativeItemTrialView(parent,id){
    if(seed&&Array.isArray(seed.slots)){
     const section=node("details");section.append(node("summary","當前版本逐部位研究配裝"));
     section.append(node("p","取得初審覆蓋 "+seed.admitted+"／"+seed.occupied+" 個原有裝備欄位；未測候選不代表最佳，未核實裝備仍保留作為缺口。空欄不計入分母。","gt-stat-warning"));
-    const names={"local-winner":"本部位研究對照勝出","retained-admitted":"保留已初審裝備","unmeasured-candidate":"取得初審／尚未實測","unresolved":"仍缺合資格替換"};
+    const names={"local-winner":"本部位研究對照勝出（未列已知缺失，非正式BiS）","modeled-winner":"僅已建模指標勝出（效果缺失或未核對，非正式BiS）","retained-admitted":"保留已初審裝備","unmeasured-candidate":"取得初審／尚未實測","unresolved":"仍缺合資格替換"};
     const gaps={"weapon-swap-fixed":"武器切換固定，尚未安全替換","no-controlled-weapon-replacement":"缺同配置武器替換","candidate-conflict-or-restriction":"候選受互斥或資格限制","no-admitted-slot-candidate":"缺此部位取得初審候選"};
     for(const x of seed.slots){if(!Number.isSafeInteger(x.id)||x.id<=0||!Object.hasOwn(names,x.status))continue;const line=node("p",(gearSlotNames[x.slot]||x.slot)+"：");line.append(link(zhDisplay(x.name||String(x.id)),"https://www.wowhead.com/forever/tw/item="+x.id),node("span","｜"+names[x.status]+(x.setName?"｜套裝："+zhDisplay(x.setName):"")+(Object.hasOwn(gaps,x.reason)?"｜"+gaps[x.reason]:"")));section.append(line);
      if(x.status==="unresolved"&&Array.isArray(x.researchAlternatives))for(const alt of x.researchAlternatives){if(alt.researchOnly!==true||!Number.isSafeInteger(alt.id)||alt.id<=0)continue;const hint=node("p","　研究替代（台服數值待核，非正式 BiS）：","gt-muted");hint.append(link(zhDisplay(alt.name||String(alt.id)),"https://www.wowhead.com/forever/tw/item="+alt.id));section.append(hint);}

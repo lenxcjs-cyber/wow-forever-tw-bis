@@ -326,4 +326,25 @@ class Trials(unittest.TestCase):
             self.assertEqual(len(pair),1)
         self.assertEqual(m.weapon_plans(req,"spec-1",pool,meta,cross_family=True),[])
 
+    def test_effect_status_and_draft_winner_are_not_full_bis(self):
+        gear=[{} for _ in range(17)];gear[0]={"id":1}
+        req={"raid":{"parties":[{"players":[{"equipment":{"items":gear},"rotation":{"type":"TypeAPL"}}]}]}}
+        meta={"items":{str(i):[1,0,0,2,0,60] for i in (1,2)},"setIds":{"1":0,"2":0},"baselineItems":{"1":["Old",60,3,""],"2":["New",60,3,""]}}
+        formal=[{"id":i,"item_class":"Armor","slot":"Head","subclass":"Leather","allowedSpecs":["spec-1"],"source_summary":"fixture"} for i in (1,2)]
+        def arm(dps):return {"duration":180,"iterations":1000,"metrics":{"dps":dps,"dpsStdev":1},"missingEffectItemIds":[],"missingEffectEnchantIds":[],"missingSetThresholds":[]}
+        row={"spec":"spec-1","position":0,"referenceItemId":1,"baseId":1,"itemId":2,"admittedPair":True,"control":arm(100),"variant":arm(120)}
+        self.assertEqual(m.trial_effect_status(row),"no-known-missing")
+        draft=m.admitted_seed(req,"spec-1",formal,meta,[row])
+        self.assertEqual(draft["slots"][0]["status"],"local-winner")
+        row["variant"]["missingEffectItemIds"]=[2]
+        self.assertEqual(m.trial_effect_status(row),"missing")
+        draft=m.admitted_seed(req,"spec-1",formal,meta,[row])
+        self.assertEqual(draft["slots"][0]["status"],"modeled-winner")
+        self.assertEqual(draft["slots"][0]["id"],2)
+        self.assertIsNotNone(m.seed_comparison_requests(req,draft))
+        row["variant"]["missingEffectItemIds"]=[]
+        row["variant"]["missingSetThresholds"]=None
+        self.assertEqual(m.trial_effect_status(row),"unknown")
+        self.assertEqual(m.admitted_seed(req,"spec-1",formal,meta,[row])["slots"][0]["status"],"modeled-winner")
+
 if __name__=="__main__":unittest.main()

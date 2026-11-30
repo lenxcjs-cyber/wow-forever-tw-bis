@@ -237,6 +237,17 @@ def control_cache_key(req,sid):
     # Exact request identity, including rotation, swap, encounter and seed.
     return sid,json.dumps(req,sort_keys=True,separators=(",",":"),allow_nan=False)
 
+def trial_effect_status(row):
+    """A complete empty missing-effect list is not proof of live parity."""
+    missing=False;unknown=False
+    for arm in ("control","variant"):
+        coverage=row.get(arm,{})
+        for key in ("missingEffectItemIds","missingEffectEnchantIds","missingSetThresholds"):
+            value=coverage.get(key)
+            if not isinstance(value,list):unknown=True
+            elif value:missing=True
+    return "missing" if missing else "unknown" if unknown else "no-known-missing"
+
 def measured_winner(row):
     """Only select a local winner beyond conservative sampling uncertainty."""
     if row.get("error") or row.get("admittedPair") is not True:return None
@@ -338,9 +349,11 @@ def admitted_seed(request,sid,formal,metadata,trial_rows=(),research=()):
         for r in trial_rows:
             if r.get("spec")!=sid or r.get("position")!=pos or r.get("referenceItemId")!=old:continue
             winner=measured_winner(r)
-            if winner and (not current_ok or old in winner) and compatible(pos,winner[0]):tested.append(winner[0])
-        if len(set(tested))==1:
-            chosen=tested[0];statuses[pos]="local-winner"
+            if winner and (not current_ok or old in winner) and compatible(pos,winner[0]):
+                tested.append((winner[0],trial_effect_status(r)))
+        if len({i for i,_ in tested})==1:
+            chosen=tested[0][0]
+            statuses[pos]="local-winner" if any(q=="no-known-missing" for _,q in tested) else "modeled-winner"
         elif current_ok:
             chosen=old;statuses[pos]="retained-admitted"
         else:
@@ -404,7 +417,7 @@ def seed_comparison_requests(original,draft):
         old=ga[pos].get("id",0)
         if old!=slot["originalId"]:return None
         if old!=i:
-            if slot["status"] not in ("local-winner","unmeasured-candidate"):return None
+            if slot["status"] not in ("local-winner","modeled-winner","unmeasured-candidate"):return None
             ga[pos]={"id":old};gb[pos]={"id":i};changes+=1
     if seen!={pos for pos,x in enumerate(ga) if x.get("id")}:return None
     if not changes or not all(sets.compatible_gear_ids([x["id"] for x in gear if x.get("id")]) for gear in (ga,gb)):return None
@@ -519,7 +532,7 @@ def run(cli,root,site):
         draft=admitted_seed(req,sid,formal,metadata,[r for r in rows if r.get("sourceRequestFile")==file],research)
         if not draft:continue
         draft["sourceRequestFile"]=file
-        key=(draft["admitted"],-len(draft["unresolvedSwapIds"]),sum(x["status"]=="local-winner" for x in draft["slots"]))
+        key=(draft["admitted"],-len(draft["unresolvedSwapIds"]),sum(x["status"]=="local-winner" for x in draft["slots"]),sum(x["status"]=="modeled-winner" for x in draft["slots"]))
         if sid not in best_seeds or key>best_seeds[sid][0]:best_seeds[sid]=(key,draft)
     seeds.extend(x[1] for x in best_seeds.values());save(len(rows)==len(jobs))
     # A separate bounded phase measures the actual complete research draft.
@@ -547,7 +560,7 @@ def run(cli,root,site):
         draft["comparison"]=result
         save(len(rows)==len(jobs))
     print("Admitted seed comparison results:",json.dumps({"planned":seed_planned,"attempted":seed_attempted,"successful":seed_success}),flush=True)
-    print("Admitted seed coverage:",json.dumps([{"spec":x["spec"],"admitted":x["admitted"],"occupied":x["occupied"],"unresolvedSwapIds":x["unresolvedSwapIds"],"researchGapSlots":sum(bool(y["researchAlternatives"]) for y in x["slots"])} for x in seeds]),flush=True)
+    print("Admitted seed coverage:",json.dumps([{"spec":x["spec"],"admitted":x["admitted"],"occupied":x["occupied"],"unresolvedSwapIds":x["unresolvedSwapIds"],"researchGapSlots":sum(bool(y["researchAlternatives"]) for y in x["slots"]),"modeledWinnerSlots":sum(y["status"]=="modeled-winner" for y in x["slots"]),"noKnownMissingWinnerSlots":sum(y["status"]=="local-winner" for y in x["slots"])} for x in seeds]),flush=True)
     print("Combination trial results:",json.dumps({"planned":combo_planned,"attempted":len(combos),"successful":sum("variant" in r and not r.get("error") for r in combos)}),flush=True)
     print("Item trial results:",json.dumps({"planned":len(jobs),"success":sum("variant" in r and not r.get("error") for r in rows),"failed":sum(bool(r.get("error")) for r in rows),"attempted":len(rows),"reusedControls":cache_hits,"admittedPairSuccess":sum(r.get("admittedPair") is True and "variant" in r and not r.get("error") for r in rows),"admittedWeaponPairSuccess":sum(r.get("admittedPair") is True and r.get("weaponTrial") is True and "variant" in r and not r.get("error") for r in rows),"weaponPlanned":sum(j[0].get("weaponTrial") is True for j in jobs),"weaponSuccess":sum(r.get("weaponTrial") is True and "variant" in r and not r.get("error") for r in rows),"weaponSpecs":sorted({r["spec"] for r in rows if r.get("weaponTrial") is True and "variant" in r and not r.get("error")})}),flush=True)
 
