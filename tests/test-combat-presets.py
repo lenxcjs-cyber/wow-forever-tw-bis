@@ -713,6 +713,34 @@ class PresetTests(unittest.TestCase):
         self.assertEqual(sets.profile_for(profiles,"spec-2","狂怒／雙持")["variant"],"fury")
         self.assertIsNone(sets.profile_for(profiles,"spec-19","秘法"))
 
+    def test_set_trials_preserve_inactive_swap_references(self):
+        loader=importlib.util.spec_from_file_location("set_trials",SCRIPT.with_name("run-set-trials.py"))
+        sets=importlib.util.module_from_spec(loader);loader.loader.exec_module(sets)
+        def item(i,slot,name=""):
+            return {"id":i,"slot":slot,"item_class":"Armor","subclass":"Plate","item_set":name,
+                    "source_summary":"fixture","item_level":60,"quality":3,"required_level":60}
+        items=[item(1,"Head","Fixture"),item(2,"Shoulder","Fixture"),item(3,"Head"),item(4,"Shoulder")]
+        gear=[{} for _ in range(17)];gear[0]={"id":1};gear[2]={"id":2}
+        rotation={"type":"TypeAPL","priorityList":[{"action":{"itemSwap":{"swapSet":"Swap1"}}}]}
+        p={"equipment":{"items":gear},"rotation":rotation}
+        req={"raid":{"parties":[{"players":[p]}]}}
+        registry=[{"name":"Fixture","bonuses":[{"pieces":2}]}]
+        plan=sets.set_plan(req,"spec-1",items,registry)
+        self.assertIsNotNone(plan)
+        for count,variant in plan["cases"]:
+            self.assertEqual(sets.player(variant)["rotation"],rotation)
+            self.assertNotIn("itemSwap",sets.player(variant))
+        p["itemSwap"]={"items":[{} for _ in range(17)]}
+        self.assertIsNotNone(sets.set_plan(req,"spec-1",items,registry))
+        p["enableItemSwap"]=True
+        self.assertIsNone(sets.set_plan(req,"spec-1",items,registry))
+        p["enableItemSwap"]=False;p["itemSwap"]["items"][14]={"id":7}
+        self.assertIsNone(sets.set_plan(req,"spec-1",items,registry))
+        p["itemSwap"]={"unexpected":True}
+        self.assertIsNone(sets.set_plan(req,"spec-1",items,registry))
+        p["itemSwap"]=None
+        self.assertIsNotNone(sets.set_plan(req,"spec-1",items,registry))
+
     def test_feral_fixed_apl_removes_only_mcp_swap_strategy(self):
         raw="""siml 1
 spec feral_cat_druid

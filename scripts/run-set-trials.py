@@ -130,11 +130,26 @@ def slot_candidates(index,slot,subclass,cross_armor=False):
         return [x for armor in ARMOR_ORDER for x in index.get((slot,armor),[])]
     return index.get((slot,subclass),[])
 
+def fixed_set_trial_loadout(p):
+    """Pinned engine requires enableItemSwap and a swap set for actual swapping.
+    Allow inert APL references only; reject nonempty/unknown swap configurations.
+    """
+    if "item_swap" in p or "enable_item_swap" in p:return False
+    enabled=p.get("enableItemSwap",False)
+    if type(enabled) is not bool or enabled:return False
+    swap=p.get("itemSwap")
+    if swap is None:return True
+    if not isinstance(swap,dict) or set(swap)-{"items","prepullBonusStats"}:return False
+    rows=swap.get("items",[])
+    return (isinstance(rows,list) and len(rows)<=17
+            and all(isinstance(x,dict) and not any(x.values()) for x in rows)
+            and not swap.get("prepullBonusStats"))
+
 def set_plan(request,spec_id,items,registry,excluded=(),prepared=None,ep=None,diagnostics=None,worn_research=False,research_pool=False):
     def note(reason):
         if diagnostics is not None:diagnostics[reason]=diagnostics.get(reason,0)+1
     p=player(request);gear=p.get("equipment",{}).get("items",[])
-    if len(gear)!=17 or p.get("enableItemSwap") or any(x.get("id") for x in p.get("itemSwap",{}).get("items",[]) if isinstance(x,dict)) or '"itemSwap":' in json.dumps(p.get("rotation",{})):
+    if len(gear)!=17 or not fixed_set_trial_loadout(p):
         note("unsupported_equipment_or_swap");return None
     initial_ids=[num(x.get("id")) for x in gear if x.get("id")]
     if not compatible_gear_ids(initial_ids):
@@ -240,8 +255,7 @@ def set_plan(request,spec_id,items,registry,excluded=(),prepared=None,ep=None,di
         possible=[n for n in thresholds if n<=len(positions)]
         if not possible:
             note("no_reachable_set_threshold");continue
-        swapped=p.get("itemSwap",{}).get("items",[])
-        if any(i<len(swapped) and swapped[i].get("id") for i,_,_,_ in positions):continue
+        # Fixed-loadout gate above ensures no alternate equipment is active.
         positions.sort(key=lambda x:(x[3],x[0]))
         cases=[]
         # Prioritize registered thresholds, then adjacent pre-threshold counts.
