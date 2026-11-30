@@ -27,6 +27,12 @@ go run "$root/gt_export_engine_items.go" > "$tmp/items.json"
 rm "$root/gt_export_engine_items.go"
 # Verify a real engine call before exposing the ready manifest.
 node "$site/tests/wasm-engine-smoke.cjs" "$tmp" "$site"
+# Separate stat-only evidence; never block the verified DPS engine on a healer fixture.
+rm -f "$site/healer-stat-research.json"
+if ! node "$site/scripts/healer-stat-research.cjs" "$tmp" "$site" "$root/../wowsims-presets/source"; then
+  rm -f "$site/healer-stat-research.json"
+  echo "::warning::Healer native stat evidence unavailable."
+fi
 gzip -9 -n "$tmp/lib.wasm"
 python3 - "$tmp" "$commit" <<'PY'
 import hashlib,json,sys
