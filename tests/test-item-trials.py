@@ -277,4 +277,33 @@ class Trials(unittest.TestCase):
         p["itemSwap"]={"items":[{} for _ in range(14)]+[{"id":3}]}
         self.assertEqual(m.weapon_plans(req,"spec-26",[item],meta),[])
 
+    def test_native_weapon_capabilities_reject_false_catalog_flags(self):
+        gear=[{} for _ in range(17)];gear[14]={"id":1};gear[15]={"id":2}
+        index={"1":[13,2,9,0,0,60],"2":[13,3,5,0,0,60]}
+        cases=[
+            ("Hunter",[14,0,0,0,4,60],16,None),
+            ("Warrior",[14,0,0,0,4,60],16,"遠程"),
+            ("Druid",[14,0,0,0,6,60],16,"聖物"),
+            ("Priest",[14,0,0,0,6,60],16,None),
+            ("Shaman",[13,2,1,0,0,60],15,None),
+            ("Rogue",[13,2,1,0,0,60],15,"副手"),
+            ("Mage",[13,3,7,0,0,60],15,None),
+            ("Mage",[13,3,5,0,0,60],15,"副手"),
+            ("Druid",[13,2,6,0,0,60],14,None),
+            ("Rogue",[13,4,9,0,0,60],14,None),
+        ]
+        for cls,a,pos,expected in cases:
+            self.assertEqual(m.native_weapon_slot(cls,a,pos,gear,index),expected,(cls,a,pos))
+        gear[15]={}
+        self.assertEqual(m.native_weapon_slot("Druid",[13,4,6,0,0,60],14,gear,index),"雙手武器")
+        self.assertIsNone(m.native_weapon_slot("Rogue",[13,4,9,0,0,60],14,gear,index))
+        gear[14]={"id":1};gear[16]={"id":3}
+        index.update({"3":[14,0,0,0,4,60],"4":[14,0,0,0,4,60]})
+        meta={"items":index,"setIds":{i:0 for i in index},"baselineItems":{i:["Item "+i,60,3,""] for i in index}}
+        req={"raid":{"parties":[{"players":[{"equipment":{"items":gear},"rotation":{"type":"TypeAPL"}}]}]}}
+        bad={"id":4,"item_class":"Weapon","allowedSpecs":["spec-7"],"allowedWeaponPositions":{"spec-7":["遠程"]}}
+        self.assertEqual(m.weapon_plans(req,"spec-7",[bad],meta),[])
+        draft=m.admitted_seed(req,"spec-7",[bad],meta)
+        self.assertEqual(draft["admitted"],0)
+
 if __name__=="__main__":unittest.main()

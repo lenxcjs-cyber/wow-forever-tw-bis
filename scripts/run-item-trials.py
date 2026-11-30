@@ -9,6 +9,43 @@ SLOT_TYPES=[1,2,3,4,5,6,7,8,9,10,11,11,12,12]
 # feral, hunters, tank shield mechanics, ranged weapons or relics.
 CROSS_FAMILY_SPECS={"spec-15","spec-16","spec-19","spec-20","spec-21","spec-22","spec-23","spec-24","spec-25"}
 
+# Pinned Forever CLASS_WEAPON_TYPES, CLASS_RANGED_WEAPON_TYPES and
+# SPEC_CAN_DUAL_WIELD, using proto/common.proto numeric enumerations.
+NATIVE_WEAPONS={
+    "Warrior":({1,2,3,4,5,6,7,8,9},{1,4,6,8,9}),
+    "Paladin":({1,4,5,6,7,9},{1,4,6,9}),
+    "Hunter":({1,2,3,6,8,9},{1,6,8,9}),
+    "Rogue":({1,2,3,4,5,9},set()),
+    "Priest":({2,4,5,8},{8}),
+    "Shaman":({1,2,3,4,5,7,8},{1,4,8}),
+    "Mage":({2,5,8,9},{8}),
+    "Warlock":({2,5,8,9},{8}),
+    "Druid":({2,3,4,5,6,8},{4,6,8}),
+}
+NATIVE_RANGED={"Warrior":{1,2,3,4},"Paladin":{7},"Hunter":{1,2,3},"Rogue":{1,2,3,4},"Priest":{5},"Shaman":{8},"Mage":{5},"Warlock":{5},"Druid":{6}}
+
+def native_weapon_slot(cls,a,pos,gear,index):
+    """Independent native family and hand check, even if catalog flags lie."""
+    if not isinstance(a,list) or len(a)<6 or any(type(v) is not int for v in a):return None
+    kind,hand,weapon,_,ranged,_=a[:6]
+    if pos==16:
+        if kind!=14 or ranged not in NATIVE_RANGED.get(cls,set()):return None
+        return "遠程" if ranged<=5 else "聖物"
+    if pos not in (14,15) or kind!=13 or weapon not in NATIVE_WEAPONS[cls][0]:return None
+    # Staves and polearms require two hands; dual wield requires the
+    # spec capability, not just a generic one-hand item.
+    if hand==4 and weapon not in NATIVE_WEAPONS[cls][1]:return None
+    if weapon in (6,8) and hand!=4:return None
+    if pos==14:
+        if weapon in (5,7):return None
+        if hand==4 and not gear[15].get("id"):return "雙手武器"
+        if hand in (1,2):return "主手"
+    if pos==15 and hand in (2,3):
+        if weapon not in (5,7) and cls not in ("Warrior","Hunter","Rogue"):return None
+        main=index.get(str(gear[14].get("id",0)))
+        if isinstance(main,list) and len(main)>=3 and main[0]==13 and main[1] in (1,2) and main[2] not in (5,7):return "副手"
+    return None
+
 def controlled_weapon_swap_items(player,metadata):
     """Pinned engine supports one swap set. Preserve it, and never change its slots.
     Only weapon-slot swaps are admitted for armor trials; unknown shapes fail closed."""
@@ -124,19 +161,7 @@ def weapon_plans(request,sid,formal,metadata,limit=3,research=(),per_slot=1,admi
         if setids.get(str(i))!=0 or not isinstance(d,list) or len(d)!=4 or d[3] or type(d[1]) is not int or d[1]<=0:return None
         return a,d
     def position(a,pos):
-        kind,hand,weapon,_,ranged,_=a[:6]
-        if pos==16:
-            if kind!=14:return None
-            return "遠程" if ranged in (1,2,3,4,5) else "聖物" if ranged in (6,7,8,9) else None
-        if kind!=13 or weapon not in (1,2,3,4,5,6,7,8,9):return None
-        if weapon in (5,7) and pos!=15:return None
-        if pos==14:
-            if hand==4 and not gear[15].get("id"):return "雙手武器"
-            if hand in (1,2):return "主手"
-        if pos==15 and hand in (2,3):
-            main=index.get(str(gear[14].get("id",0)))
-            if isinstance(main,list) and len(main)>=3 and main[0]==13 and main[1] in (1,2):return "副手"
-        return None
+        return native_weapon_slot(cls,a,pos,gear,index)
     plans=[]
     for pos in (14,15,16):
         old=sets.num(gear[pos].get("id"));base=data(old)
@@ -282,7 +307,8 @@ def admitted_seed(request,sid,formal,metadata,trial_rows=(),research=()):
         x=formal_by_id.get(i);a=index.get(str(i))
         if not x or not isinstance(a,list) or len(a)<6 or any(type(v) is not int for v in a) or not 0<=a[5]<=60 or (a[6:] and clsid not in a[6:]):return False
         if pos<14:return a[0]==SLOT_TYPES[pos] and 0<=a[3]<=sets.ARMOR[cls]+1 and sets.slot_matches(x,sets.SLOTS[pos])
-        return a[0]==(14 if pos==16 else 13) and label(pos,i) in x.get("allowedWeaponPositions",{}).get(sid,[])
+        native_label=native_weapon_slot(cls,a,pos,gear,index)
+        return native_label is not None and native_label in x.get("allowedWeaponPositions",{}).get(sid,[])
     def compatible(pos,i):
         other={x["id"] for j,x in enumerate(gear) if j!=pos and x.get("id")}|{x["id"] for x in swaps}
         return admitted(pos,i) and i not in other and not sets.quest_choice_conflict(i,other)
@@ -344,6 +370,7 @@ def admitted_seed(request,sid,formal,metadata,trial_rows=(),research=()):
                 if a[0]!=SLOT_TYPES[pos] or not 0<=a[3]<=sets.ARMOR[cls]+1 or not sets.slot_matches(x,sets.SLOTS[pos]) or not sets.eligible(x,cls):continue
             else:
                 if swaps or a[0]!=old_meta[0] or a[2]!=old_meta[2] or a[4]!=old_meta[4] or label(pos,old) not in x.get("allowedWeaponPositions",{}).get(sid,[]):continue
+                if native_weapon_slot(cls,a,pos,gear,index)!=label(pos,old):continue
                 if pos==14 and (a[1]==4)!=(old_meta[1]==4):continue
                 if pos==14 and a[1] not in (1,2,4) or pos==15 and a[1] not in (2,3):continue
             candidates.append((abs(d[1]-old_detail[1]),-sets.num(x.get("quality")),i,d[0]))
