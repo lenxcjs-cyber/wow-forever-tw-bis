@@ -122,6 +122,23 @@ def item_progress(data, pinned, catalog_build, sid):
             out.update(draftMeasured=int(done), draftEffectComplete=int(done and complete(comparison)))
     return out
 
+def budget_progress(data,pinned,build,sid):
+    out=dict.fromkeys(("budgetDraftAdmitted","budgetDraftOccupied","budgetDraftStatus","budgetDirectStatus"))
+    if data.get("format")!="tomb-item-trials/1" or data.get("commit")!=pinned or not isinstance(build,str) or data.get("build")!=build:return out
+    seeds=data.get("budgetSeeds");blockers=data.get("budgetBlockers")
+    matching=[x for x in seeds if isinstance(x,dict) and x.get("spec")==sid and x.get("profile")=="budget"] if isinstance(seeds,list) else []
+    if len(matching)==1:
+        seed=matching[0];a,b=seed.get("admitted"),seed.get("occupied")
+        if type(a) is int and type(b) is int and 0<a<=b<=17:
+            out.update(budgetDraftAdmitted=a,budgetDraftOccupied=b)
+            for field,key in (("budgetDraftStatus","comparisonStatus"),("budgetDirectStatus","profileComparisonStatus")):
+                if seed.get(key) in ("measured","pending","failed","not-needed"):out[field]=seed[key]
+    elif not matching and isinstance(blockers,list):
+        hits=[x for x in blockers if isinstance(x,dict) and x.get("spec")==sid]
+        if len(hits)==1 and hits[0].get("reason") in ("no-eligible-budget-position","budget-source-audit-missing"):
+            out["budgetDraftStatus"]=hits[0]["reason"]
+    return out
+
 def bis_progress(root, pinned, catalog_build, presets, sets, trials):
     """Report evidence coverage, never claim that a reference is final BiS."""
     refs = read(root, "bis-reference-sets.json")
@@ -172,6 +189,7 @@ def bis_progress(root, pinned, catalog_build, presets, sets, trials):
                              for key in ("guild-50k","guild-boss","guild-5x50k")},
             "setComparisons":result_coverage({},sets,own_trials,pinned)["setTrialComparisons"],
             **item_progress(item_trials, pinned, catalog_build, sid),
+            **budget_progress(item_trials,pinned,catalog_build,sid),
             "finalBisVerified":False})
     return {"scope":"Evidence coverage only; not verified final BiS", "specs":result}
 

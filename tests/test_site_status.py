@@ -157,6 +157,17 @@ class BuildStatus(unittest.TestCase):
             (root/"item-trials.json").write_text(json.dumps(data))
             self.assertEqual(status.build(root,SHA,"123",True)["bisProgress"]["specs"][0]["itemEffectComplete"],1)
 
+    def test_budget_progress_distinguishes_blocked_and_missing(self):
+        data={"format":"tomb-item-trials/1","commit":PIN,"build":"fixture",
+              "budgetSeeds":[{"spec":"spec-1","profile":"budget","admitted":3,"occupied":16,
+                              "comparisonStatus":"pending","profileComparisonStatus":"pending"}],
+              "budgetBlockers":[{"spec":"spec-2","reason":"no-eligible-budget-position"}]}
+        a=status.budget_progress(data,PIN,"fixture","spec-1")
+        self.assertEqual((a["budgetDraftAdmitted"],a["budgetDraftStatus"]),(3,"pending"))
+        self.assertEqual(status.budget_progress(data,PIN,"fixture","spec-2")["budgetDraftStatus"],"no-eligible-budget-position")
+        self.assertIsNone(status.budget_progress(data,PIN,"stale","spec-2")["budgetDraftStatus"])
+        self.assertIsNone(status.budget_progress(data,PIN,"fixture","spec-3")["budgetDraftStatus"])
+
     def test_invalid_provenance(self):
         for sha, run in (("wrong","123"), (SHA,"a"), (SHA,"../123")):
             with self.assertRaises(ValueError):

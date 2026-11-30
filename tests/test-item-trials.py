@@ -266,6 +266,7 @@ class Trials(unittest.TestCase):
         self.assertEqual(draft["profile"],"budget")
         self.assertEqual((draft["admitted"],draft["occupied"]),(1,2))
         self.assertEqual([(s["id"],s["status"]) for s in draft["slots"]],[(2,"unmeasured-candidate"),(5,"unresolved")])
+        self.assertIsNone(m.budget_seed(req,"spec-1",[x for x in formal if x.get("budgetAdmitted") is not True],meta))
         self.assertEqual(m.admitted_seed(req,"spec-1",formal,meta)["admitted"],2)
         self.assertEqual(m.sets.player(req)["equipment"]["items"][0],{"id":1})
 

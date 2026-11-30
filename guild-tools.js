@@ -342,7 +342,7 @@ function releaseBisRows(data){
  const n=v=>Number.isSafeInteger(v)&&v>=0?v:null;
  if(!rows.every(r=>r&&/^spec-(?:[1-9]|1[0-9]|2[0-8])$/.test(r.spec)))return [];
  return rows.slice().sort((a,b)=>Number(a.spec.slice(5))-Number(b.spec.slice(5))).map(r=>({
-  spec:r.spec,theory:n(r.theoryCandidates),budget:n(r.budgetCandidates),anyTheory:n(r.anyBuildTheory),anyBudget:n(r.anyBuildBudget),variants:n(r.buildVariants),refs:n(r.referenceSets),native:n(r.nativeCases),failed:n(r.nativeFailures),sets:n(r.setComparisons),items:n(r.itemMeasured),effects:n(r.itemEffectComplete),weapons:n(r.weaponMeasured),draftAdmitted:n(r.draftAdmitted),draftOccupied:n(r.draftOccupied),draftMeasured:n(r.draftMeasured),draftEffects:n(r.draftEffectComplete),
+  spec:r.spec,theory:n(r.theoryCandidates),budget:n(r.budgetCandidates),anyTheory:n(r.anyBuildTheory),anyBudget:n(r.anyBuildBudget),variants:n(r.buildVariants),refs:n(r.referenceSets),native:n(r.nativeCases),failed:n(r.nativeFailures),sets:n(r.setComparisons),items:n(r.itemMeasured),effects:n(r.itemEffectComplete),weapons:n(r.weaponMeasured),draftAdmitted:n(r.draftAdmitted),draftOccupied:n(r.draftOccupied),draftMeasured:n(r.draftMeasured),draftEffects:n(r.draftEffectComplete),budgetDraftAdmitted:n(r.budgetDraftAdmitted),budgetDraftOccupied:n(r.budgetDraftOccupied),budgetDraftStatus:r.budgetDraftStatus,budgetDirectStatus:r.budgetDirectStatus,
   scenarios:["guild-50k","guild-boss","guild-5x50k"].map(k=>n(r.scenarioCases?.[k])),healerPending:r.healerPending===true
  }));
 }
@@ -352,12 +352,13 @@ function releaseBisProgress(parent,data){
  const d=node("details"),wrap=node("div");wrap.style.overflowX="auto";
  const table=node("table");table.style.width="100%";
  const header=node("tr");
- for(const label of ["專精","預設理論／平民","全構築去重 理論／平民","構築數","參考套數","模擬成功／失敗","單體／首領／五目標","套裝對照","單件實測／效果覆蓋","武器實測","草案取得欄位","草案實測／效果覆蓋"])header.append(node("th",label));
+ for(const label of ["專精","預設理論／平民","全構築去重 理論／平民","構築數","參考套數","模擬成功／失敗","單體／首領／五目標","套裝對照","單件實測／效果覆蓋","武器實測","草案取得欄位","草案實測／效果覆蓋","平民草案取得欄位","平民實測／直接比較"])header.append(node("th",label));
  table.append(add(node("thead"),header));
  const body=node("tbody"),fmt=v=>v===null?"待核":String(v),pair=(a,b)=>fmt(a)+" / "+fmt(b);
+ const status=v=>({measured:"已實測",pending:"待執行",failed:"失敗","not-needed":"無可比差異","no-eligible-budget-position":"無合資格欄位","budget-source-audit-missing":"缺來源審查"})[v]||"待核";
  for(const r of rows){
   const tr=node("tr"),name=bySpec.get(r.spec)?.name||r.spec;
-  for(const value of [name,pair(r.theory,r.budget),pair(r.anyTheory,r.anyBudget),fmt(r.variants),fmt(r.refs),pair(r.native,r.failed),r.healerPending?"治療引擎待補":r.scenarios.map(fmt).join(" / "),fmt(r.sets),pair(r.items,r.effects),fmt(r.weapons),pair(r.draftAdmitted,r.draftOccupied),pair(r.draftMeasured,r.draftEffects)])tr.append(node("td",value));
+  for(const value of [name,pair(r.theory,r.budget),pair(r.anyTheory,r.anyBudget),fmt(r.variants),fmt(r.refs),pair(r.native,r.failed),r.healerPending?"治療引擎待補":r.scenarios.map(fmt).join(" / "),fmt(r.sets),pair(r.items,r.effects),fmt(r.weapons),pair(r.draftAdmitted,r.draftOccupied),pair(r.draftMeasured,r.draftEffects),pair(r.budgetDraftAdmitted,r.budgetDraftOccupied),status(r.budgetDraftStatus)+" / "+status(r.budgetDirectStatus)])tr.append(node("td",value));
   body.append(tr);
  }
  table.append(body);wrap.append(table);
@@ -1595,6 +1596,8 @@ function nativeItemTrialView(parent,id){
    if(!total)c.append(node("p",plan.requests?"沒有符合本次嚴格對照條件的候選組。":"沒有可用首領基準請求。","gt-stat-warning"));
   }
   if(data.finished===false)c.append(node("p","本批全專精單件試驗尚未全部執行；以下僅為已產出案例。","gt-stat-warning"));
+  const budgetBlocker=Array.isArray(data.budgetBlockers)?data.budgetBlockers.find(x=>x?.spec===id):null;
+  if(budgetBlocker)c.append(node("p",budgetBlocker.reason==="no-eligible-budget-position"?"平民配裝暫無合資格裝備欄位；不將原始配裝當作平民實測。":"平民取得來源審查資料待核。","gt-stat-warning"));
   for(const [profile,seeds] of [["theory",data.admittedSeeds],["budget",data.budgetSeeds]]){
    if(!Array.isArray(seeds))continue;
    const seed=seeds.find(x=>x?.spec===id&&(profile==="theory"||x.profile==="budget"));

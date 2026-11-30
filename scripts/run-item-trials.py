@@ -444,6 +444,7 @@ def budget_seed(request,sid,formal,metadata,trial_rows=(),ep=None):
     """Build a separate affordable-source draft without inheriting theory-only winners."""
     pool=[x for x in formal if x.get("budgetAdmitted") is True and x.get("nativeResearchOnly") is not True]
     allowed={sets.num(x.get("id")) for x in pool if sid in x.get("allowedSpecs",[])}
+    if not allowed:return None # original gear alone is not a budget candidate
     pairs=[r for r in trial_rows if r.get("baseId") in allowed and r.get("itemId") in allowed]
     draft=admitted_seed(request,sid,pool,metadata,pairs,(),ep=ep)
     if draft is not None:draft["profile"]="budget"
@@ -549,10 +550,10 @@ def run(cli,root,site):
     # Round-robin specs within the shared time budget.
     jobs=round_robin_jobs(jobs)
     print("Item trial planning:",json.dumps(planning,ensure_ascii=False),flush=True)
-    rows=[];combos=[];seeds=[];budget_seeds=[];combo_planned=0;start=time.monotonic();control_cache={};cache_hits=0
+    rows=[];combos=[];seeds=[];budget_seeds=[];budget_blockers=[];combo_planned=0;start=time.monotonic();control_cache={};cache_hits=0
     def save(finished):
         out=site/"item-trials.json";temp=out.with_suffix(".tmp")
-        temp.write_text(json.dumps({"format":"tomb-item-trials/1","commit":mod.COMMIT,"build":build,"finished":finished,"planned":len(jobs),"planning":planning,"trials":rows,"combinationPlanned":combo_planned,"combinations":combos,"admittedSeeds":seeds,"budgetSeeds":budget_seeds},ensure_ascii=False,allow_nan=False),encoding="utf-8");temp.replace(out)
+        temp.write_text(json.dumps({"format":"tomb-item-trials/1","commit":mod.COMMIT,"build":build,"finished":finished,"planned":len(jobs),"planning":planning,"trials":rows,"combinationPlanned":combo_planned,"combinations":combos,"admittedSeeds":seeds,"budgetSeeds":budget_seeds,"budgetBlockers":budget_blockers},ensure_ascii=False,allow_nan=False),encoding="utf-8");temp.replace(out)
     def measure(req,sid,variant):
         with tempfile.TemporaryDirectory() as tmp:
             f=Path(tmp)/"request.json";f.write_text(json.dumps(req),encoding="utf-8")
@@ -647,7 +648,9 @@ def run(cli,root,site):
             file=theory["sourceRequestFile"];sid=theory["spec"]
             draft=budget_seed(source_requests[file],sid,formal,metadata,
                               [r for r in rows if r.get("sourceRequestFile")==file],source_ep.get(file))
-            if draft is None:continue
+            if draft is None or draft["admitted"]==0:
+                budget_blockers.append({"spec":sid,"reason":"no-eligible-budget-position"})
+                continue
             draft["sourceRequestFile"]=file
             pair=seed_comparison_requests(source_requests[file],draft)
             rebuilt=seed_comparison_requests(source_requests[file],draft,allow_identical=True)
@@ -669,6 +672,8 @@ def run(cli,root,site):
                 draft["comparisonStatus"]="failed";result["error"]=mod.failure_kind(e)
             draft["comparison"]=result
             save(len(rows)==len(jobs))
+    else:
+        budget_blockers.extend({"spec":d["spec"],"reason":"budget-source-audit-missing"} for d in seeds)
     # Compare the two profiles directly, rather than subtracting two deltas
     # whose original controls may have different enchant removal policies.
     deadline=540
