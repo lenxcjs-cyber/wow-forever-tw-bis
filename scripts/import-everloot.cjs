@@ -242,12 +242,19 @@ async function collectRates(snapshot,fetchPage,now=Date.now()){
 }
 const FACTS=new Set("armor block damage_per_second health mana agility strength intellect spirit stamina defense_rating dodge_rating parry_rating block_rating hit_rating crit_rating haste_rating expertise_rating resilience_rating attack_power mana_regeneration spell_power holy_resistance fire_resistance nature_resistance frost_resistance shadow_resistance arcane_resistance".split(" "));
 const FACT_URL="https://everloot.app/api/corpus/public";
+const MAX_FACT_PAGES=12;
+function itemFactPageBudget(edgePages,ratePages){
+ // Two requests of headroom for a shared anonymous 30/hour quota.
+ // Missing or invalid scan accounting must never be treated as unused quota.
+ if(![edgePages,ratePages].every(x=>Number.isSafeInteger(x)&&x>=0))return 0;
+ return Math.max(0,Math.min(MAX_FACT_PAGES,28-edgePages-ratePages));
+}
 async function collectItemFacts(snapshot,fetchPage,build,now=Date.now(),maxPages=2){
  const wanted=new Set(snapshot.rows.map(r=>r.id)),groups=new Map();
  const edgeStamp=timestamp(snapshot.dataAsOf);
  let offset=0,pages=0,stamp=null,total=null,complete=false,reason="";
  if(!wanted.size||!Number.isFinite(edgeStamp)||!/^1\.60\.\d+\.\d+$/.test(build))return {build,rows:[],pages,complete,reason:"missing_current_snapshot"};
- for(let i=0;i<Math.min(2,maxPages);i++){
+ for(let i=0;i<(Number.isSafeInteger(maxPages)?Math.max(0,Math.min(MAX_FACT_PAGES,maxPages)):0);i++){
   let p;try{p=await fetchPage(offset);}catch(e){reason="fetch_failed";break;}
   const time=timestamp(p?.dataAsOf);
   if(p?.ok!==true||p.offset!==offset||!Array.isArray(p.records)||p.records.length>LIMIT||!Number.isSafeInteger(p.total)||p.total<offset+p.records.length||!Number.isFinite(time)||time<LAUNCH||time>now+300000||now-time>7*86400000||Math.abs(time-edgeStamp)>86400000||!(p.next===null||typeof p.next==="string")){reason="invalid_page";break;}
@@ -293,7 +300,8 @@ async function run(){
  console.log("Everloot measured rate join:",JSON.stringify(enriched.rateAudit));
  // Use only unused requests from the shared anonymous 30/hour allowance.
  // A partial scan is research evidence, not a complete tooltip or ranking.
- const remaining=Math.max(0,Math.min(2,30-(result.pages||0)-(enriched.rateAudit?.pages||0)-2));
+ const remaining=itemFactPageBudget(result.pages,enriched.rateAudit?.pages);
+ console.log("Everloot remaining item fact page budget:",remaining);
  if(remaining&&fs.existsSync("gear-catalog.json")){
   try{
    const build=JSON.parse(fs.readFileSync("gear-catalog.json","utf8")).meta.client_build;
@@ -304,5 +312,5 @@ async function run(){
  fs.writeFileSync(out,JSON.stringify(enriched,null,2)+"\n");
  console.log("Everloot observations:",result.rows.length,"pages:",result.pages,"complete:",result.complete,"reason:",result.reason||"none","as of:",result.dataAsOf);
 }
-module.exports={mergePinnedSourceDatabases,collect,parseEdge,attachSourceHints,attachPinnedVendorHints,attachPinnedQuestHints,pinnedProcRates,pinnedStatAudit,nativeResearchArmor,nativeResearchWeapon,parseRate,collectRates,collectItemFacts};
+module.exports={itemFactPageBudget,mergePinnedSourceDatabases,collect,parseEdge,attachSourceHints,attachPinnedVendorHints,attachPinnedQuestHints,pinnedProcRates,pinnedStatAudit,nativeResearchArmor,nativeResearchWeapon,parseRate,collectRates,collectItemFacts};
 if(require.main===module)run().catch(e=>{console.error(e.message);process.exitCode=1;});

@@ -159,3 +159,27 @@ console.log("PASS: phase-one observed native weapon research, exact hand and fam
  assert.equal(nativeResearchArmor({...fixture,slot:"Relic",subclass:"Idol"},stat,{...native,type:14,rangedWeaponType:6,factionRestriction:2}),null);
  console.log("PASS: native auxiliary armor slot/family and exact spell damage mapping");
 }
+
+{
+ const {itemFactPageBudget}=require("../scripts/import-everloot.cjs");
+ assert.equal(itemFactPageBudget(7,12),9);
+ assert.equal(itemFactPageBudget(16,12),0);
+ assert.equal(itemFactPageBudget(1,1),12);
+ assert.equal(itemFactPageBudget(undefined,12),0);
+ assert.equal(itemFactPageBudget(-1,12),0);
+ console.log("PASS: bounded tooltip scan uses remaining shared request quota");
+}
+(async()=>{
+ const build="1.60.1.71139",snapshot={dataAsOf:asOf,rows:[{id:100}]};
+ let calls=0;
+ const make=(offset,value=12)=>({kind:"item_fact",itemId:100,fact:"strength",value,clientBuild:build,capturedAt:"2026-11-28T00:00:00Z",installId:"pub-"+String(offset+1).repeat(32)});
+ const fetchPage=async offset=>{
+  calls++;
+  return {ok:true,offset,total:4,dataAsOf:asOf,records:[make(offset)],next:offset===3?null:"https://everloot.app/api/corpus/public?kinds=item_fact&offset="+(offset+1)};
+ };
+ const out=await collectItemFacts(snapshot,fetchPage,build,now,9);
+ assert.equal(calls,4);assert.equal(out.complete,true);assert.equal(out.rows[0].reporters,4);
+ const conflicting=await collectItemFacts(snapshot,async offset=>({...await fetchPage(offset),records:[make(offset,offset===3?13:12)]}),build,now,9);
+ assert.equal(conflicting.rows.length,0);assert.equal(conflicting.conflicts,1);
+ console.log("PASS: tooltip consensus across more than two pages rejects later conflicts");
+})().catch(e=>{console.error(e);process.exitCode=1;});
