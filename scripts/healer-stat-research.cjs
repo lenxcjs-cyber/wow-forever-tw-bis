@@ -48,6 +48,22 @@ function candidatesAt(spec,pos){
    (m.length===6||m.slice(6).includes(5))&&meta.setIds?.[String(i)]===0;
  }).sort((a,b)=>(Number(b.healing)||0)-(Number(a.healing)||0)||(Number(b.spell_power)||0)-(Number(a.spell_power)||0)||Number(b.item_level||0)-Number(a.item_level||0)||Number(a.id)-Number(b.id));
 }
+// A rejected item must not turn an otherwise measurable slot into a gap.
+// Bound native work; the first valid result is still a sample, not a ranking.
+function measureSlot(player,pos,old,candidates,compute,maxAttempts=5){
+ const control=structuredClone(player);
+ control.equipment.items[pos]={id:old};
+ let reference;
+ try{reference=compute(control);}catch(e){return {reason:"native-error",detail:"Reference: "+String(e.message||e).slice(0,180)};}
+ const failures=[];
+ for(const x of candidates.slice(0,maxAttempts)){
+  const variant=structuredClone(player);
+  variant.equipment.items[pos]={id:Number(x.id)};
+  try{return {comparison:{position:pos,slot:slots[pos],referenceId:old,id:Number(x.id),name:x.name,reference,stats:compute(variant),candidateCount:candidates.length,attemptedCount:failures.length+1}};}
+  catch(e){failures.push(String(x.id)+": "+String(e.message||e).slice(0,120));}
+ }
+ return {reason:"native-error",detail:failures.join("; ").slice(0,200),attemptedCount:failures.length};
+}
 const timer=setTimeout(()=>process.exit(1),120000);
 globalThis.wasmready=()=>setTimeout(()=>{
  const rows=[],failed=[];
@@ -63,13 +79,9 @@ globalThis.wasmready=()=>setTimeout(()=>{
     if(!old||meta.setIds?.[String(old)]!==0){row.slotGaps.push({position:pos,reason:"empty-or-set-reference"});continue;}
     const candidates=candidatesAt(spec,pos);
     if(!candidates.length){row.slotGaps.push({position:pos,reason:"no-eligible-candidate"});continue;}
-    const x=candidates[0],control=structuredClone(player),variant=structuredClone(player);
-    // Each replacement is compared with the same original equipment.
-    control.equipment.items[pos]={id:old};
-    variant.equipment.items[pos]={id:Number(x.id)};
-    try{
-     row.slotComparisons.push({position:pos,slot:slots[pos],referenceId:old,id:Number(x.id),name:x.name,reference:stats(control),stats:stats(variant),candidateCount:candidates.length});
-    }catch(e){row.slotGaps.push({position:pos,reason:"native-error",detail:String(e.message||e).slice(0,200)});}
+    const measured=measureSlot(player,pos,old,candidates,stats);
+    if(measured.comparison)row.slotComparisons.push(measured.comparison);
+    else row.slotGaps.push({position:pos,...measured});
    }
    rows.push(row);console.log("Native healer stats:",JSON.stringify(row));
   }catch(e){failed.push({spec,reason:String(e.message||e).slice(0,300)});console.warn("Native healer stat failed:",spec,failed.at(-1).reason);}
