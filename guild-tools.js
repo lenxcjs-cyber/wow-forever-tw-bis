@@ -3589,7 +3589,7 @@ function combatBatchLeaderText(g){
 }
 function combatGuildBatchResultView(parent,id){
  const c=box(parent,"多方案原生批次結果匯入","匯入站內或本機批次工具的結果，分開比較所選標準遭遇。只接受對應專精及固定版本格式；本站不能證明外部檔案未遭修改。");
- const area=node("textarea"),msg=node("p","","gt-muted"),out=node("div");area.rows=4;area.setAttribute("aria-label","三遭遇批次結果 JSON");area.placeholder="貼上 tomb-guild-results/1 JSON";
+ const area=node("textarea"),msg=node("p","","gt-muted"),out=node("div",undefined,"gt-guild-batch-results");area.rows=4;area.setAttribute("aria-label","三遭遇批次結果 JSON");area.placeholder="貼上 tomb-guild-results/1 JSON";
  area.addEventListener("input",()=>{out.replaceChildren();msg.textContent="結果資料已變更，請重新比較。";});
  const render=()=>{out.replaceChildren();try{
   const data=combatGuildBatchResults(combatReadJSON(area.value),id);

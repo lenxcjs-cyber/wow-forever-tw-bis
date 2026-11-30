@@ -569,7 +569,7 @@ def write_request_file(output_dir,spec,request):
 def validate_feral_fixed_request(spec,request):
     if spec not in ("spec-26","spec-27"):return
     p=request["raid"]["parties"][0]["players"][0]
-    if p.get("race") not in ("RaceNightElf",4):raise ValueError("Feral guild race must be Night Elf")
+    if p.get("race") not in ("RaceNightElf",5):raise ValueError("Feral guild race must be Night Elf")
     swap=p.get("itemSwap")
     if p.get("enableItemSwap") or (isinstance(swap,dict) and any(x.get("id") for x in swap.get("items",[]) if isinstance(x,dict))):raise ValueError("Feral fixed weapon request has active swap")
     if re.search(r'"(?:itemSwap|activeItemSwapSet|item_swap|active_item_swap_set)"\s*:',json.dumps(p.get("rotation",{}))):raise ValueError("Feral fixed weapon rotation has swap references")

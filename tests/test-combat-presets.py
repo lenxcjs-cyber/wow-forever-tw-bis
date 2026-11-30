@@ -741,7 +741,13 @@ priority:
         with self.assertRaises(ValueError):mod.feral_fixed_apl(raw+"  item_swap(main)\n")
         req={"raid":{"parties":[{"players":[{"race":"RaceNightElf","rotation":{"type":"TypeAPL"}}]}]}}
         mod.validate_feral_fixed_request("spec-26",req)
-        req["raid"]["parties"][0]["players"][0]["enableItemSwap"]=True
+        player=req["raid"]["parties"][0]["players"][0]
+        player["race"]=5
+        mod.validate_feral_fixed_request("spec-26",req)
+        player["race"]=4
+        with self.assertRaises(ValueError):mod.validate_feral_fixed_request("spec-26",req)
+        player["race"]="RaceNightElf"
+        player["enableItemSwap"]=True
         with self.assertRaises(ValueError):mod.validate_feral_fixed_request("spec-26",req)
 
 if __name__=="__main__":
