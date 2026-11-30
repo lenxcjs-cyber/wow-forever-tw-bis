@@ -180,7 +180,11 @@ def weapon_plans(request,sid,formal,metadata,limit=3,research=(),per_slot=1,admi
             if position(b,pos)!=label:continue
             same_family=(a[0],a[2],a[4])==(b[0],b[2],b[4])
             caster_main_change=cross_family and sid in CROSS_FAMILY_SPECS and pos==14 and a[0]==b[0]==13 and a[2] in (1,2,3,4,6,8,9) and b[2] in (1,2,3,4,6,8,9)
-            if not same_family and not caster_main_change:continue
+            # Feral form combat uses its own weapon skill. Compare legal
+            # two-handed families in the same fixed-weapon build, without
+            # changing talents, APL or offhand. Native effects remain measured.
+            feral_two_hand_change=cross_family and sid in ("spec-26","spec-27") and pos==14 and label=="雙手武器" and a[2] in (4,6,8) and b[2] in (4,6,8)
+            if not same_family and not caster_main_change and not feral_two_hand_change:continue
             # Client catalog classifies shields, held items and relics as Armor;
             # native types remain Weapon/Ranged. Require agreement on both.
             auxiliary=b[0]==13 and b[2] in (5,7) or b[0]==14 and b[4] in (6,7,8,9)
@@ -205,7 +209,7 @@ def weapon_plans(request,sid,formal,metadata,limit=3,research=(),per_slot=1,admi
             # highest level. This is sampling, not a performance prediction.
             # For admitted spell-caster trials, sample another weapon family
             # as well as effects; still fix the original hand configuration.
-            other=min(remaining,key=lambda v:(cross_family and sid in CROSS_FAMILY_SPECS and pos==14 and index[str(v[0][4])][2]==index[str(first[0][4])][2],v[0][1]==first[0][1],v[0][0],-v[2][1],v[0][3],v[0][4]))
+            other=min(remaining,key=lambda v:(cross_family and (sid in CROSS_FAMILY_SPECS or sid in ("spec-26","spec-27") and label=="雙手武器") and pos==14 and index[str(v[0][4])][2]==index[str(first[0][4])][2],v[0][1]==first[0][1],v[0][0],-v[2][1],v[0][3],v[0][4]))
             chosen.append(other);unique.add(sets.num(other[1]["id"]))
         control_id=old;control_detail=d
         if admitted_pair:
@@ -433,7 +437,7 @@ def run(cli,root,site):
                 request=read(file);requests+=1;source_requests[file]=request
                 plans=candidate_plans(request,sid,formal,research,metadata,limit=3,diagnostics=diagnostic)
                 reserve=candidate_plans(request,sid,formal,research,metadata,limit=3,allow_set_loss=True) if not plans else []
-                weapons=weapon_plans(request,sid,formal,metadata,limit=5,per_slot=2,research=[x for x in research if x.get("nativeResearchOnly") is True])
+                weapons=weapon_plans(request,sid,formal,metadata,limit=5,per_slot=2,research=[x for x in research if x.get("nativeResearchOnly") is True],cross_family=sid in ("spec-26","spec-27"))
                 pairs=candidate_plans(request,sid,formal,[],metadata,limit=3,allow_set_loss=True,admitted_pair=True)
                 weapon_pairs=weapon_plans(request,sid,formal,metadata,limit=3,per_slot=2,admitted_pair=True,cross_family=True)
                 for row,a,b in plans+weapons+reserve+pairs+weapon_pairs:row.update(scenario="guild-boss",baseLabel=c.get("label"),sourceRequestFile=file,researchOnly=True)

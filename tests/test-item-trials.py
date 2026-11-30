@@ -306,4 +306,24 @@ class Trials(unittest.TestCase):
         draft=m.admitted_seed(req,"spec-7",[bad],meta)
         self.assertEqual(draft["admitted"],0)
 
+    def test_feral_fixed_two_hand_cross_family_not_other_melee(self):
+        gear=[{} for _ in range(17)];gear[14]={"id":1}
+        req={"raid":{"parties":[{"players":[{"equipment":{"items":gear},"rotation":{"type":"TypeAPL"}}]}]}}
+        index={"1":[13,4,4,0,0,60],"2":[13,4,8,0,0,60],"3":[13,4,6,0,0,60],"4":[13,2,4,0,0,60],"5":[13,4,9,0,0,60]}
+        meta={"items":index,"setIds":{i:0 for i in index},"baselineItems":{i:["Item "+i,60,3,""] for i in index}}
+        def item(i):return {"id":i,"item_class":"Weapon","allowedSpecs":["spec-26","spec-27","spec-1"],"allowedWeaponPositions":{sid:["雙手武器"] for sid in ("spec-26","spec-27","spec-1")}}
+        pool=[item(i) for i in (2,3,4,5)]
+        for sid in ("spec-26","spec-27"):
+            self.assertEqual(m.weapon_plans(req,sid,pool,meta),[])
+            plans=m.weapon_plans(req,sid,pool,meta,per_slot=2,cross_family=True)
+            self.assertEqual({r["itemId"] for r,_,_ in plans},{2,3})
+            for r,a,b in plans:
+                self.assertTrue(r["crossFamily"])
+                self.assertEqual(m.sets.player(a)["equipment"]["items"][15],{})
+                self.assertEqual(m.sets.player(b)["equipment"]["items"][15],{})
+                self.assertEqual(m.sets.player(a)["rotation"],m.sets.player(b)["rotation"])
+            pair=m.weapon_plans(req,sid,pool,meta,per_slot=2,admitted_pair=True,cross_family=True)
+            self.assertEqual(len(pair),1)
+        self.assertEqual(m.weapon_plans(req,"spec-1",pool,meta,cross_family=True),[])
+
 if __name__=="__main__":unittest.main()

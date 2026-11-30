@@ -1580,7 +1580,7 @@ function nativeSetCaseCoverage(row,commit){
 let nativeSetTrialsPromise=null;
 let nativeItemTrialsPromise=null;
 function nativeItemTrialView(parent,id){
- const c=box(parent,"單件裝備原生比較","同一首領遭遇、天賦與技能循環，優先比較非套裝防具、飾品或同手別武器（法系輸出另允許合法主手跨類型）；若缺少純散件對照，另外標示拆下套裝的總收益；兩邊移除該欄附魔及詞綴。主副手固定原有配置，原生引擎計入已實作技能及觸發效果。研究對照，非完整 BiS。");
+ const c=box(parent,"單件裝備原生比較","同一首領遭遇、天賦與技能循環，優先比較非套裝防具、飾品或同手別武器（法系輸出另允許合法主手跨類型，野性固定武器允許合法雙手錘／法杖／長柄跨類型）；若缺少純散件對照，另外標示拆下套裝的總收益；兩邊移除該欄附魔及詞綴。主副手固定原有配置，原生引擎計入已實作技能及觸發效果。研究對照，非完整 BiS。");
  if(!nativeItemTrialsPromise)nativeItemTrialsPromise=fetch("item-trials.json",{cache:"no-cache"}).then(r=>{if(!r.ok)throw Error("HTTP "+r.status);return r.json();}).then(d=>d?.format==="tomb-item-trials/1"&&d.commit===combatPresetCommit&&Array.isArray(d.trials)?d:null).catch(()=>null);
  nativeItemTrialsPromise.then(data=>{
   if(!c.isConnected)return;
