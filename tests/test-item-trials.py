@@ -91,6 +91,27 @@ class Trials(unittest.TestCase):
         r=m.weapon_plans(req,"spec-10",[],meta,research=[{**item(4,["主手"]),"nativeResearchOnly":True}])
         self.assertEqual(len(r),1);self.assertTrue(r[0][0]["researchCandidate"])
 
+    def test_formal_reputation_weapon_is_sampled_but_research_restrictions_remain(self):
+        gear=[{} for _ in range(17)];gear[14]={"id":1}
+        req={"raid":{"parties":[{"players":[{"equipment":{"items":gear},"rotation":{"type":"TypeAPL"}}]}]}}
+        index={str(i):[13,4,4,0,0,60] for i in range(1,8)}
+        meta={"items":index,"setIds":{i:0 for i in index},"baselineItems":{i:["Weapon "+i,60,3,""] for i in index}}
+        def item(i,**kw):
+            return {"id":i,"item_class":"Weapon","allowedSpecs":["spec-1"],"allowedWeaponPositions":{"spec-1":["雙手武器"]},"quality":3,**kw}
+        reputation=item(2,required_reputation="Stormpike Guard Exalted",budgetAdmitted=False,pinnedProcRate=1)
+        normal=item(3,budgetAdmitted=True)
+        research=item(4,nativeResearchOnly=True,required_reputation="Exalted")
+        unmarked=item(5)
+        skill=item(6,required_skill="fixture")
+        profession=item(7,required_profession="fixture")
+        formal=[reputation,normal,skill,profession]
+        plans=m.weapon_plans(req,"spec-1",formal,meta,per_slot=5,research=[research,unmarked])
+        self.assertEqual({r["itemId"] for r,_,_ in plans},{2,3})
+        pair=m.weapon_plans(req,"spec-1",formal,meta,per_slot=2,admitted_pair=True)
+        self.assertEqual(len(pair),1)
+        self.assertEqual({pair[0][0]["baseId"],pair[0][0]["itemId"]},{2,3})
+        self.assertEqual([r["itemId"] for r,_,_ in m.weapon_plans(req,"spec-1",[x for x in formal if x.get("budgetAdmitted") is True],meta)],[3])
+
     def test_weapon_alternate_keeps_slot_and_separates_research(self):
         gear=[{} for _ in range(17)];gear[14]={"id":1};gear[15]={"id":2}
         req={"raid":{"parties":[{"players":[{"equipment":{"items":gear},"rotation":{"type":"TypeAPL"}}]}]}}

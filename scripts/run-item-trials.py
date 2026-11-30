@@ -174,28 +174,33 @@ def weapon_plans(request,sid,formal,metadata,limit=3,research=(),per_slot=1,admi
         a,d=base;label=position(a,pos)
         if label is None:continue
         blocked=set(ids)-{old};pool=[]
-        for x in [*formal,*([] if admitted_pair else research)]:
-            tier=x.get("nativeResearchOnly") is True
-            i=sets.num(x.get("id"))
-            if i<=0 or (i==old and not admitted_pair) or i in blocked or (admitted_pair and tier) or sets.quest_choice_conflict(i,blocked) or x.get("item_class") not in ("Weapon","Armor") or sets.num(x.get("estimated")) or x.get("required_reputation") or x.get("required_skill") or x.get("required_profession") or sid not in x.get("allowedSpecs",[]) or label not in x.get("allowedWeaponPositions",{}).get(sid,[]):continue
-            new=data(i)
-            if not new:continue
-            b,e=new
-            # Same family (including dagger vs sword), legal hand, and same ranged type.
-            if position(b,pos)!=label:continue
-            same_family=(a[0],a[2],a[4])==(b[0],b[2],b[4])
-            caster_main_change=cross_family and sid in CROSS_FAMILY_SPECS and pos==14 and a[0]==b[0]==13 and a[2] in (1,2,3,4,6,8,9) and b[2] in (1,2,3,4,6,8,9)
-            if not same_family and not caster_main_change:continue
-            # Client catalog classifies shields, held items and relics as Armor;
-            # native types remain Weapon/Ranged. Require agreement on both.
-            auxiliary=b[0]==13 and b[2] in (5,7) or b[0]==14 and b[4] in (6,7,8,9)
-            if auxiliary:
-                expected="Shield" if b[2]==7 else "Held In Off-hand" if b[2]==5 else "Relic"
-                if x.get("slot")!=expected:continue
-            elif x.get("item_class")!="Weapon":continue
-            special=bool(x.get("pinnedProcRate")) or bool(x.get("effects")) and str(x.get("effects")).strip().lower() not in ("","none","0","[]","{}")
-            key=(tier,not special,abs(e[1]-d[1]),-sets.num(x.get("quality")),i)
-            pool.append((key,x,e))
+        for research_pool,items in ((False,formal),(True,[] if admitted_pair else research)):
+            for x in items:
+                tier=x.get("nativeResearchOnly") is True
+                if tier!=research_pool:continue
+                i=sets.num(x.get("id"))
+                # Formal items already passed current-phase Alliance acquisition.
+                # Reputation is a source gate, not a combat stat or equip skill.
+                # Keep unverified research reputation, profession and skill barred.
+                if i<=0 or (i==old and not admitted_pair) or i in blocked or sets.quest_choice_conflict(i,blocked) or x.get("item_class") not in ("Weapon","Armor") or sets.num(x.get("estimated")) or (tier and x.get("required_reputation")) or x.get("required_skill") or x.get("required_profession") or sid not in x.get("allowedSpecs",[]) or label not in x.get("allowedWeaponPositions",{}).get(sid,[]):continue
+                new=data(i)
+                if not new:continue
+                b,e=new
+                # Same family (including dagger vs sword), legal hand, and same ranged type.
+                if position(b,pos)!=label:continue
+                same_family=(a[0],a[2],a[4])==(b[0],b[2],b[4])
+                caster_main_change=cross_family and sid in CROSS_FAMILY_SPECS and pos==14 and a[0]==b[0]==13 and a[2] in (1,2,3,4,6,8,9) and b[2] in (1,2,3,4,6,8,9)
+                if not same_family and not caster_main_change:continue
+                # Client catalog classifies shields, held items and relics as Armor;
+                # native types remain Weapon/Ranged. Require agreement on both.
+                auxiliary=b[0]==13 and b[2] in (5,7) or b[0]==14 and b[4] in (6,7,8,9)
+                if auxiliary:
+                    expected="Shield" if b[2]==7 else "Held In Off-hand" if b[2]==5 else "Relic"
+                    if x.get("slot")!=expected:continue
+                elif x.get("item_class")!="Weapon":continue
+                special=bool(x.get("pinnedProcRate")) or bool(x.get("effects")) and str(x.get("effects")).strip().lower() not in ("","none","0","[]","{}")
+                key=(tier,not special,abs(e[1]-d[1]),-sets.num(x.get("quality")),i)
+                pool.append((key,x,e))
         if not pool:continue
         # First choice keeps the original admitted/special/nearest-level priority.
         # Alternate seeks a different effect category or a higher item level;
