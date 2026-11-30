@@ -544,10 +544,12 @@ def run(cli,root,site):
             try:
                 request=read(file);requests+=1;source_requests[file]=request
                 source_ep[file]=sets.profile_for(ep_by_spec,sid,c.get("label"))
-                plans=candidate_plans(request,sid,formal,research,metadata,limit=3,diagnostics=diagnostic)
-                reserve=candidate_plans(request,sid,formal,research,metadata,limit=3,allow_set_loss=True) if not plans else []
-                weapons=weapon_plans(request,sid,formal,metadata,limit=5,per_slot=2,research=[x for x in research if x.get("nativeResearchOnly") is True])
-                pairs=candidate_plans(request,sid,formal,[],metadata,limit=3,allow_set_loss=True,admitted_pair=True,ep=source_ep[file])
+                # One reference comparison per occupied armor/accessory slot.
+                # Set-loss cases are research too; keep their explicit flags.
+                plans=candidate_plans(request,sid,formal,research,metadata,limit=len(sets.SLOTS),allow_set_loss=True,diagnostics=diagnostic)
+                reserve=[]
+                weapons=weapon_plans(request,sid,formal,metadata,limit=6,per_slot=2,research=[x for x in research if x.get("nativeResearchOnly") is True])
+                pairs=candidate_plans(request,sid,formal,[],metadata,limit=len(sets.SLOTS),allow_set_loss=True,admitted_pair=True,ep=source_ep[file])
                 weapon_pairs=weapon_plans(request,sid,formal,metadata,limit=3,per_slot=2,admitted_pair=True,cross_family=True)
                 for row,a,b in plans+weapons+reserve+pairs+weapon_pairs:row.update(scenario="guild-boss",baseLabel=c.get("label"),sourceRequestFile=file,researchOnly=True)
                 pair_portfolios.append((file,pairs,weapon_pairs))
@@ -557,11 +559,15 @@ def run(cli,root,site):
             except (ValueError,TypeError,KeyError,OSError):continue
         if not best:best=fallback
         pair_source,best_pairs,best_weapon_pairs=shared_pair_portfolio(pair_portfolios,coverage,metadata)
-        planning.append({"spec":sid,"requests":requests,"sharedPairSource":pair_source,"sharedPairPositions":sorted({j[0]["position"] for j in best_pairs+best_weapon_pairs}),"armorPlans":len(best)+len(best_pairs),"admittedPairPlans":len(best_pairs)+len(best_weapon_pairs),"admittedWeaponPairPlans":len(best_weapon_pairs),"weaponPlans":len(best_weapons)+len(best_weapon_pairs),"setLossPlans":sum(x[0].get("setLoss") is True for x in best),"rejections":diagnostic})
+        planning.append({"spec":sid,"requests":requests,"sharedPairSource":pair_source,"sharedPairPositions":sorted({j[0]["position"] for j in best_pairs+best_weapon_pairs}),"plannedPositions":sorted({j[0]["position"] for j in best+best_weapons+best_pairs+best_weapon_pairs}),"effectCompletePairPositions":sorted({j[0]["position"] for j in best_pairs+best_weapon_pairs if pair_effect_complete(j,coverage,metadata)}),"armorPlans":len(best)+len(best_pairs),"admittedPairPlans":len(best_pairs)+len(best_weapon_pairs),"admittedWeaponPairPlans":len(best_weapon_pairs),"weaponPlans":len(best_weapons)+len(best_weapon_pairs),"setLossPlans":sum(x[0].get("setLoss") is True for x in best),"rejections":diagnostic})
         # Prefer complete-effect pairs within each family; retain incomplete research.
         best_pairs.sort(key=lambda j:not pair_effect_complete(j,coverage,metadata))
         best_weapon_pairs.sort(key=lambda j:not pair_effect_complete(j,coverage,metadata))
         # Interleave weapon and armor comparisons rather than crowding out either family.
+        # Within reference research, prioritize complete effects without
+        # removing any incomplete or set-loss comparison from the plan.
+        best.sort(key=lambda j:not pair_effect_complete(j,coverage,metadata))
+        best_weapons.sort(key=lambda j:not pair_effect_complete(j,coverage,metadata))
         for j in range(max(len(best),len(best_weapons),len(best_pairs),len(best_weapon_pairs))):
             if j<len(best_pairs):jobs.append(best_pairs[j])
             if j<len(best_weapon_pairs):jobs.append(best_weapon_pairs[j])

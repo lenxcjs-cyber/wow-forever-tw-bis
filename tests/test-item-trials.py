@@ -180,6 +180,29 @@ class Trials(unittest.TestCase):
             self.assertEqual(m.shared_pair_portfolio([large,small],{}, {})[0],"covered")
         self.assertEqual(m.shared_pair_portfolio([large,small])[0],"missing")
 
+    def test_full_armor_portfolio_includes_more_than_three_positions_and_set_loss(self):
+        gear=[{} for _ in range(17)]
+        meta={"items":{},"setIds":{},"baselineItems":{}}
+        formal=[]
+        for pos,slot in enumerate(m.sets.SLOTS[:6]):
+            old=100+pos;gear[pos]={"id":old}
+            for i in (old,200+pos,300+pos):
+                meta["items"][str(i)]=[m.SLOT_TYPES[pos],0,0,2,0,60]
+                setid=99 if pos==0 and i==old else 0
+                meta["setIds"][str(i)]=setid
+                meta["baselineItems"][str(i)]=["Item "+str(i),60,3,"Fixture Set" if setid else ""]
+                if i!=old:
+                    formal.append({"id":i,"item_class":"Armor","slot":slot,"subclass":"Leather",
+                                   "source_summary":"fixture","allowedSpecs":["spec-1"],"quality":3})
+        req={"raid":{"parties":[{"players":[{"equipment":{"items":gear},"rotation":{"type":"TypeAPL"}}]}]}}
+        ref=m.candidate_plans(req,"spec-1",formal,[],meta,limit=len(m.sets.SLOTS),allow_set_loss=True)
+        pairs=m.candidate_plans(req,"spec-1",formal,[],meta,limit=len(m.sets.SLOTS),allow_set_loss=True,admitted_pair=True)
+        self.assertEqual({r["position"] for r,_,_ in ref},set(range(6)))
+        self.assertEqual({r["position"] for r,_,_ in pairs},set(range(6)))
+        self.assertTrue(next(r for r,_,_ in ref if r["position"]==0)["setLoss"])
+        self.assertTrue(all(r["admittedPair"] for r,_,_ in pairs))
+        self.assertEqual(m.sets.player(req)["equipment"]["items"],gear)
+
     def test_round_robin_keeps_all_planned_jobs(self):
         a=[({"spec":"spec-1","n":i},None,None) for i in range(8)]
         b=[({"spec":"spec-2","n":i},None,None) for i in range(2)]
