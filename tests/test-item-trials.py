@@ -295,6 +295,26 @@ class Trials(unittest.TestCase):
         self.assertEqual(m.resolved_pair_rows([row(2,110),bad]),[])
         self.assertEqual(m.measured_winner(m.resolved_pair_rows([row(2,90),row(3,80)])[0]),(1,2))
 
+    def test_accessory_pair_research_normalizes_both_slots_and_excludes_duplicates(self):
+        gear=[{} for _ in range(17)];gear[10]={"id":1,"enchant":7};gear[11]={"id":2,"enchant":8};gear[12]={"id":9}
+        req={"raid":{"parties":[{"players":[{"equipment":{"items":gear},"rotation":{"type":"TypeAPL"}}]}]}}
+        index={str(i):[11,0,0,0,0,60] for i in (1,2,3,4,5,6)}
+        meta={"items":index,"setIds":{i:0 for i in index},"baselineItems":{i:["Ring "+i,60+int(i),3,""] for i in index}}
+        def item(i,**kw):
+            return {"id":i,"item_class":"Armor","slot":"Finger","subclass":"Miscellaneous","source_summary":"fixture","allowedSpecs":["spec-1"],"strength":i,**kw}
+        pool=[item(1),item(2),item(3),item(4),item(5,nativeResearchOnly=True),item(6,required_profession="fixture")]
+        result=m.accessory_pair_plans(req,"spec-1",pool,meta,{"catalogWeights":{"strength":1}})
+        self.assertEqual(len(result),1)
+        row,a,b=result[0];ga=m.sets.player(a)["equipment"]["items"];gb=m.sets.player(b)["equipment"]["items"]
+        self.assertEqual(row["accessoryPair"],"Finger")
+        self.assertEqual(ga[10:12],[{"id":1},{"id":2}])
+        self.assertEqual(gb[10:12],[{"id":3},{"id":4}])
+        self.assertEqual(ga[12],gear[12]);self.assertEqual(gb[12],gear[12])
+        self.assertEqual(gear[10],{"id":1,"enchant":7})
+        self.assertEqual(m.accessory_pair_plans(req,"spec-1",pool[:2],meta),[])
+        meta["setIds"]["1"]=99
+        self.assertEqual(m.accessory_pair_plans(req,"spec-1",pool,meta),[])
+
     def test_combination_same_context_and_no_duplicate(self):
         gear=[{} for _ in range(17)];gear[0]={"id":1};gear[2]={"id":2};gear[3]={"id":9}
         req={"raid":{"parties":[{"players":[{"equipment":{"items":gear},"rotation":{"type":"TypeAPL"}}]}]}}

@@ -405,6 +405,52 @@ def resolved_pair_rows(rows):
         singles.append({**duel(loser,winner),"sampleResolved":True})
     return singles
 
+def accessory_pair_plans(request,sid,formal,metadata,ep=None):
+    """Compare two complete admitted accessory layouts, not summed slot deltas."""
+    p=sets.player(request);gear=p.get("equipment",{}).get("items",[])
+    if len(gear)!=17 or any(not isinstance(x,dict) for x in gear):return []
+    swaps=controlled_weapon_swap_items(p,metadata)
+    if swaps is None:return []
+    index=metadata.get("items",{});details=metadata.get("baselineItems",{});setids=metadata.get("setIds",{})
+    cls=sets.CLASSES[int(sid.split("-")[1])-1];clsid=sets.CLASS_IDS[cls]
+    weights=ep.get("catalogWeights",{}) if isinstance(ep,dict) else {}
+    plans=[]
+    for pos,slot in ((10,"Finger"),(12,"Trinket")):
+        old=[gear[j].get("id",0) for j in (pos,pos+1)]
+        if any(type(i) is not int or i<=0 or setids.get(str(i))!=0 for i in old):continue
+        baseline=[details.get(str(i)) for i in old]
+        if any(not isinstance(x,list) or len(x)!=4 or type(x[1]) is not int or x[1]<=0 for x in baseline):continue
+        blocked=[x["id"] for j,x in enumerate(gear) if j not in (pos,pos+1) and x.get("id")]
+        if not sets.compatible_gear_ids(blocked):continue
+        swap_ids={x["id"] for x in swaps}
+        pool={}
+        for x in formal:
+            i=sets.num(x.get("id"));a=index.get(str(i));detail=details.get(str(i))
+            if i<=0 or i in blocked or i in swap_ids or sets.quest_choice_conflict(i,set(blocked)|swap_ids) or x.get("nativeResearchOnly") is True or sid not in x.get("allowedSpecs",[]) or not sets.slot_matches(x,slot) or not sets.eligible({**x,"required_reputation":""},cls):continue
+            if not isinstance(a,list) or len(a)<6 or any(type(v) is not int for v in a) or a[0]!=SLOT_TYPES[pos] or a[3]!=0 or not 0<=a[5]<=60 or a[6:] and clsid not in a[6:] or setids.get(str(i))!=0 or not isinstance(detail,list) or len(detail)!=4 or detail[3] or type(detail[1]) is not int or detail[1]<=0:continue
+            pool[i]=(detail[1],sets.ep_score(x,weights),bool(x.get("pinnedProcRate") or x.get("effects")),detail[0])
+        # Bound the research sample; the source pool is not an exhaustive optimum.
+        near=sorted(pool,key=lambda i:(min(abs(pool[i][0]-x[1]) for x in baseline),i))[:8]
+        promising=sorted(pool,key=lambda i:(-pool[i][1],-pool[i][0],i))[:8]
+        special=sorted(pool,key=lambda i:(not pool[i][2],-pool[i][0],i))[:4]
+        ids=sorted(set(near+promising+special))
+        pairs=[(i,j) for n,i in enumerate(ids) for j in ids[n+1:] if sets.compatible_gear_ids(blocked+[i,j])]
+        if len(pairs)<2:continue
+        def distance(pair):
+            return min(sum(abs(pool[i][0]-x[1]) for i,x in zip(order,baseline)) for order in (pair,pair[::-1]))
+        control=min(pairs,key=lambda v:(distance(v),v))
+        variant=min((v for v in pairs if v!=control),key=lambda v:(-sum(pool[i][1] for i in v),-sum(pool[i][2] for i in v),-sum(pool[i][0] for i in v),v))
+        # Keep shared items in the same physical position when possible.
+        if sum(i==j for i,j in zip(control,variant[::-1]))>sum(i==j for i,j in zip(control,variant)):variant=variant[::-1]
+        a,b=copy.deepcopy(request),copy.deepcopy(request)
+        ga=sets.player(a)["equipment"]["items"];gb=sets.player(b)["equipment"]["items"]
+        changes=[]
+        for j,(i,k) in enumerate(zip(control,variant),pos):
+            ga[j]={"id":i};gb[j]={"id":k}
+            changes.append({"position":j,"slot":slot,"controlId":i,"variantId":k})
+        plans.append(({"spec":sid,"scenario":"guild-boss","changes":changes,"researchOnly":True,"accessoryPair":slot,"sampledPairCount":len(pairs)},a,b))
+    return plans
+
 def combination_plans(rows,requests,allowed,metadata):
     """Combine only distinct-slot winners from the exact same original request.
     Re-simulate all winners versus all losers; never sum single-item deltas."""
@@ -717,6 +763,15 @@ def run(cli,root,site):
     # A separate final minute is reserved for multi-slot re-simulation.
     deadline=PHASE_DEADLINES["combination"]
     combo_jobs=combination_plans(rows,source_requests,allowed,metadata)
+    accessory={}
+    for file,req in source_requests.items():
+        sid=file.split("/")[1].rsplit("-",1)[0]
+        for job in accessory_pair_plans(req,sid,formal,metadata,source_ep.get(file)):
+            row=job[0];row["sourceRequestFile"]=file
+            key=(sid,row["accessoryPair"])
+            rank=(not pair_effect_complete(job,coverage,metadata),-row["sampledPairCount"],file)
+            if key not in accessory or rank<accessory[key][0]:accessory[key]=(rank,job)
+    combo_jobs=round_robin_jobs(combo_jobs+[v[1] for v in accessory.values()])
     combo_planned=len(combo_jobs);save(len(rows)==len(jobs))
     for row,a,b in combo_jobs:
         if time.monotonic()-start>=deadline:break

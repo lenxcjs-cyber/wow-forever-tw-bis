@@ -1635,12 +1635,13 @@ function nativeItemTrialView(parent,id){
   }
   if(Array.isArray(data.combinations)){
    const section=node("details");section.append(node("summary","多部位裝備聯合實戰比較"));
-   section.append(node("p","同一原始角色請求中，合資格單件對照超出近似波動的勝出件共同穿戴，重新模擬與對照組比較，不加總單件收益。非全域最佳；其餘裝備仍可能待核。","gt-stat-warning"));
+   section.append(node("p","同一原始角色請求中，合資格單件勝出件共同穿戴，或直接比較雙戒指／雙飾品的合資格配置；重新模擬，不加總單件收益。非全域最佳；其餘裝備仍可能待核。","gt-stat-warning"));
    const combinations=data.combinations.filter(r=>r?.spec===id);
    if(!combinations.length)section.append(node("p","尚無本專精聯合試驗結果（可能缺少同一基準的兩個可比部位或運算未完成）。","gt-muted"));
    for(const r of combinations){
     const a=r.control,b=r.variant,x=a?.metrics?.[metric],y=b?.metrics?.[metric];
     if(!Array.isArray(r.changes)||r.changes.length<2||r.error||!Number.isFinite(x)||x<=0||!Number.isFinite(y)||y<0||![a.duration,b.duration].every(v=>Number.isFinite(v)&&Math.abs(v-180)<=1e-6)||!Number.isSafeInteger(a.iterations)||a.iterations<=0||a.iterations!==b.iterations){section.append(node("p","聯合試驗未成功或不可比。","gt-stat-warning"));continue;}
+    if(r.accessoryPair==="Finger"||r.accessoryPair==="Trinket")section.append(node("p",(r.accessoryPair==="Finger"?"雙戒指":"雙飾品")+"獨立配置對照：兩組均通過取得初審；兩欄附魔一致移除；不是單件勝者相加，也不是完整組合窮舉。","gt-stat-warning"));
     for(const change of r.changes){if(![change.controlId,change.variantId].every(v=>Number.isSafeInteger(v)&&v>0))continue;const line=node("p",(gearSlotNames[change.slot]||change.slot)+"：");line.append(link(String(change.controlId),"https://www.wowhead.com/forever/tw/item="+change.controlId),node("span"," → "),link(String(change.variantId),"https://www.wowhead.com/forever/tw/item="+change.variantId));section.append(line);}
     const u=nativeSetUncertainty(a,b,metric),delta=y-x;
     section.append(node("p",metric.toUpperCase()+" "+x.toFixed(2)+" → "+y.toFixed(2)+"｜差值 "+delta.toFixed(2)+(u===null?"；波動未知":"；近似波動 ±"+u.toFixed(2)),"gt-muted"));
