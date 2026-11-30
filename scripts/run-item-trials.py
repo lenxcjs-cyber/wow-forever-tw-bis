@@ -449,7 +449,7 @@ def budget_seed(request,sid,formal,metadata,trial_rows=(),ep=None):
     if draft is not None:draft["profile"]="budget"
     return draft
 
-def seed_comparison_requests(original,draft):
+def seed_comparison_requests(original,draft,allow_identical=False):
     """Rebuild the exact draft; normalize only changed slots in both arms."""
     a=copy.deepcopy(original);b=copy.deepcopy(original)
     ga=sets.player(a)["equipment"]["items"];gb=sets.player(b)["equipment"]["items"]
@@ -465,7 +465,32 @@ def seed_comparison_requests(original,draft):
             if slot["status"] not in ("local-winner","unmeasured-candidate"):return None
             ga[pos]={"id":old};gb[pos]={"id":i};changes+=1
     if seen!={pos for pos,x in enumerate(ga) if x.get("id")}:return None
-    if not changes or not all(sets.compatible_gear_ids([x["id"] for x in gear if x.get("id")]) for gear in (ga,gb)):return None
+    if (not changes and not allow_identical) or not all(sets.compatible_gear_ids([x["id"] for x in gear if x.get("id")]) for gear in (ga,gb)):return None
+    return a,b
+
+def budget_source_gaps(req,sid,formal,metadata):
+    """Report budget-source eligibility independently of cached performance."""
+    allowed={sets.num(x.get("id")) for x in formal if x.get("budgetAdmitted") is True
+             and x.get("nativeResearchOnly") is not True and sid in x.get("allowedSpecs",[])}
+    p=sets.player(req)
+    swaps=controlled_weapon_swap_items(p,metadata)
+    if swaps is None:return None
+    return sorted({x["id"] for x in p["equipment"]["items"]+swaps if x.get("id")}-allowed)
+
+def direct_profile_requests(original,theory,budget):
+    """Direct theory versus budget comparison with identical modification policy."""
+    a_pair=seed_comparison_requests(original,theory,allow_identical=True)
+    b_pair=seed_comparison_requests(original,budget,allow_identical=True)
+    if a_pair is None or b_pair is None:return None
+    a,b=a_pair[1],b_pair[1]
+    original_gear=sets.player(original)["equipment"]["items"]
+    ga=sets.player(a)["equipment"]["items"];gb=sets.player(b)["equipment"]["items"]
+    if all(x.get("id")==y.get("id") for x,y in zip(ga,gb)):return None
+    # Normalize the union of modified positions in both profiles, including
+    # the original item when only one profile changed a slot.
+    for i,old in enumerate(original_gear):
+        if ga[i].get("id")!=old.get("id") or gb[i].get("id")!=old.get("id"):
+            ga[i]={"id":ga[i]["id"]};gb[i]={"id":gb[i]["id"]}
     return a,b
 
 def run(cli,root,site):
@@ -625,6 +650,8 @@ def run(cli,root,site):
             if draft is None:continue
             draft["sourceRequestFile"]=file
             pair=seed_comparison_requests(source_requests[file],draft)
+            rebuilt=seed_comparison_requests(source_requests[file],draft,allow_identical=True)
+            draft["budgetUnadmittedItemIds"]=budget_source_gaps(rebuilt[1],sid,formal,metadata) if rebuilt else None
             draft["comparisonStatus"]="not-needed" if pair is None else "pending"
             budget_seeds.append(draft)
         save(len(rows)==len(jobs))
@@ -642,6 +669,30 @@ def run(cli,root,site):
                 draft["comparisonStatus"]="failed";result["error"]=mod.failure_kind(e)
             draft["comparison"]=result
             save(len(rows)==len(jobs))
+    # Compare the two profiles directly, rather than subtracting two deltas
+    # whose original controls may have different enchant removal policies.
+    deadline=540
+    theory_by_spec={d["spec"]:d for d in seeds}
+    for draft in budget_seeds:
+        theory=theory_by_spec.get(draft["spec"])
+        file=draft["sourceRequestFile"]
+        pair=direct_profile_requests(source_requests[file],theory,draft) if theory and theory["sourceRequestFile"]==file else None
+        draft["profileComparisonStatus"]="pending" if pair else "not-needed"
+    save(len(rows)==len(jobs))
+    for draft in budget_seeds:
+        if draft["profileComparisonStatus"]!="pending":continue
+        if time.monotonic()-start>=deadline:break
+        a,b=direct_profile_requests(source_requests[draft["sourceRequestFile"]],theory_by_spec[draft["spec"]],draft)
+        result={}
+        try:
+            result["control"]=measure_reused(a,draft["spec"],False)
+            result["variant"]=measure_reused(b,draft["spec"],True)
+            if result["control"]["iterations"]!=result["variant"]["iterations"] or any(abs(result[k]["duration"]-180)>1e-6 for k in ("control","variant")):raise ValueError("Incomparable encounter")
+            draft["profileComparisonStatus"]="measured"
+        except (OSError,ValueError,TypeError,KeyError,mod.subprocess.SubprocessError) as e:
+            draft["profileComparisonStatus"]="failed";result["error"]=mod.failure_kind(e)
+        draft["profileComparison"]=result
+        save(len(rows)==len(jobs))
     print("Budget draft comparison results:",json.dumps({"drafts":len(budget_seeds),"measured":sum(d["comparisonStatus"]=="measured" for d in budget_seeds)}),flush=True)
     print("Admitted seed comparison results:",json.dumps({"planned":seed_planned,"attempted":seed_attempted,"successful":seed_success}),flush=True)
     print("Admitted seed coverage:",json.dumps([{"spec":x["spec"],"admitted":x["admitted"],"occupied":x["occupied"],"unresolvedSwapIds":x["unresolvedSwapIds"],"researchGapSlots":sum(bool(y["researchAlternatives"]) for y in x["slots"])} for x in seeds]),flush=True)

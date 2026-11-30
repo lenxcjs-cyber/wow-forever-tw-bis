@@ -269,6 +269,25 @@ class Trials(unittest.TestCase):
         self.assertEqual(m.admitted_seed(req,"spec-1",formal,meta)["admitted"],2)
         self.assertEqual(m.sets.player(req)["equipment"]["items"][0],{"id":1})
 
+    def test_direct_profile_comparison_normalizes_union_and_audits_budget_gaps(self):
+        gear=[{} for _ in range(17)];gear[0]={"id":1,"enchant":7};gear[2]={"id":2,"enchant":9};gear[4]={"id":5,"enchant":8}
+        req={"raid":{"parties":[{"players":[{"equipment":{"items":gear},"rotation":{"type":"TypeAPL"}}]}]}}
+        def draft(head,shoulder):
+            return {"slots":[{"position":pos,"id":i,"originalId":old,
+                              "status":"retained-admitted" if i==old else "unmeasured-candidate"}
+                             for pos,i,old in ((0,head,1),(2,shoulder,2),(4,5,5))]}
+        a,b=m.direct_profile_requests(req,draft(3,2),draft(1,4))
+        ga=m.sets.player(a)["equipment"]["items"];gb=m.sets.player(b)["equipment"]["items"]
+        self.assertEqual((ga[0],gb[0]),({"id":3},{"id":1}))
+        self.assertEqual((ga[2],gb[2]),({"id":2},{"id":4}))
+        self.assertEqual(ga[4],gear[4]);self.assertEqual(gb[4],gear[4])
+        self.assertEqual(gear[0],{"id":1,"enchant":7})
+        self.assertIsNone(m.direct_profile_requests(req,draft(3,2),draft(3,2)))
+        self.assertIsNotNone(m.direct_profile_requests(req,draft(1,2),draft(1,4)))
+        formal=[{"id":i,"allowedSpecs":["spec-1"],"budgetAdmitted":ok} for i,ok in ((1,True),(4,True),(5,False))]
+        self.assertEqual(m.budget_source_gaps(b,"spec-1",formal,{}),[5])
+        self.assertEqual(m.budget_source_gaps(a,"spec-1",formal,{}),[2,3,5])
+
     def test_seed_comparison_rebuilds_exact_slots_and_preserves_other_fields(self):
         gear=[{} for _ in range(17)];gear[0]={"id":1,"enchant":7};gear[2]={"id":2,"enchant":9}
         req={"raid":{"parties":[{"players":[{"equipment":{"items":gear},"rotation":{"type":"TypeAPL"}}]}]}}

@@ -1601,6 +1601,7 @@ function nativeItemTrialView(parent,id){
    if(seed&&Array.isArray(seed.slots)){
     const section=node("details");section.append(node("summary",profile==="budget"?"平民逐部位研究配裝":"當前版本逐部位研究配裝（理論）"));
     if(profile==="budget")section.append(node("p","依本站平民取得來源審查獨立篩選；待核欄位仍保留原裝備，不代表整套皆可平價取得。不是拍賣場即時價格或最終BiS。","gt-stat-warning"));
+    if(profile==="budget")section.append(node("p","平民來源未通過的實際草案裝備："+(Array.isArray(seed.budgetUnadmittedItemIds)?seed.budgetUnadmittedItemIds.join("、")||"無已知項目":"待核")+"；包含保留的原裝備與備用武器。","gt-stat-warning"));
     section.append(node("p","取得初審覆蓋 "+seed.admitted+"／"+seed.occupied+" 個原有裝備欄位；未測候選不代表最佳，未核實裝備仍保留作為缺口。空欄不計入分母。","gt-stat-warning"));
     const names={"local-winner":"本部位研究對照勝出","retained-admitted":"保留已初審裝備","unmeasured-candidate":"取得初審／尚未實測","unresolved":"仍缺合資格替換"};
     const gaps={"weapon-swap-fixed":"武器切換固定，尚未安全替換","no-controlled-weapon-replacement":"缺同配置武器替換","candidate-conflict-or-restriction":"候選受互斥或資格限制","no-admitted-slot-candidate":"缺此部位取得初審候選"};
@@ -1617,6 +1618,15 @@ function nativeItemTrialView(parent,id){
      if(role==="tank"){const valid=["dtps","death"].every(k=>[a.metrics[k],b.metrics[k]].every(v=>Number.isFinite(v)&&v>=0&&(k!=="death"||v<=1)));section.append(node("p",valid?"承傷 "+a.metrics.dtps.toFixed(2)+" → "+b.metrics.dtps.toFixed(2)+"；死亡率 "+(100*a.metrics.death).toFixed(1)+"% → "+(100*b.metrics.death).toFixed(1)+"%":"生存資料不足，不判定勝出。","gt-stat-warning"));}
      for(const [label,row] of [["原始對照",a],["研究草案",b]]){section.append(node("p",label+"未驗證取得："+(Array.isArray(row.unverifiedItemIds)?row.unverifiedItemIds.join("、")||"無已知項目":"未知"),"gt-muted"));const path=combatRequestPath(row.requestFile,id);if(path)section.append(link("下載"+label+"請求",path));for(const [field,format] of [["missingEffectItemIds",combatEffectCoverageText],["missingEffectEnchantIds",combatMissingEnchantText],["missingSetThresholds",combatMissingSetCoverageText]])section.append(node("p",format(row[field]),"gt-muted"));}
     }else if(seed.comparisonStatus)section.append(node("p",seed.comparisonStatus==="pending"?"整套草案尚未執行實測。":seed.comparisonStatus==="not-needed"?"沒有可執行的不同配裝對照。":"整套草案實測失敗或不可比。","gt-stat-warning"));
+    if(profile==="budget"&&seed.profileComparisonStatus){
+     const direct=seed.profileComparison,ta=direct?.control,ba=direct?.variant,tx=ta?.metrics?.[metric],bx=ba?.metrics?.[metric];
+     if(seed.profileComparisonStatus==="measured"&&Number.isFinite(tx)&&tx>0&&Number.isFinite(bx)&&bx>=0&&[ta.duration,ba.duration].every(v=>Number.isFinite(v)&&Math.abs(v-180)<=1e-6)&&Number.isSafeInteger(ta.iterations)&&ta.iterations>0&&ta.iterations===ba.iterations){
+      const u=nativeSetUncertainty(ta,ba,metric);
+      section.append(node("p","理論 → 平民草案直接比較："+metric.toUpperCase()+" "+tx.toFixed(2)+" → "+bx.toFixed(2)+(u===null?"；波動未知":"；近似差值波動 ±"+u.toFixed(2))+"。兩組一致清除任一草案更換部位的附魔及詞綴。非最終BiS。","gt-stat-warning"));
+      if(role==="tank"){const valid=["dtps","death"].every(k=>[ta.metrics[k],ba.metrics[k]].every(v=>Number.isFinite(v)&&v>=0&&(k!=="death"||v<=1)));section.append(node("p",valid?"承傷 "+ta.metrics.dtps.toFixed(2)+" → "+ba.metrics.dtps.toFixed(2)+"；死亡率 "+(100*ta.metrics.death).toFixed(1)+"% → "+(100*ba.metrics.death).toFixed(1)+"%":"生存資料不足，不判定勝出。","gt-stat-warning"));}
+      for(const [label,row] of [["理論",ta],["平民",ba]]){const path=combatRequestPath(row.requestFile,id);if(path)section.append(link("下載"+label+"直接比較請求",path));for(const [field,format] of [["missingEffectItemIds",combatEffectCoverageText],["missingEffectEnchantIds",combatMissingEnchantText],["missingSetThresholds",combatMissingSetCoverageText]])section.append(node("p",label+"："+format(row[field]),"gt-muted"));}
+     }else section.append(node("p",seed.profileComparisonStatus==="pending"?"理論與平民直接比較尚未執行。":seed.profileComparisonStatus==="not-needed"?"兩套相同或缺少可比草案。":"直接比較失敗或不可比。","gt-stat-warning"));
+    }
     c.append(section);
    }
   }
