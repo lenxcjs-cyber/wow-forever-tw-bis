@@ -3512,3 +3512,28 @@ console.log("PASS: observed pinned quest source remains conservative about phase
  assert.equal(validate({...data,failed:[{...row,candidateIds:[101,100]}]},"pin","build"),null);
  console.log("PASS: exact native trinket action identity and cast evidence");
 }
+
+{
+ const {priestTrinketAction,sameTrinketControl}=require("../scripts/healer-cast-probe.cjs");
+ const action={id:{itemId:100,tag:0},friendly:true};
+ const mana=priestTrinketAction(action,"mana-70").action,health=priestTrinketAction(action,"health-70").action;
+ assert.deepEqual(mana.condition.cmp.lhs,{currentManaPercent:{sourceUnit:{type:"Self"}}});
+ assert.deepEqual(health.condition.cmp.lhs,{currentHealthPercent:{sourceUnit:{type:"Player",index:1}}});
+ assert.equal(mana.condition.cmp.rhs.const.val,"0.7");
+ assert.equal(health.condition.cmp.op,"OpLe");
+ assert.deepEqual(mana.castFriendlySpell,priestTrinketAction(action).action.castFriendlySpell);
+ assert.throws(()=>priestTrinketAction(action,"unknown"));
+ const control={itemCasts:0,duration:180,dtps:100,effectiveHealing:100,overhealing:1,totalManaSpent:10,actualManaGained:5,netManaUsed:5,secondsOom:0,casts:2,healing:101};
+ const pairs=[1,2,3].map(seed=>({seed,control:{...control},variant:{...control,itemCasts:1}}));
+ assert.equal(sameTrinketControl(pairs,pairs),true);
+ assert.equal(sameTrinketControl(pairs,pairs.slice(1)),false);
+ assert.equal(sameTrinketControl(pairs,pairs.map(p=>({...p,control:{...control,itemCasts:1}}))),false);
+ assert.equal(sameTrinketControl(pairs,pairs.map(p=>({...p,control:{...control,netManaUsed:6}}))),false);
+ const validate=new Function("function validHealerEffectCoverage(){return true;}"+section("function validatedHealerTrinketTiming(","let healerTrinketTimingPromise=")+";return validatedHealerTrinketTiming;")();
+ const row={spec:"spec-13",candidateIds:[100,101],candidateNames:["A","B"],action,policy:"70-90",plannedDuration:180,reason:"fixture"};
+ const data={format:"tomb-healer-trinket-timing-probe/1",commit:"pin",build:"build",planning:[{spec:"spec-13",candidateIds:[100,101],action,policies:["mana-70","health-70"],reason:"sampled"},{spec:"spec-14",candidateIds:null,action:null,policies:[],reason:"none"}],rows:[],failed:[{...row,timing:"mana-70"},{...row,timing:"health-70"}]};
+ assert.equal(validate(data,"pin","build"),data);
+ assert.equal(validate({...data,failed:data.failed.slice(0,1)},"pin","build"),null);
+ assert.equal(validate({...data,failed:[data.failed[0],{...data.failed[1],action:{...action,id:{itemId:101,tag:0}}}]},"pin","build"),null);
+ console.log("PASS: native trinket conditional timing and common control verification");
+}
