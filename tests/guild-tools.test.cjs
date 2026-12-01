@@ -3750,5 +3750,21 @@ console.log("PASS: observed pinned quest source remains conservative about phase
  assert.equal(priestJointComparablePlans(spec,original,setCatalog,setMeta,setEvidence).length,2);
  console.log("PASS: profile-specific admissibility and measured set piece count preservation");
  console.log("PASS: absolute weapon ranking, common-control rejection and mana tie-breaks");
+ // Active item results are separate, and must reproduce the full candidate baseline.
+ const {verifiedJointTrinketTrial}=require("../scripts/healer-cast-probe.cjs");
+ const jointRow={spec,plan:{candidateIds:original.items.map(x=>x.id??0),retainedUnverified:[]},pairs:[1,2,3].map(seed=>({seed,variant:{...arm}}))};
+ const trial={status:"measured",action:{id:{itemId:13,tag:0},friendly:true},pairs:[1,2,3].map(seed=>({seed,control:{...arm,itemCasts:0},variant:{...arm,effectiveHealing:105,itemCasts:1}}))};
+ assert.equal(verifiedJointTrinketTrial(jointRow,trial),true);
+ assert.equal(verifiedJointTrinketTrial(jointRow,{...trial,action:{id:{itemId:999,tag:0},friendly:true}}),false);
+ assert.equal(verifiedJointTrinketTrial(jointRow,{...trial,pairs:trial.pairs.map(p=>({...p,control:{...p.control,netManaUsed:51}}))}),false);
+ assert.equal(verifiedJointTrinketTrial(jointRow,{...trial,pairs:trial.pairs.map(p=>({...p,variant:{...p.variant,itemCasts:0}}))}),false);
+ assert.equal(verifiedJointTrinketTrial(jointRow,{...trial,pairs:trial.pairs.slice(1)}),false);
+ const validActive=new Function("validatedHealerPolicyProbe",section("function validJointTrinketTrial(","function validatedHealerJointProbe(")+";return validJointTrinketTrial;")(()=>true);
+ assert.equal(validActive({...jointRow,activeTrial:trial},commit,build),true);
+ assert.equal(validActive({...jointRow,activeTrial:undefined},commit,build),true);
+ assert.equal(validActive({...jointRow,activeTrial:{status:"failed",reason:"fixture"}},commit,build),true);
+ assert.equal(validActive({...jointRow,plan:{...jointRow.plan,retainedUnverified:[12]},activeTrial:trial},commit,build),false);
+ assert.equal(validActive({...jointRow,activeTrial:{...trial,pairs:trial.pairs.map(p=>({...p,control:{...p.control,itemCasts:1}}))}},commit,build),false);
+ console.log("PASS: full joint trinket activation identity, control and cast gates");
  console.log("PASS: joint profile common strip union and matched control comparison");
 }
