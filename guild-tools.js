@@ -2489,7 +2489,7 @@ function healerDualTrinketProbeView(parent,id){
   c.append(node("p","零次施放不單獨證明共享冷卻；只比較指定雙技能，尚未涵蓋其他物品技能與最佳時機。","gt-stat-warning"));
  });
 }
-function validJointTrinketTrial(row,commit,build){
+function validJointTrinketTrial(row,commit,build,allowZero=false){
  const trial=row.activeTrial;
  if(trial===undefined)return true; // legacy no-use envelope
  if(!trial||!["not-run","failed","measured"].includes(trial.status))return false;
@@ -2499,7 +2499,7 @@ function validJointTrinketTrial(row,commit,build){
  const metrics=["duration","dtps","effectiveHealing","overhealing","totalManaSpent","actualManaGained","netManaUsed","secondsOom","casts","healing"];
  return trial.pairs.every((p,i)=>{
   const base=row.pairs[i];
-  if(p?.seed!==i+1||base.seed!==p.seed||p.control?.itemCasts!==0||!Number.isSafeInteger(p.variant?.itemCasts)||p.variant.itemCasts<=0||!metrics.every(k=>Number.isFinite(p.control[k])&&Number.isFinite(base.variant[k])&&Math.abs(p.control[k]-base.variant[k])<=1e-6*Math.max(1,Math.abs(base.variant[k]))))return false;
+  if(p?.seed!==i+1||base.seed!==p.seed||p.control?.itemCasts!==0||!Number.isSafeInteger(p.variant?.itemCasts)||p.variant.itemCasts<(allowZero?0:1)||!metrics.every(k=>Number.isFinite(p.control[k])&&Number.isFinite(base.variant[k])&&Math.abs(p.control[k]-base.variant[k])<=1e-6*Math.max(1,Math.abs(base.variant[k]))))return false;
   return ["control","variant"].every(arm=>{
    const r={...p[arm],spec:row.spec,policy:"70-90",plannedDuration:180};
    const failed=["spec-13","spec-14"].flatMap(spec=>["55-85","70-90"].map(policy=>({spec,policy,plannedDuration:180,reason:"not part of validation"}))).filter(z=>z.spec!==row.spec||z.policy!=="70-90");
@@ -2528,6 +2528,36 @@ function validJointDualTrials(row,commit,build){
   if(i===0)second=t;
  }
  return true;
+}
+function validJointTimingTrials(row,commit,build){
+ const trials=row.timingTrials,first=row.activeTrial;
+ if(trials===undefined)return true;
+ if(first?.status!=="measured"||!validJointTrinketTrial(row,commit,build)||!Array.isArray(trials)||trials.length!==2)return false;
+ return trials.every((t,i)=>{
+  if(!t||t.timing!==["mana-70","health-70"][i]||!["measured","failed"].includes(t.status))return false;
+  if(t.status==="failed")return typeof t.reason==="string"&&!!t.reason&&!t.pairs&&!t.action;
+  return JSON.stringify(t.action)===JSON.stringify(first.action)&&validJointTrinketTrial({...row,activeTrial:t},commit,build,true);
+ });
+}
+// Rank observed full-layout outcomes, not sums of standalone item effects.
+// No-use is always a candidate; incomplete strategy coverage stays explicit.
+function rankJointTrinketStrategies(row,commit,build){
+ if(!Array.isArray(row?.pairs)||row.pairs.length!==3)return null;
+ const options=[];
+ const add=(strategy,pairs)=>{
+  const keys=["effectiveHealing","secondsOom","netManaUsed","overhealing"];
+  if(!Array.isArray(pairs)||pairs.length!==3||!pairs.every((p,i)=>p?.seed===i+1&&keys.every(k=>Number.isFinite(p.variant?.[k]))))return;
+  options.push({strategy,...Object.fromEntries(keys.map(k=>[k,pairs.reduce((n,p)=>n+p.variant[k],0)/3]))});
+ };
+ add("no-use",row.pairs);
+ if(!options.length)return null;
+ if(row.activeTrial?.status==="measured"&&validJointTrinketTrial(row,commit,build)){
+  add("first-only",row.activeTrial.pairs);
+  if(Array.isArray(row.dualTrials)&&validJointDualTrials(row,commit,build))for(const t of row.dualTrials)if(t.status==="measured")add(t.strategy,t.pairs);
+  if(Array.isArray(row.timingTrials)&&validJointTimingTrials(row,commit,build))for(const t of row.timingTrials)if(t.status==="measured")add(t.timing,t.pairs);
+ }
+ options.sort((a,b)=>b.effectiveHealing-a.effectiveHealing||a.secondsOom-b.secondsOom||a.netManaUsed-b.netManaUsed);
+ return {best:options[0],options,complete:options.length===7};
 }
 function validatedHealerJointProbe(data,commit,build){
  if(!data||!["tomb-healer-joint-probe/1","tomb-healer-joint-probe/2"].includes(data.format)||data.commit!==commit||data.build!==build||!Array.isArray(data.planning)||data.planning.length!==4||!Array.isArray(data.rows)||!Array.isArray(data.failed))return null;
@@ -2625,6 +2655,21 @@ function healerJointProbeView(parent,id){
       d.append(node("p",label+"（原生冷卻限制）｜有效治療／秒 "+(avg("effectiveHealing")/180).toFixed(2)+"、溢補 "+avg("overhealing").toFixed(2)+"、法力淨消耗 "+avg("netManaUsed").toFixed(2)+"、缺魔秒數 "+avg("secondsOom").toFixed(2),"gt-muted"));
       d.append(node("p","第一件／第二件（"+t.actions.map(a=>a.id.itemId).join("／")+"）三組施放次數："+t.pairs.map(p=>p.variant.itemCastsBySlot.join(" / ")).join("、"),"gt-muted"));
      }
+    }
+    if(x.timingTrials!==undefined){
+     if(!validJointTimingTrials(x,combatPresetCommit,"1.60.1.71139"))d.append(node("p","條件使用證據未通過核對。","gt-stat-warning"));
+     else for(const t of x.timingTrials){
+      const label=t.timing==="mana-70"?"自身法力≤70%":"目標生命≤70%";
+      if(t.status!=="measured"){d.append(node("p",label+"：未完成｜"+t.reason,"gt-stat-warning"));continue;}
+      const avg=k=>t.pairs.reduce((n,p)=>n+p.variant[k],0)/3;
+      d.append(node("p",label+"｜有效治療／秒 "+(avg("effectiveHealing")/180).toFixed(2)+"、溢補 "+avg("overhealing").toFixed(2)+"、法力淨消耗 "+avg("netManaUsed").toFixed(2)+"、缺魔秒數 "+avg("secondsOom").toFixed(2)+"；施放次數 "+t.pairs.map(p=>p.variant.itemCasts).join("、"),"gt-muted"));
+     }
+    }
+    const ranked=rankJointTrinketStrategies(x,combatPresetCommit,"1.60.1.71139");
+    if(ranked){
+     const labels={"no-use":"不使用","first-only":"僅第一件即用","second-only":"僅第二件","first-then-second":"第一件優先","second-then-first":"第二件優先","mana-70":"自身法力≤70%","health-70":"目標生命≤70%"};
+     d.append(node("p","已驗證策略 "+ranked.options.length+"/7；"+(ranked.options.length>1?"本配裝已測最佳："+labels[ranked.best.strategy]+"｜有效治療／秒 "+(ranked.best.effectiveHealing/180).toFixed(2):"只有無使用基準，尚無飾品策略排名"),ranked.complete?"gt-muted":"gt-stat-warning"));
+     d.append(node("p","依有效治療、缺魔秒數、法力淨消耗排序；"+(ranked.complete?"七種指定策略已覆蓋":"策略尚未全數測得")+"，不代表全局BiS或最佳施放時機。","gt-muted"));
     }
    }else d.append(node("p","未完成聯合模擬｜"+(data.failed.find(x=>x.spec===id&&x.profile===p.profile)?.reason||"未知"),"gt-stat-warning"));
    c.append(d);
