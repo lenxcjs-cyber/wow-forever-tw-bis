@@ -513,6 +513,31 @@ def combination_plans(rows,requests,allowed,metadata):
         if sid not in plans or len(changes)>len(plans[sid][0]["changes"]):plans[sid]=(rec,a,b)
     return list(plans.values())
 
+def measured_set_layout(row,sid,metadata):
+    """Resolve the exact measured threshold portfolio, never sum item gains."""
+    if sid in mod.HEALERS or row.get("spec")!=sid or row.get("scenario")!="guild-boss" or row.get("researchOnly") is not False or row.get("researchPool") is not False or row.get("requiredProfession"):return None
+    ident=row.get("setId");items=row.get("items");thresholds=row.get("thresholds");cases=row.get("cases")
+    if type(ident) is not int or ident<=0 or not isinstance(items,list) or not items or not isinstance(thresholds,list) or not thresholds or not isinstance(cases,list):return None
+    if any(not isinstance(x,dict) or type(x.get("position")) is not int or not 0<=x["position"]<10 or any(type(x.get(k)) is not int or x[k]<=0 for k in ("setId","scatterId")) for x in items):return None
+    positions=[x["position"] for x in items]
+    if len(set(positions))!=len(positions) or row.get("positions")!=positions:return None
+    setids=metadata.get("setIds",{})
+    if any(setids.get(str(x["setId"]))!=ident or setids.get(str(x["scatterId"]))!=0 for x in items):return None
+    adjacent=row.get("adjacentCounts",[])
+    if not isinstance(adjacent,list):return None
+    expected=[0,*thresholds,*adjacent]
+    if len(set(expected))!=len(expected) or any(type(n) is not int or not 0<=n<=len(items) for n in expected):return None
+    arms={}
+    for c in cases:
+        if not isinstance(c,dict) or type(c.get("pieces")) is not int or c["pieces"] not in expected or c["pieces"] in arms:return None
+        arms[c["pieces"]]=c
+    if set(arms)!=set(expected):return None
+    layouts={n:tuple((x["position"],x["setId"] if j<n else x["scatterId"]) for j,x in enumerate(items)) for n in expected}
+    winners=[n for n in expected if all(measured_winner({"spec":sid,"admittedPair":True,"baseId":a,"itemId":n,"control":arms[a],"variant":arms[n]})==(n,a) for a in expected if a!=n)]
+    if len(winners)!=1:return None
+    n=winners[0]
+    return {"setId":ident,"pieces":n,"positions":positions,"winner":layouts[n],"layouts":list(layouts.values())}
+
 def measured_weapon_layout(row,sid):
     if sid not in CROSS_FAMILY_SPECS or row.get("spec")!=sid or row.get("layoutTrial") is not True or row.get("weaponTrial") is not True or row.get("researchCandidate") is not False or row.get("position")!=14:return None
     ids=[row.get(k) for k in ("baseId","itemId","offhandId")]
@@ -536,7 +561,7 @@ def measured_accessory_layout(row,sid,pos):
     if verdict is None:return None
     return (b,a) if verdict[0]==2 else (a,b)
 
-def admitted_seed(request,sid,formal,metadata,trial_rows=(),research=(),ep=None,pair_allowed=None,accessory_rows=()):
+def admitted_seed(request,sid,formal,metadata,trial_rows=(),research=(),ep=None,pair_allowed=None,accessory_rows=(),set_rows=()):
     """A positional draft, not a simulated optimum. Keep unresolved slots visible."""
     req=copy.deepcopy(request);p=sets.player(req);gear=p.get("equipment",{}).get("items",[])
     if len(gear)!=17 or any(not isinstance(x,dict) for x in gear):return None
@@ -559,7 +584,9 @@ def admitted_seed(request,sid,formal,metadata,trial_rows=(),research=(),ep=None,
         if pos<14:return a[0]==SLOT_TYPES[pos] and 0<=a[3]<=sets.ARMOR[cls]+1 and sets.slot_matches(x,sets.SLOTS[pos]) and sets.eligible(x,cls,allow_reputation=True)
         native_label=native_weapon_slot(cls,a,pos,gear if layout is None else layout,index)
         return native_label is not None and native_label in x.get("allowedWeaponPositions",{}).get(sid,[])
+    protected_set=None
     def compatible(pos,i):
+        if protected_set is not None and (metadata.get("setIds",{}).get(str(i))==protected_set or metadata.get("setIds",{}).get(str(gear[pos].get("id",0)))==protected_set):return False
         other={x["id"] for j,x in enumerate(gear) if j!=pos and x.get("id")}|{x["id"] for x in swaps}
         return admitted(pos,i) and i not in other and not sets.quest_choice_conflict(i,other)
     weights=ep.get("catalogWeights",{}) if isinstance(ep,dict) else {}
@@ -576,7 +603,29 @@ def admitted_seed(request,sid,formal,metadata,trial_rows=(),research=(),ep=None,
             # Coverage draft only; item level is not a DPS prediction.
             options.append((-sets.ep_score(x,weights),abs(d[1]-base[1]),-sets.num(x.get("quality")),i))
         return [i for _,_,_,i in sorted(options)]
-    statuses={};reasons={};weapon_layout=None
+    statuses={};reasons={};weapon_layout=None;set_layout=None
+    # Select one unambiguous measured set portfolio before single-slot choices.
+    # Keep its exact count and all tested positions fixed for the full sim.
+    if not swaps:
+        candidates=[]
+        for row in set_rows:
+            selected=measured_set_layout(row,sid,metadata)
+            if not selected:continue
+            ident=selected["setId"];positions=selected["positions"]
+            outside=[x["id"] for j,x in enumerate(gear) if j not in positions and x.get("id")]
+            if any(metadata.get("setIds",{}).get(str(i))==ident for i in outside):continue
+            if any(not all(admitted(j,i) for j,i in layout) or not sets.compatible_gear_ids(outside+[i for j,i in layout]) for layout in selected["layouts"]):continue
+            old=tuple((j,original[j]) for j in positions)
+            if not all(i for _,i in old):continue
+            if all(admitted(j,i) for j,i in old) and old not in selected["layouts"]:continue
+            if any(i and metadata.get("setIds",{}).get(str(i)) is None for i in outside):continue
+            if selected not in candidates:candidates.append(selected)
+        if len(candidates)==1:
+            selected=candidates[0];protected_set=selected["setId"]
+            set_layout={k:selected[k] for k in ("setId","pieces","positions")}
+            for j,i in selected["winner"]:
+                if i!=original[j]:gear[j]={"id":i}
+                statuses[j]="local-winner"
     def apply_weapon_layout():
         nonlocal weapon_layout
         if sid not in CROSS_FAMILY_SPECS or swaps or not original[14]:return False
@@ -611,7 +660,7 @@ def admitted_seed(request,sid,formal,metadata,trial_rows=(),research=(),ep=None,
     # pieces. Recheck both positions against the current full equipment.
     def apply_accessory(pos):
         old=tuple(original[pos:pos+2])
-        if not all(old):return False
+        if not all(old) or protected_set is not None and any(metadata.get('setIds',{}).get(str(i))==protected_set for i in old):return False
         choices=set()
         outside=[x["id"] for j,x in enumerate(gear) if j not in (pos,pos+1) and x.get("id")]
         swap_ids={x["id"] for x in swaps}
@@ -696,14 +745,14 @@ def admitted_seed(request,sid,formal,metadata,trial_rows=(),research=(),ep=None,
     # Swap equipment isn't replaced in this draft; unknown role/position
     # eligibility must not be upgraded just because an ID is globally admitted.
     unresolved_swap=[i for i in swap_ids if i not in formal_by_id]
-    return {"spec":sid,"slots":slots,"occupied":len(slots),"admitted":sum(x["status"]!="unresolved" for x in slots),"unresolvedSwapIds":unresolved_swap,"swapPositionReview":bool(swap_ids),"inactiveSwapReference":not swaps and sets.batch.has_item_swap(p),"researchOnly":True,**({"weaponLayout":weapon_layout} if weapon_layout else {})}
+    return {"spec":sid,"slots":slots,"occupied":len(slots),"admitted":sum(x["status"]!="unresolved" for x in slots),"unresolvedSwapIds":unresolved_swap,"swapPositionReview":bool(swap_ids),"inactiveSwapReference":not swaps and sets.batch.has_item_swap(p),"researchOnly":True,**({"weaponLayout":weapon_layout} if weapon_layout else {}),**({"setLayout":set_layout} if set_layout else {})}
 
-def budget_seed(request,sid,formal,metadata,trial_rows=(),ep=None,accessory_rows=()):
+def budget_seed(request,sid,formal,metadata,trial_rows=(),ep=None,accessory_rows=(),set_rows=()):
     """Build a separate affordable-source draft without inheriting theory-only winners."""
     pool=[x for x in formal if x.get("budgetAdmitted") is True and x.get("nativeResearchOnly") is not True]
     allowed={sets.num(x.get("id")) for x in pool if sid in x.get("allowedSpecs",[])}
     if not allowed:return None # original gear alone is not a budget candidate
-    draft=admitted_seed(request,sid,pool,metadata,trial_rows,(),ep=ep,pair_allowed=allowed,accessory_rows=accessory_rows)
+    draft=admitted_seed(request,sid,pool,metadata,trial_rows,(),ep=ep,pair_allowed=allowed,accessory_rows=accessory_rows,set_rows=set_rows)
     if draft is not None:draft["profile"]="budget"
     return draft
 
@@ -776,6 +825,12 @@ def run(cli,root,site):
     build=catalog["meta"]["client_build"]
     if not metadata or snapshot.get("commit")!=mod.COMMIT or admitted.get("format")!="tomb-acquisition-admitted/1" or admitted.get("build")!=build or not isinstance(admitted.get("items"),list):raise ValueError("Missing matched native metadata/acquisition")
     formal=admitted["items"];allowed={sets.num(x["id"]) for x in formal}
+    set_rows=[]
+    try:
+        evidence=read("set-trials.json")
+        if evidence.get("commit")==mod.COMMIT and evidence.get("catalogBuild")==build and evidence.get("acquisitionAdmission")=="tomb-acquisition-admitted/1" and evidence.get("effectCoverageCommit")==mod.COMMIT and isinstance(evidence.get("trials"),list):
+            set_rows=[r for r in evidence["trials"] if isinstance(r,dict)]
+    except (OSError,ValueError,TypeError):pass
     research=[]
     try:
         r=read("acquisition-native-research.json")
@@ -903,7 +958,7 @@ def run(cli,root,site):
     best_seeds={}
     for file,req in source_requests.items():
         sid=file.split("/")[1].rsplit("-",1)[0]
-        draft=admitted_seed(req,sid,formal,metadata,[r for r in rows if r.get("sourceRequestFile")==file],research,ep=source_ep.get(file),accessory_rows=[r for r in combos if r.get("sourceRequestFile")==file])
+        draft=admitted_seed(req,sid,formal,metadata,[r for r in rows if r.get("sourceRequestFile")==file],research,ep=source_ep.get(file),accessory_rows=[r for r in combos if r.get("sourceRequestFile")==file],set_rows=[r for r in set_rows if r.get("sourceRequestFile")==file])
         if draft and source_ep.get(file):draft["candidateEPProfile"]={k:source_ep[file].get(k) for k in ("label","variant","source","omitted")}
         if not draft:continue
         draft["sourceRequestFile"]=file
@@ -942,7 +997,7 @@ def run(cli,root,site):
         for theory in seeds:
             file=theory["sourceRequestFile"];sid=theory["spec"]
             draft=budget_seed(source_requests[file],sid,formal,metadata,
-                              [r for r in rows if r.get("sourceRequestFile")==file],source_ep.get(file),[r for r in combos if r.get("sourceRequestFile")==file])
+                              [r for r in rows if r.get("sourceRequestFile")==file],source_ep.get(file),[r for r in combos if r.get("sourceRequestFile")==file],[r for r in set_rows if r.get("sourceRequestFile")==file])
             if draft is None or draft["admitted"]==0:
                 budget_blockers.append({"spec":sid,"reason":"no-eligible-budget-position"})
                 continue
