@@ -3345,3 +3345,35 @@ console.log("PASS: observed pinned quest source remains conservative about phase
  const wrong=runPriestGearAttempts(plans,()=>({pairs:[...pairs].reverse()}),{remaining:1});assert.equal(wrong.candidateId,101);assert.equal(wrong.priorFailures.length,1);assert.ok(wrong.reason);
  console.log("PASS: bounded alternate priest combat candidate preserves failures and never chooses by outcome");
 }
+
+{
+ const {priestSetCombatPlan,matchedPriestSet}=require("../scripts/healer-cast-probe.cjs");
+ const commit="3b9c125a9b1387cd53ce2bb12969e0c6b54b813e",build="1.60.1.71139";
+ const positions=[{position:0,setId:100,scatterId:200},{position:1,setId:101,scatterId:201}];
+ const set={id:42,name:"Fixture",positions,thresholds:[2],reachable:[2],samples:[{count:0,stats:{}},{count:2,stats:{}}]};
+ const stat={format:"tomb-healer-stat-research/1",commit,build,rows:[{spec:"spec-13",setResearch:{sets:[set]}}]};
+ const gear={items:Array.from({length:17},(_,i)=>({id:i+1,enchant:9}))};
+ const meta={metadataVersion:2,items:{},setIds:{},baselineItems:{}};
+ for(const x of gear.items)meta.setIds[x.id]=0;
+ const catalog={format:"tomb-acquisition-admitted/1",build,items:[]};
+ for(const p of positions)for(const [id,sid] of [[p.setId,42],[p.scatterId,0]]){
+  meta.items[id]=[p.position+1,0,0,1,0,60,5];meta.setIds[id]=sid;meta.baselineItems[id]=["Fixture",60,3,sid?"Fixture":""];
+  catalog.items.push({id,item_class:"Armor",slot:["Head","Neck"][p.position],allowedSpecs:["spec-13"]});
+ }
+ const plan=priestSetCombatPlan("spec-13",stat,catalog,meta);
+ assert.equal(plan.count,2);assert.equal(plan.setId,42);
+ const arms=matchedPriestSet(gear,plan.positions,2,42,meta);
+ assert.deepEqual(arms.control.items.slice(0,2),[{id:200},{id:201}]);assert.deepEqual(arms.variant.items.slice(0,2),[{id:100},{id:101}]);
+ assert.equal(gear.items[0].enchant,9);assert.deepEqual(arms.control.items[2],arms.variant.items[2]);
+ assert.equal(priestSetCombatPlan("spec-13",stat,{...catalog,items:catalog.items.slice(1)},meta),null);
+ assert.equal(priestSetCombatPlan("spec-13",{...stat,commit:"stale"},catalog,meta),null);
+ assert.throws(()=>matchedPriestSet(gear,positions,3,42,meta));
+ assert.throws(()=>matchedPriestSet(gear,[positions[0],{...positions[1],position:0}],2,42,meta));
+ assert.throws(()=>matchedPriestSet(gear,positions,2,42,{...meta,setIds:{...meta.setIds,3:42}}));
+ const validate=new Function("function validHealerEffectCoverage(){return true;}"+section("function validatedHealerSetProbe(","let healerSetProbePromise=")+";return validatedHealerSetProbe;")();
+ const row={...plan,spec:"spec-13",policy:"70-90",plannedDuration:180,reason:"fixture"};
+ const data={format:"tomb-healer-set-probe/1",commit,build,planning:[{spec:"spec-13",planned:{setId:42,count:2},reason:"sampled"},{spec:"spec-14",planned:null,reason:"none"}],rows:[],failed:[row]};
+ assert.equal(validate(data,commit,build),data);assert.equal(validate({...data,failed:[]},commit,build),null);
+ assert.equal(validate({...data,failed:[{...row,count:1}]},commit,build),null);
+ console.log("PASS: admitted priest set threshold combat planning and exact scatter/set configurations");
+}

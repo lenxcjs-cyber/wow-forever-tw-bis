@@ -2045,6 +2045,60 @@ function healerGearProbeView(parent,id,research=false){
   c.append(node("p","三組種子僅為初步比較，非統計顯著性判定。未知特效、其他技能、團隊治療與不同承傷環境仍未完整驗證。","gt-stat-warning"));
  });
 }
+function validatedHealerSetProbe(data,commit,build){
+ if(!data||data.format!=="tomb-healer-set-probe/1"||data.commit!==commit||data.build!==build||!Array.isArray(data.planning)||data.planning.length!==2||!Array.isArray(data.rows)||!Array.isArray(data.failed))return null;
+ const specs=["spec-13","spec-14"],expected=new Map(),seen=new Set(),plannedSpecs=new Set();
+ for(const p of data.planning){
+  if(!p||!specs.includes(p.spec)||plannedSpecs.has(p.spec)||typeof p.reason!=="string"||p.planned!==null&&(!Number.isSafeInteger(p.planned?.setId)||p.planned.setId<=0||!Number.isInteger(p.planned.count)||p.planned.count<1||p.planned.count>14))return null;
+  plannedSpecs.add(p.spec);if(p.planned)expected.set(p.spec,p.planned);
+ }
+ for(const [rows,ok] of [[data.rows,true],[data.failed,false]])for(const x of rows){
+  const p=expected.get(x?.spec);
+  if(!p||seen.has(x.spec)||x.setId!==p.setId||x.count!==p.count||x.policy!=="70-90"||x.plannedDuration!==180||typeof x.setName!=="string"||!Array.isArray(x.positions)||x.positions.length<x.count||x.positions.length>14||!validHealerEffectCoverage(x.controlEffectCoverage,commit)||!validHealerEffectCoverage(x.candidateEffectCoverage,commit))return null;
+  const pos=new Set(),ids=new Set();
+  for(const y of x.positions){
+   if(!y||!Number.isInteger(y.position)||y.position<0||y.position>=14||pos.has(y.position)||![y.setId,y.scatterId].every(n=>Number.isSafeInteger(n)&&n>0&&!ids.has(n))||y.setId===y.scatterId)return null;
+   pos.add(y.position);ids.add(y.setId);ids.add(y.scatterId);
+  }
+  seen.add(x.spec);
+  if(!ok){if(typeof x.reason!=="string")return null;continue;}
+  if(!Array.isArray(x.pairs)||x.pairs.length!==3)return null;
+  for(const [i,pair] of x.pairs.entries()){
+   if(pair?.seed!==i+1)return null;
+   for(const arm of ["control","variant"]){
+    const row={...pair[arm],spec:x.spec,policy:"70-90",plannedDuration:180};
+    const failed=specs.flatMap(spec=>["55-85","70-90"].map(policy=>({spec,policy,plannedDuration:180,reason:"not part of validation"}))).filter(z=>z.spec!==x.spec||z.policy!=="70-90");
+    if(!validatedHealerPolicyProbe({format:"tomb-healer-policy-probe/1",commit,build,rows:[row],failed},commit,build))return null;
+   }
+  }
+ }
+ return seen.size===expected.size?data:null;
+}
+let healerSetProbePromise=null;
+function healerSetProbeView(parent,id){
+ const c=box(parent,"套裝門檻｜原生治療實戰","每專精先測一個已通過取得初審及原生面板的套裝門檻，與同欄位零件套裝的散裝組合比較；180秒、三組配對種子、相關附魔移除。差值包含裝備屬性和已建模效果，不是純套裝加成。");
+ if(!healerSetProbePromise)healerSetProbePromise=fetch("healer-set-probe.json",{cache:"no-cache"}).then(r=>{if(!r.ok)throw Error("HTTP "+r.status);return r.json();}).catch(()=>null);
+ healerSetProbePromise.then(raw=>{
+  if(!c.isConnected)return;
+  const data=validatedHealerSetProbe(raw,combatPresetCommit,"1.60.1.71139");
+  if(!data){c.append(node("p","尚無可核對的套裝實戰結果。","gt-stat-warning"));return;}
+  const plan=data.planning.find(p=>p.spec===id);
+  if(!plan.planned)c.append(node("p","未安排試驗："+plan.reason,"gt-stat-warning"));
+  for(const x of data.rows.filter(x=>x.spec===id)){
+   c.append(node("p",zhDisplay(x.setName)+"｜散裝 0 件 → 套裝 "+x.count+" 件"));
+   for(const [i,p] of x.positions.entries())c.append(node("p","欄位 "+(p.position+1)+"："+p.scatterId+" → "+(i<x.count?p.setId:p.scatterId),"gt-muted"));
+   healerEffectCoverageView(c,{effectCoverage:x.controlEffectCoverage},"散裝對照");
+   healerEffectCoverageView(c,{effectCoverage:x.candidateEffectCoverage},"套裝配置");
+   for(const [label,key,scale] of [["有效治療／秒","effectiveHealing",180],["溢補","overhealing",1],["法力淨消耗","netManaUsed",1],["缺魔秒數","secondsOom",1]]){
+    const a=x.pairs.reduce((n,p)=>n+p.control[key],0)/3/scale,b=x.pairs.reduce((n,p)=>n+p.variant[key],0)/3/scale;
+    c.append(node("p",label+"："+a.toFixed(2)+" → "+b.toFixed(2)+"（差 "+(b-a).toFixed(2)+"）","gt-muted"));
+   }
+  }
+  for(const x of data.failed.filter(x=>x.spec===id))c.append(node("p",zhDisplay(x.setName)+"｜"+x.count+" 件試驗失敗："+x.reason,"gt-stat-warning"));
+  c.append(link("原生套裝實戰資料","healer-set-probe.json"));
+  c.append(node("p","尚未遍歷其他門檻、全部散裝、其他技能與承傷環境；不作最終BiS判定。","gt-stat-warning"));
+ });
+}
 function validatedHealerWeaponProbe(data,commit,build){
  if(!data||data.format!=="tomb-healer-weapon-probe/1"||data.commit!==commit||data.build!==build||!Array.isArray(data.rows)||!Array.isArray(data.failed)||!Array.isArray(data.planning)||data.planning.length!==2)return null;
  const seen=new Set(),expected=new Set(),specs=new Set(),validIds=x=>x&&[x.staffId,x.mainId,x.offId].every(n=>Number.isSafeInteger(n)&&n>0)&&new Set([x.staffId,x.mainId,x.offId]).size===3;
@@ -2098,6 +2152,7 @@ function healerNativeStatView(parent,id){
  healerGearProbeView(parent,id);
  healerGearProbeView(parent,id,true);
  healerWeaponProbeView(parent,id);
+ healerSetProbeView(parent,id);
  const c=box(parent,"固定永恆引擎｜治療角色原生面板","無團隊增益、消耗品或戰鬥循環的靜態角色屬性對照；不代表有效治療、HPS、溢補或最終BiS。");
  if(!healerNativeStatsPromise)healerNativeStatsPromise=fetch("healer-stat-research.json",{cache:"no-cache"}).then(r=>{if(!r.ok)throw Error("HTTP "+r.status);return r.json();}).catch(()=>null);
  healerNativeStatsPromise.then(data=>{
