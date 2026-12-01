@@ -1662,17 +1662,19 @@ function nativeItemTrialView(parent,id){
   }
   if(Array.isArray(data.enchantResearch)){
    const section=node("details");section.append(node("summary","完整配裝附魔原生研究"));
-   section.append(node("p","固定版成功角色請求內，同專精、同角色條件、同物品及同部位曾使用的附魔；每套抽樣同欄位最多三種效果，對照無附魔。不代表已核對台服取得、材料、最佳附魔或全身最佳化。","gt-stat-warning"));
+   section.append(node("p","固定版成功角色請求內，同專精、同角色條件、同物品及同部位曾使用的附魔；每套最多兩個欄位，每欄抽樣最多三種效果，對照無附魔。不代表已核對台服取得、材料、最佳附魔或全身最佳化。","gt-stat-warning"));
    const slots=["頭部","頸部","肩部","背部","胸部","手腕","手部","腰部","腿部","腳部","戒指1","戒指2","飾品1","飾品2","主手","副手","遠程／聖物"];
    const trials=data.enchantResearch.filter(r=>r?.spec===id&&r.researchOnly===true&&r.acquisitionVerified===false&&["theory","budget"].includes(r.profile)&&Number.isSafeInteger(r.position)&&r.position>=0&&r.position<17&&[r.itemId,r.enchantId].every(v=>Number.isSafeInteger(v)&&v>0));
    if(!trials.length)section.append(node("p","沒有符合此配裝的已觀察附魔候選，或尚未生成研究資料。","gt-muted"));
-   for(const profile of ["theory","budget"]){
-    const group=trials.filter(r=>r.profile===profile),first=group[0],ids=first?.sampledEnchantIds;
+   const sampleGroups=new Map();
+   for(const r of trials){const key=JSON.stringify([r.profile,r.sourceRequestFile,r.position]);if(!sampleGroups.has(key))sampleGroups.set(key,[]);sampleGroups.get(key).push(r);}
+   for(const group of sampleGroups.values()){
+    const first=group[0],profile=first.profile,ids=first.sampledEnchantIds;
     if(!first||!Array.isArray(ids)||!ids.length||ids.length>3||ids.some(i=>!Number.isSafeInteger(i)||i<=0)||new Set(ids).size!==ids.length)continue;
     const count=Number.isSafeInteger(first.observedCandidateCount)&&first.observedCandidateCount>=ids.length?first.observedCandidateCount:ids.length;
     const win=verifiedObservedEnchantWinner(group,role),valid=win!==null;
     const title=profile==="budget"?"平民":"理論";
-    section.append(node("p",title+"｜抽樣 "+ids.length+"／"+count+" 種觀察候選；完成 "+group.filter(r=>r.status==="measured"&&!r.error).length+"／"+ids.length+"。"+(valid?"樣本勝出："+(win===0?"無附魔":"引擎效果 ID "+win):"尚無完整且明確勝出結果。")+" 台服取得資格未核，不代表最佳附魔。",valid?"gt-muted":"gt-stat-warning"));
+    section.append(node("p",title+"｜"+slots[first.position]+"｜抽樣 "+ids.length+"／"+count+" 種觀察候選；完成 "+group.filter(r=>r.status==="measured"&&!r.error).length+"／"+ids.length+"。"+(valid?"樣本勝出："+(win===0?"無附魔":"引擎效果 ID "+win):"尚無完整且明確勝出結果。")+" 台服取得資格未核，不代表最佳附魔。",valid?"gt-muted":"gt-stat-warning"));
    }
    for(const r of trials){
     const label=(r.profile==="budget"?"平民":"理論")+"｜"+slots[r.position]+"｜物品 "+r.itemId+"｜引擎附魔效果 ID "+r.enchantId;
@@ -1685,6 +1687,21 @@ function nativeItemTrialView(parent,id){
     section.append(node("p","無附魔 → 觀察附魔："+metric.toUpperCase()+" "+x.toFixed(2)+" → "+y.toFixed(2)+(u===null?"；波動未知":"；近似差值波動 ±"+u.toFixed(2))+"。","gt-muted"));
     if(role==="tank"){const valid=["dtps","death"].every(k=>[a.metrics[k],b.metrics[k]].every(v=>Number.isFinite(v)&&v>=0&&(k!=="death"||v<=1)));section.append(node("p",valid?"承傷 "+a.metrics.dtps.toFixed(2)+" → "+b.metrics.dtps.toFixed(2)+"；死亡率 "+(100*a.metrics.death).toFixed(1)+"% → "+(100*b.metrics.death).toFixed(1)+"%":"生存資料不足。","gt-stat-warning"));}
     for(const [name,row] of [["無附魔",a],["觀察附魔",b]]){const path=combatRequestPath(row.requestFile,id);if(path)section.append(link("下載"+name+"請求",path));for(const [field,format] of [["missingEffectItemIds",combatEffectCoverageText],["missingEffectEnchantIds",combatMissingEnchantText],["missingSetThresholds",combatMissingSetCoverageText]])section.append(node("p",name+"："+format(row[field]),"gt-muted"));}
+   }
+   if(Array.isArray(data.jointEnchantResearch)){
+    for(const r of data.jointEnchantResearch.filter(r=>r?.spec===id&&r.researchOnly===true&&r.acquisitionVerified===false&&["theory","budget"].includes(r.profile))){
+     if(!Array.isArray(r.changes)||r.changes.length!==2||new Set(r.changes.map(x=>x?.position)).size!==2||!r.changes.every(x=>x&&Number.isInteger(x.position)&&x.position>=0&&x.position<17&&Number.isSafeInteger(x.itemId)&&x.itemId>0&&Number.isSafeInteger(x.enchantId)&&x.enchantId>0))continue;
+     const matched=r.changes.every(x=>{const group=sampleGroups.get(JSON.stringify([r.profile,r.sourceRequestFile,x.position]));return group&&group.every(t=>t.metadataMatched===true&&t.itemId===x.itemId)&&verifiedObservedEnchantWinner(group,role)===x.enchantId&&group.some(t=>t.enchantId===x.enchantId&&t.observedRequestFile===x.observedRequestFile);});
+     if(!matched)continue;
+     section.append(node("p",(r.profile==="budget"?"平民":"理論")+"｜雙部位附魔聯合研究："+r.changes.map(x=>slots[x.position]+" #"+x.enchantId).join(" ＋ ")));
+     const a=r.control,b=r.variant,x=a?.metrics?.[metric],y=b?.metrics?.[metric];
+     if(r.status!=="measured"||r.error||!Number.isFinite(x)||x<=0||!Number.isFinite(y)||y<0||![a.duration,b.duration].every(v=>Number.isFinite(v)&&Math.abs(v-180)<=1e-6)||!Number.isSafeInteger(a.iterations)||a.iterations<30||a.iterations!==b.iterations){section.append(node("p",r.status==="pending"?"聯合試驗尚未執行。":"聯合試驗失敗或不可比較。","gt-stat-warning"));continue;}
+     const u=nativeSetUncertainty(a,b,metric);
+     const check=verifiedObservedEnchantWinner([{...r,position:r.changes[0].position,itemId:r.changes[0].itemId,enchantId:1,sampledEnchantIds:[1],sampleWinnerEnchantId:Array.isArray(r.jointWinner)?r.jointWinner[0]:null}],role);
+     section.append(node("p","雙欄無附魔 → 聯合附魔："+metric.toUpperCase()+" "+x.toFixed(2)+" → "+y.toFixed(2)+(u===null?"；波動未知":"；近似差值波動 ±"+u.toFixed(2))+"。"+(check===1?"聯合配置勝出。":check===0?"無附魔對照勝出。":"未確認明確勝出。")+" 不加總單欄收益，取得仍待核。","gt-muted"));
+     if(role==="tank"&&["dtps","death"].every(k=>[a.metrics[k],b.metrics[k]].every(v=>Number.isFinite(v)&&v>=0&&(k!=="death"||v<=1))))section.append(node("p","承傷 "+a.metrics.dtps.toFixed(2)+" → "+b.metrics.dtps.toFixed(2)+"；死亡率 "+(100*a.metrics.death).toFixed(1)+"% → "+(100*b.metrics.death).toFixed(1)+"%","gt-muted"));
+     for(const [name,arm] of [["雙欄無附魔",a],["聯合附魔",b]]){const path=combatRequestPath(arm.requestFile,id);if(path)section.append(link("下載"+name+"請求",path));for(const [field,format] of [["missingEffectItemIds",combatEffectCoverageText],["missingEffectEnchantIds",combatMissingEnchantText],["missingSetThresholds",combatMissingSetCoverageText]])section.append(node("p",name+"："+format(arm[field]),"gt-muted"));}
+    }
    }
    c.append(section);
   }
