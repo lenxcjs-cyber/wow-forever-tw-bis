@@ -548,6 +548,38 @@ class Trials(unittest.TestCase):
         self.assertEqual(m.budget_source_gaps(b,"spec-1",formal,{}),[5])
         self.assertEqual(m.budget_source_gaps(a,"spec-1",formal,{}),[2,3,5])
 
+    def test_group_normalization_includes_unchanged_members_and_profile_union(self):
+        gear=[{} for _ in range(17)]
+        gear[0]={"id":1,"enchant":7};gear[2]={"id":2,"enchant":8,"randomSuffix":11}
+        gear[10]={"id":3,"enchant":9};gear[11]={"id":4,"randomSuffix":12}
+        gear[14]={"id":5,"enchant":10}
+        req={"raid":{"parties":[{"players":[{"equipment":{"items":gear},"rotation":{"type":"TypeAPL"}}]}]}}
+        def draft(head,ring,normalized):
+            return {"slots":[{"position":j,"id":i,"originalId":gear[j]["id"],"status":"local-winner"}
+                              for j,i in ((0,head),(2,2),(10,ring),(11,4),(14,5))],
+                    "normalizedPositions":normalized}
+        theory=draft(6,3,[0,2,14,15]);budget=draft(1,7,[10,11])
+        a,b=m.seed_comparison_requests(req,theory)
+        ga=m.sets.player(a)["equipment"]["items"];gb=m.sets.player(b)["equipment"]["items"]
+        self.assertEqual((ga[0],gb[0]),({"id":1},{"id":6}))
+        self.assertEqual((ga[2],gb[2]),({"id":2},{"id":2}))
+        self.assertEqual((ga[14],gb[14]),({"id":5},{"id":5}))
+        self.assertEqual((ga[15],gb[15]),({},{}))
+        self.assertEqual((ga[10],gb[10]),(gear[10],gear[10]))
+        a,b=m.direct_profile_requests(req,theory,budget)
+        ga=m.sets.player(a)["equipment"]["items"];gb=m.sets.player(b)["equipment"]["items"]
+        for pos in (2,11,14):
+            self.assertEqual((ga[pos],gb[pos]),({"id":gear[pos]["id"]},{"id":gear[pos]["id"]}))
+        self.assertEqual((ga[10],gb[10]),({"id":3},{"id":7}))
+        self.assertEqual((ga[15],gb[15]),({},{}))
+        self.assertEqual(gear[2],{"id":2,"enchant":8,"randomSuffix":11})
+        for invalid in ([2,2],[17],[-1],[1],[15],["2"]):
+            self.assertIsNone(m.seed_comparison_requests(req,draft(6,3,invalid)))
+        old={**theory,"setLayout":{"setId":42,"pieces":2,"positions":[0,2]}}
+        old.pop("normalizedPositions")
+        self.assertEqual(m.draft_normalized_positions(old),{0,2})
+        self.assertEqual(m.sets.player(m.seed_comparison_requests(req,old)[1])["equipment"]["items"][2],{"id":2})
+
     def test_seed_comparison_rebuilds_exact_slots_and_preserves_other_fields(self):
         gear=[{} for _ in range(17)];gear[0]={"id":1,"enchant":7};gear[2]={"id":2,"enchant":9}
         req={"raid":{"parties":[{"players":[{"equipment":{"items":gear},"rotation":{"type":"TypeAPL"}}]}]}}
