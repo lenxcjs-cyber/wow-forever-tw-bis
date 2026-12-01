@@ -621,7 +621,7 @@ class Trials(unittest.TestCase):
         self.assertEqual(m.observed_enchant_plans(req,"spec-1",{file:src},meta,coverage,slot_limit=3),[])
         def arm(v):return {"duration":180,"iterations":1000,"metrics":{"dps":v,"dpsStdev":1},"missingEffectItemIds":[],"missingEffectEnchantIds":[],"missingSetThresholds":[]}
         rows=[{**r,"profile":"theory","sourceRequestFile":file,"status":"measured","control":arm(100),"variant":arm(120),"sampleWinnerEnchantId":r["enchantId"]} for r,_,_ in plans]
-        def joint(rows,profile="theory"):return m.joint_observed_enchant_plan(req,"spec-1",profile,file,rows,meta,coverage)
+        def joint(rows,profile="theory",sources=None,metadata=None,effects=None):return m.joint_observed_enchant_plan(req,"spec-1",profile,file,rows,meta if metadata is None else metadata,coverage if effects is None else effects,{file:src} if sources is None else sources)
         row,a,b=joint(rows)
         self.assertEqual([(c["position"],c["enchantId"]) for c in row["changes"]],[(0,11),(2,22)])
         self.assertTrue(row["researchOnly"]);self.assertFalse(row["acquisitionVerified"])
@@ -637,6 +637,13 @@ class Trials(unittest.TestCase):
         self.assertIsNone(joint([rows[0],{**rows[1],"sampleWinnerEnchantId":11}]))
         self.assertIsNone(joint([rows[0],{**rows[1],"variant":arm(80),"sampleWinnerEnchantId":0}]))
         self.assertIsNone(joint([rows[0],{**rows[1],"sourceRequestFile":"different"}]))
+        self.assertIsNone(joint([rows[0],{**rows[1],"observedRequestFile":"different"}]))
+        self.assertIsNone(joint([rows[0],{**rows[1],"observedCandidateCount":2}]))
+        self.assertIsNone(joint([rows[0],rows[0]]))
+        self.assertIsNone(joint(rows,sources={file:req}))
+        self.assertIsNone(joint(rows,sources={}))
+        self.assertIsNone(joint(rows,metadata={**meta,"enchantRecords":{}}))
+        self.assertIsNone(joint(rows,effects={"missingEnchantIds":{22}}))
 
     def test_enchant_subtype_requires_appropriate_weapon_and_hand(self):
         def matches(kind,pos,meta):
