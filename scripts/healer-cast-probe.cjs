@@ -130,8 +130,15 @@ function priestGearProbePlans(spec,stat,catalog,research=false){
  return plans;
 }
 function priestGearProbePlan(spec,stat,catalog){return priestGearProbePlans(spec,stat,catalog)[0]??null;}
+// Use the same conservative exclusive-item groups for armor and weapon comparisons.
+function compatiblePriestItemIds(ids){
+ const groups=[[13965,13966,13968],[272437,272438,272439,272440],Array.from({length:17},(_,i)=>275968+i)];
+ return ids.every(i=>Number.isSafeInteger(i)&&i>0)&&new Set(ids).size===ids.length&&groups.every(g=>ids.filter(id=>g.includes(id)).length<=1);
+}
 function matchedPriestGear(original,position,referenceId,candidateId){
- if(!Array.isArray(original?.items)||original.items.length!==17||!Number.isInteger(position)||position<0||position>=14||Number(original.items[position]?.id)!==referenceId||!Number.isSafeInteger(candidateId)||candidateId<=0||candidateId===referenceId||original.items.some((x,i)=>i!==position&&Number(x.id)===candidateId))throw Error("Invalid matched gear change");
+ if(!Array.isArray(original?.items)||original.items.length!==17||!Number.isInteger(position)||position<0||position>=14||!Number.isSafeInteger(referenceId)||referenceId<=0||Number(original.items[position]?.id)!==referenceId||!Number.isSafeInteger(candidateId)||candidateId<=0||candidateId===referenceId)throw Error("Invalid matched gear change");
+ const rest=original.items.filter((_,i)=>i!==position).map(x=>Number(x?.id??0)).filter(n=>n!==0);
+ if(!compatiblePriestItemIds([...rest,referenceId])||!compatiblePriestItemIds([...rest,candidateId]))throw Error("Gear layout duplicates or conflicts");
  const control=JSON.parse(JSON.stringify(original)),variant=JSON.parse(JSON.stringify(original));
  control.items[position]={id:referenceId};variant.items[position]={id:candidateId};
  return {control,variant};
@@ -159,11 +166,10 @@ function priestWeaponCombatPlans(spec,stat,catalog,meta){
  return pa.slice(0,2).map(x=>({staff:slim(st[0]),pair:slim(x),eligibleStaff:st.length,eligiblePair:pa.length}));
 }
 function matchedPriestWeapons(original,staffId,mainId,offId){
- const ids=[staffId,mainId,offId],groups=[[13965,13966,13968],[272437,272438,272439,272440],Array.from({length:17},(_,i)=>275968+i)];
+ const ids=[staffId,mainId,offId];
  if(!Array.isArray(original?.items)||original.items.length!==17||ids.some(x=>!Number.isSafeInteger(x)||x<=0)||new Set(ids).size!==3)throw Error("Invalid matched weapon layout");
- const rest=original.items.filter((_,i)=>i!==14&&i!==15).map(x=>Number(x.id)||0).filter(Boolean);
- const legal=a=>new Set(a).size===a.length&&groups.every(g=>a.filter(id=>g.includes(id)).length<=1);
- if(!legal([...rest,staffId])||!legal([...rest,mainId,offId]))throw Error("Weapon layout duplicates or conflicts");
+ const rest=original.items.filter((_,i)=>i!==14&&i!==15).map(x=>Number(x?.id??0)).filter(n=>n!==0);
+ if(!compatiblePriestItemIds([...rest,staffId])||!compatiblePriestItemIds([...rest,mainId,offId]))throw Error("Weapon layout duplicates or conflicts");
  const control=JSON.parse(JSON.stringify(original)),variant=JSON.parse(JSON.stringify(original));
  control.items[14]={id:staffId};control.items[15]={};
  variant.items[14]={id:mainId};variant.items[15]={id:offId};

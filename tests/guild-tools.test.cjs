@@ -3310,3 +3310,20 @@ console.log("PASS: observed pinned quest source remains conservative about phase
  assert.equal(validate({...data,format:"tomb-healer-gear-probe/2"},commit,build),null);
  console.log("PASS: acquisition-pending combat samples remain separate from admitted gear");
 }
+
+{
+ const {matchedPriestGear,matchedPriestWeapons}=require("../scripts/healer-cast-probe.cjs");
+ const fixture=()=>({items:Array.from({length:17},(_,i)=>({id:i+1,enchant:99}))});
+ const original=fixture();original.items[10]={id:13965};
+ assert.throws(()=>matchedPriestGear(original,11,12,13966),/duplicates or conflicts/);
+ assert.throws(()=>matchedPriestWeapons(original,100,101,13968),/duplicates or conflicts/);
+ assert.doesNotThrow(()=>matchedPriestGear(original,10,13965,13966));
+ original.items[11]={id:13966};
+ assert.throws(()=>matchedPriestGear(original,0,1,100),/duplicates or conflicts/);
+ const duplicate=fixture();duplicate.items[3]={id:5};
+ assert.throws(()=>matchedPriestGear(duplicate,0,1,100),/duplicates or conflicts/);
+ const empty=fixture();empty.items[15]={};
+ assert.doesNotThrow(()=>matchedPriestGear(empty,0,1,100));
+ assert.throws(()=>matchedPriestGear(empty,0,1,0));
+ console.log("PASS: priest armor and weapon comparisons share exclusive-item and duplicate guards");
+}
