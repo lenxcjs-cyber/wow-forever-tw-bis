@@ -2777,6 +2777,27 @@ function validatedReplacementEnchantTrials(row,commit,build,kind="armor"){
  }
  return trials;
 }
+function verifiedPriestEnchantSampleWinner(row,commit,build,kind){
+ const trials=validatedReplacementEnchantTrials(row,commit,build,kind),field=kind==="weapon"?"weaponEnchantTrials":"replacementEnchantTrials",planned=row?.[field+"PlannedIds"];
+ if(!Array.isArray(trials)||!Array.isArray(planned)||!planned.length||planned.length>2||planned.length!==trials.length||new Set(planned).size!==planned.length||planned.some((id,i)=>!Number.isSafeInteger(id)||id<=0||trials[i]?.enchant?.enchantId!==id))return null;
+ const full=c=>c&&["missingEffectItemIds","missingEffectEnchantIds","missingSetThresholds"].every(k=>Array.isArray(c[k])&&c[k].length===0);
+ if(!full(row.candidateEffectCoverage)||trials.some(t=>t.status!=="measured"||!full(t.controlEffectCoverage)||!full(t.candidateEffectCoverage)))return null;
+ const arms=[{id:0,samples:row.pairs.map(p=>p.variant)},...trials.map(t=>({id:t.enchant.enchantId,samples:t.pairs.map(p=>p.variant)}))];
+ const wins=(a,b)=>a.samples.every((x,i)=>{const y=b.samples[i],h=x.effectiveHealing-y.effectiveHealing,m=y.netManaUsed-x.netManaUsed,o=y.secondsOom-x.secondsOom;return [h,m,o].every(Number.isFinite)&&h>=-1e-6&&m>=-1e-6&&o>=-1e-6&&(h>1e-6||m>1e-6||o>1e-6);});
+ const winners=arms.filter(a=>arms.every(b=>a===b||wins(a,b)));
+ return winners.length===1&&winners[0].id>0?winners[0].id:null;
+}
+function validatedCombinedPriestEnchantTrial(row,commit,build){
+ const t=row?.combinedEnchantTrial;
+ if(t?.status!=="measured"||!Array.isArray(t.enchants)||t.enchants.length!==2)return null;
+ const [a,b]=t.enchants,armor=verifiedPriestEnchantSampleWinner(row,commit,build,"armor"),weapon=verifiedPriestEnchantSampleWinner(row,commit,build,"weapon");
+ if(!armor||!weapon||a?.enchantId!==armor||b?.enchantId!==weapon||a.position===b.position)return null;
+ const same=(x,y)=>JSON.stringify(x)===JSON.stringify(y);
+ if(!same(a,row.replacementEnchantTrials.find(t=>t.enchant.enchantId===armor)?.enchant)||!same(b,row.weaponEnchantTrials.find(t=>t.enchant.enchantId===weapon)?.enchant))return null;
+ const full=c=>c&&["missingEffectItemIds","missingEffectEnchantIds","missingSetThresholds"].every(k=>Array.isArray(c[k])&&c[k].length===0);
+ if(!full(t.controlEffectCoverage)||!full(t.candidateEffectCoverage)||!validatedRetainedEnchantTrial(row,commit,build,{...t,enchant:a},true)||!validatedRetainedEnchantTrial(row,commit,build,{...t,enchant:b},"weapon"))return null;
+ return t;
+}
 function healerJointProbeView(parent,id){
  const c=box(parent,"治療實戰｜聯合配裝草案","依已有原生戰鬥紀錄合併互不重疊的套裝／武器／飾品／防具組件；理論候選與平民候選分開。保留預設未驗證部位，所有參與欄位對照與候選均移除附魔。不代表完整取得或最終BiS。");
  if(!healerJointProbePromise)healerJointProbePromise=fetch("healer-joint-probe.json",{cache:"no-cache"}).then(r=>{if(!r.ok)throw Error("HTTP "+r.status);return r.json();}).catch(()=>null);
@@ -2827,6 +2848,18 @@ function healerJointProbeView(parent,id){
        healerEffectCoverageView(d,{effectCoverage:t.candidateEffectCoverage},"候選附魔");
       }
       d.append(node("p","每類最多兩種候選，固定雙技能與三組配對種子；武器僅限主手，附魔來源、材料及台服開放未核，不是最佳附魔排名。","gt-stat-warning"));
+     }
+    }
+    if(x.combinedEnchantTrial!==undefined){
+     const t=validatedCombinedPriestEnchantTrial(x,combatPresetCommit,"1.60.1.71139");
+     if(!t)d.append(node("p","防具＋主手附魔聯合試驗：尚無通過核對的結果"+(x.combinedEnchantTrial?.reason?"｜"+x.combinedEnchantTrial.reason:""),"gt-stat-warning"));
+     else{
+      d.append(node("p","防具＋主手附魔聯合試驗｜"+t.enchants.map(e=>names[e.position]+" #"+e.enchantId).join(" ＋ "),"gt-muted"));
+      for(const [label,k,scale] of [["有效治療／秒","effectiveHealing",180],["溢補","overhealing",1],["法力淨消耗","netManaUsed",1],["缺魔秒數","secondsOom",1]]){
+       const a=t.pairs.reduce((n,p)=>n+p.control[k],0)/3/scale,b=t.pairs.reduce((n,p)=>n+p.variant[k],0)/3/scale;d.append(node("p",label+"："+a.toFixed(2)+" → "+b.toFixed(2)+"（差 "+(b-a).toFixed(2)+"）","gt-muted"));
+      }
+      const consistent=t.pairs.every(({control:a,variant:b})=>b.effectiveHealing>=a.effectiveHealing-1e-6&&b.netManaUsed<=a.netManaUsed+1e-6&&b.secondsOom<=a.secondsOom+1e-6&&(b.effectiveHealing>a.effectiveHealing+1e-6||b.netManaUsed<a.netManaUsed-1e-6||b.secondsOom<a.secondsOom-1e-6));
+      d.append(node("p",(consistent?"三組種子均呈現治療或續航優勢且其他主要指標未劣化。":"聯合試驗未確認一致優勢；單欄效益不可直接相加。")+" 僅有限樣本，台服取得未核，不是全身最佳附魔。",consistent?"gt-muted":"gt-stat-warning"));
      }
     }
     if(x.activeTrial?.status==="measured"&&validJointTrinketTrial(x,combatPresetCommit,"1.60.1.71139")){
