@@ -2813,6 +2813,26 @@ function priestEnchantActivationMetrics(row,t){
   return [k,{a,b,c,d,interaction:(d-c)-(b-a)}];
  }));
 }
+function validatedPriestEnchantDualTrials(row,commit,build){
+ const trials=row?.enchantDualTrials;
+ if(trials===undefined)return [];
+ if(!Array.isArray(trials)||trials.length>3)return null;
+ if(!trials.length)return [];
+ const single=validatedPriestEnchantActivationTrial(row,commit,build),combined=validatedCombinedPriestEnchantTrial(row,commit,build);
+ if(!single||!combined||!validJointDualTrials(row,commit,build))return null;
+ const strategies=["second-only","first-then-second","second-then-first"],same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+ const counts=x=>Array.isArray(x?.itemCastsBySlot)&&x.itemCastsBySlot.length===2&&x.itemCastsBySlot.every(n=>Number.isSafeInteger(n)&&n>=0)&&x.itemCasts===x.itemCastsBySlot[0]+x.itemCastsBySlot[1];
+ let second=null;
+ for(const [i,t] of trials.entries()){
+  if(!t||t.strategy!==strategies[i]||!["measured","failed","not-run"].includes(t.status))return null;
+  if(t.status!=="measured"){if(typeof t.reason!=="string"||!t.reason||t.action||t.actions||t.pairs)return null;continue;}
+  const base=row.dualTrials?.find(x=>x.strategy===t.strategy);
+  if(base?.status!=="measured"||t.timing!==t.strategy||!same(t.action,single.action)||!same(t.action,base.action)||!same(t.actions,base.actions)||!same(t.enchants,combined.enchants)||!same(t.controlEffectCoverage,combined.candidateEffectCoverage)||!same(t.candidateEffectCoverage,combined.candidateEffectCoverage)||i>0&&(!second||!same(second.actions,t.actions)))return null;
+  if(!validJointTrinketTrial({...row,pairs:combined.pairs,activeTrial:t},commit,build)||!t.pairs.every(p=>counts(p.control)&&counts(p.variant)&&(i!==0||p.variant.itemCastsBySlot[0]===0&&p.variant.itemCastsBySlot[1]>0)))return null;
+  if(i===0)second=t;
+ }
+ return trials;
+}
 function healerJointProbeView(parent,id){
  const c=box(parent,"治療實戰｜聯合配裝草案","依已有原生戰鬥紀錄合併互不重疊的套裝／武器／飾品／防具組件；理論候選與平民候選分開。保留預設未驗證部位，所有參與欄位對照與候選均移除附魔。不代表完整取得或最終BiS。");
  if(!healerJointProbePromise)healerJointProbePromise=fetch("healer-joint-probe.json",{cache:"no-cache"}).then(r=>{if(!r.ok)throw Error("HTTP "+r.status);return r.json();}).catch(()=>null);
@@ -2889,6 +2909,25 @@ function healerJointProbeView(parent,id){
       }
       d.append(node("p","飾品三組種子施放次數：未加兩附魔 "+x.activeTrial.pairs.map(p=>p.variant.itemCasts).join("、")+"；加兩附魔 "+t.pairs.map(p=>p.variant.itemCasts).join("、"),"gt-muted"));
       d.append(node("p","四組均為同一配裝、相同種子和雙技能策略；交互差值＝加附魔後的飾品收益減未加附魔的飾品收益。負值不一律代表劣化（耗魔、溢補等指標須分開看）。不是全部飾品時序或套裝交互最佳化，台服附魔取得未核。","gt-stat-warning"));
+     }
+    }
+    if(x.enchantDualTrials!==undefined){
+     const trials=validatedPriestEnchantDualTrials(x,combatPresetCommit,"1.60.1.71139");
+     if(!trials||!trials.length)d.append(node("p","聯合附魔 × 雙飾品：尚無可核對的策略試驗。","gt-stat-warning"));
+     else{
+      d.append(node("p","聯合附魔 × 雙飾品｜已核對 "+trials.filter(t=>t.status==="measured").length+"／3 種策略","gt-muted"));
+      for(const t of trials){
+       const label=({"second-only":"僅第二件","first-then-second":"第一件優先","second-then-first":"第二件優先"})[t.strategy];
+       if(t.status!=="measured"){d.append(node("p",label+"：未完成｜"+t.reason,"gt-stat-warning"));continue;}
+       const base=x.dualTrials.find(z=>z.strategy===t.strategy),m=priestEnchantActivationMetrics({activeTrial:base},t);
+       d.append(node("p",label+"｜飾品 "+t.actions.map(a=>a.id.itemId).join("／"),"gt-muted"));
+       for(const [name,k,scale] of [["有效治療／秒","effectiveHealing",180],["溢補","overhealing",1],["法力淨消耗","netManaUsed",1],["缺魔秒數","secondsOom",1]]){
+        const v=m[k],fmt=n=>(n/scale).toFixed(2);
+        d.append(node("p",name+"：未加兩附魔 "+fmt(v.b)+" → 加兩附魔 "+fmt(v.d)+"；交互差值 "+fmt(v.interaction),"gt-muted"));
+       }
+       d.append(node("p","各種子第一／第二件施放次數：未加兩附魔 "+base.pairs.map(p=>p.variant.itemCastsBySlot.join("/")).join("、")+"；加兩附魔 "+t.pairs.map(p=>p.variant.itemCastsBySlot.join("/")).join("、"),"gt-muted"));
+      }
+      d.append(node("p","優先順序不保證兩件都施放；原生引擎處理冷卻，施放次數如實呈現。只比較已測策略，不宣稱最佳時序或BiS。","gt-stat-warning"));
      }
     }
     if(x.activeTrial?.status==="measured"&&validJointTrinketTrial(x,combatPresetCommit,"1.60.1.71139")){
