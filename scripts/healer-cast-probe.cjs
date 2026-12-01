@@ -585,6 +585,27 @@ function priestJointAblations(plan,spec,catalog,meta){
  }
  return out;
 }
+// Exact retained preset enchant only: same item, same slot, same suffix and
+// character. Never transfer an enchant to a replacement item or infer Taiwan acquisition.
+function priestRetainedEnchantPlan(plan,original,meta,coverage){
+ if(!plan||!Array.isArray(plan.commonStrippedPositions)||!Array.isArray(plan.candidateIds)||plan.candidateIds.length!==17||!Array.isArray(original?.items)||original.items.length!==17||!Array.isArray(plan.variant?.items)||plan.variant.items.length!==17||!coverage||coverage.commit!==pin||!(coverage.enchants instanceof Set)||!meta?.enchants)return null;
+ for(let position=0;position<17;position++){
+  const item=plan.variant.items[position],source=original.items[position],id=item?.id,enchant=item?.enchant;
+  if(plan.commonStrippedPositions.includes(position)||!Number.isSafeInteger(id)||id<=0||!Number.isSafeInteger(enchant)||enchant<=0||plan.candidateIds[position]!==id||JSON.stringify(item)!==JSON.stringify(source)||meta.enchants[String(enchant)]!==true||coverage.enchants.has(enchant))continue;
+  const control=structuredClone(plan.variant),variant=structuredClone(plan.variant);
+  delete variant.items[position].enchant;
+  const controlEffectCoverage=healerEffectCoverage(control.items,coverage,meta),candidateEffectCoverage=healerEffectCoverage(variant.items,coverage,meta);
+  if(!controlEffectCoverage||!candidateEffectCoverage)continue;
+  return {enchant:{position,itemId:id,enchantId:enchant,researchOnly:true,acquisitionVerified:false},control,variant,controlEffectCoverage,candidateEffectCoverage};
+ }
+ return null;
+}
+function verifiedRetainedEnchantTrial(row,trial,expected){
+ if(!expected||JSON.stringify(trial?.enchant)!==JSON.stringify(expected.enchant)||JSON.stringify(trial.controlEffectCoverage)!==JSON.stringify(expected.controlEffectCoverage)||JSON.stringify(trial.candidateEffectCoverage)!==JSON.stringify(expected.candidateEffectCoverage)||!Array.isArray(row?.pairs)||!Array.isArray(trial?.pairs)||row.pairs.length!==3||trial.pairs.length!==3)return false;
+ const baseline=row.pairs.map(p=>({seed:p.seed,control:{...p.variant,itemCasts:0}}));
+ const observed=trial.pairs.map(p=>({seed:p.seed,control:{...p.control,itemCasts:0}}));
+ return sameTrinketControl(baseline,observed)&&trial.pairs.every((p,i)=>p.seed===gearSeeds[i]&&Math.abs(p.variant?.duration-180)<=0.1&&["effectiveHealing","overhealing","secondsOom","dtps"].every(k=>Number.isFinite(p.variant?.[k])&&p.variant[k]>=0)&&p.variant.secondsOom<=180&&Number.isFinite(p.variant.netManaUsed));
+}
 function slimPriestJointAblation(a){const {control,variant,...out}=a;return out;}
 function verifiedJointAblation(row,trial,expected){
  if(!trial||!expected||JSON.stringify(trial.ablation)!==JSON.stringify(slimPriestJointAblation(expected))||!Array.isArray(row?.pairs)||row.pairs.length!==3||!Array.isArray(trial.pairs)||trial.pairs.length!==3)return false;
@@ -924,6 +945,24 @@ function run(){
   }
   publishJoint();
 
+  // Optional isolated retained enchant removal; use only leftover worker time.
+  // Do not displace the core joint gear, trinket, pressure or ablation studies.
+  let enchantCoverage=null;try{enchantCoverage=parseHealerEffectCoverage(JSON.parse(fs.readFileSync(path.join(site,"engine-effect-coverage.json"),"utf8")),pin);}catch(e){}
+  for(const row of jointRows){
+   const plan=priestJointComparablePlans(row.spec,accessoryGear,catalog,meta,jointEvidence).find(x=>x.profile===row.profile);
+   const expected=priestRetainedEnchantPlan(plan,accessoryGear,meta,enchantCoverage);
+   if(!expected){row.retainedEnchantTrial={status:"not-run",reason:"No exact retained preset enchant with known engine coverage"};continue;}
+   const talent=row.spec==="spec-13"?"DiscTalents":"HolyTalents";
+   const result=budget.run(process.execPath,[__filename,dir,site,root,presetRoot,"joint-worker",row.spec,talent,row.policy,"180",row.profile,"enchant"],{encoding:"utf8",timeout:45000,maxBuffer:2*1024*1024});
+   try{
+    if(result.status!==0)throw Error(result.error?.message||result.stderr||"Native retained enchant worker failed");
+    const data=JSON.parse(result.stdout.split("\n").find(x=>x.startsWith("PROBE_RESULT ")).slice(13));
+    if(JSON.stringify(data.plan)!==JSON.stringify(row.plan)||!verifiedRetainedEnchantTrial(row,data,expected))throw Error("Retained enchant identity, coverage or baseline mismatch");
+    row.retainedEnchantTrial={status:"measured",enchant:data.enchant,pairs:data.pairs,controlEffectCoverage:data.controlEffectCoverage,candidateEffectCoverage:data.candidateEffectCoverage};
+   }catch(e){row.retainedEnchantTrial={status:"failed",enchant:expected.enchant,reason:String(e.message||e).slice(0,300)||"Unknown error"};}
+   publishJoint();
+  }
+  publishJoint();
   runGearResearch(true);
   if(budget.limited){console.warn("Healer research time budget exhausted; all scheduled rows accounted for, some workers not completed.");process.exitCode=1;}
   return;
@@ -979,7 +1018,10 @@ function run(){
     if(referenceArg==="ablation"&&!alternative)throw Error("No matching joint ablation");
     if(alternative)arms={control:alternative.control,variant:alternative.variant};
     let coverage=null;try{coverage=parseHealerEffectCoverage(read(path.join(site,"engine-effect-coverage.json")),pin);}catch(e){}
-    jointResult={plan:slimPriestJointDraft(plan),...(alternative?{ablation:slimPriestJointAblation(alternative)}:{}),controlEffectCoverage:healerEffectCoverage(arms.control.items,coverage,meta),candidateEffectCoverage:healerEffectCoverage(arms.variant.items,coverage,meta)};
+    const enchantPlan=referenceArg==="enchant"?priestRetainedEnchantPlan(plan,equipment,meta,coverage):null;
+    if(referenceArg==="enchant"&&!enchantPlan)throw Error("No exact retained enchant");
+    if(enchantPlan){arms={control:enchantPlan.control,variant:enchantPlan.variant};auraPositions=[enchantPlan.enchant.position];}
+    jointResult={plan:slimPriestJointDraft(plan),...(alternative?{ablation:slimPriestJointAblation(alternative)}:{}),...(enchantPlan?{enchant:enchantPlan.enchant}:{}),controlEffectCoverage:healerEffectCoverage(arms.control.items,coverage,meta),candidateEffectCoverage:healerEffectCoverage(arms.variant.items,coverage,meta)};
    }else if(accessoryMode){
     const read=p=>JSON.parse(fs.readFileSync(p,"utf8"));
     const meta=read(path.join(dir,"items.json")),plan=priestAccessoryPlans(spec,positionArg,read(path.join(site,"healer-stat-research.json")),read(path.join(site,"acquisition-admitted.json")),meta,equipment).slice(0,3).find(p=>p.candidateIds[0]===Number(referenceArg)&&p.candidateIds[1]===Number(candidateArg));
@@ -1035,4 +1077,4 @@ function run(){
  (async()=>{const go=new Go();const {instance}=await WebAssembly.instantiate(fs.readFileSync(path.join(dir,"lib.wasm")),go.importObject);await go.run(instance);throw Error("WASM runtime ended");})().catch(e=>{console.error(e);process.exit(1);});
 }
 if(require.main===module)run();
-module.exports={extractProbe,extractSelfHealResources,selectProbeSpell,parseProbeJson,extractAllyProbe,healthPolicyRotation,extractPolicyProbe,priestGearProbePlan,priestGearProbePlans,runPriestGearAttempts,matchedPriestGear,priestWeaponCombatPlans,matchedPriestWeapons,priestSetCombatPlan,priestSetCombatPlans,matchedPriestSet,priestAccessoryPlan,priestAccessoryPlans,matchedPriestAccessories,healerWorkerBudget,selectActivePriestTrinket,priestTrinketAction,priestTrinketCasts,sameTrinketControl,dualTrinketOrder,verifiedDualTrinketPairs,priestItemAuraEvidence,priestLinkedSpellAuraEvidence,priestAuraTrialIds,priestPressureOutcome,validPressureSamples,priestJointDraft,slimPriestJointDraft,priestJointComparablePlans,verifiedJointTrinketTrial,verifiedJointDualTrial,verifiedJointTimingTrial,priestJointAblations,slimPriestJointAblation,verifiedJointAblation};
+module.exports={extractProbe,extractSelfHealResources,selectProbeSpell,parseProbeJson,extractAllyProbe,healthPolicyRotation,extractPolicyProbe,priestGearProbePlan,priestGearProbePlans,runPriestGearAttempts,matchedPriestGear,priestWeaponCombatPlans,matchedPriestWeapons,priestSetCombatPlan,priestSetCombatPlans,matchedPriestSet,priestAccessoryPlan,priestAccessoryPlans,matchedPriestAccessories,healerWorkerBudget,selectActivePriestTrinket,priestTrinketAction,priestTrinketCasts,sameTrinketControl,dualTrinketOrder,verifiedDualTrinketPairs,priestItemAuraEvidence,priestLinkedSpellAuraEvidence,priestAuraTrialIds,priestPressureOutcome,validPressureSamples,priestJointDraft,slimPriestJointDraft,priestJointComparablePlans,verifiedJointTrinketTrial,verifiedJointDualTrial,verifiedJointTimingTrial,priestJointAblations,slimPriestJointAblation,verifiedJointAblation,priestRetainedEnchantPlan,verifiedRetainedEnchantTrial};
