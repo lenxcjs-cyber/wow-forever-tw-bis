@@ -32,15 +32,17 @@ if ! node "$site/scripts/audit-engine-admission.cjs" "$site/acquisition-admitted
 fi
 # Verify a real engine call before exposing the ready manifest.
 node "$site/tests/wasm-engine-smoke.cjs" "$tmp" "$site"
+# Both healer scripts must read the same UI checkout, not the sparse WASM checkout.
+preset_root="$root/../wowsims-presets/source"
 # Separate stat-only evidence; never block the verified DPS engine on a healer fixture.
 rm -f "$site/healer-stat-research.json"
-if ! node "$site/scripts/healer-stat-research.cjs" "$tmp" "$site" "$root/../wowsims-presets/source" "$root"; then
+if ! node "$site/scripts/healer-stat-research.cjs" "$tmp" "$site" "$preset_root" "$root"; then
   rm -f "$site/healer-stat-research.json"
   echo "::warning::Healer native stat evidence unavailable."
 fi
 # Experimental self-heal diagnostics are isolated from static and DPS verification.
 rm -f "$site/healer-cast-probe.json"
-if ! node "$site/scripts/healer-cast-probe.cjs" "$tmp" "$site" "$root"; then
+if ! node "$site/scripts/healer-cast-probe.cjs" "$tmp" "$site" "$root" "$preset_root"; then
   rm -f "$site/healer-cast-probe.json"
   echo "::warning::Healer native cast probe unavailable."
 fi

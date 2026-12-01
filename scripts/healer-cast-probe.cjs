@@ -56,7 +56,7 @@ function extractProbe(result,spellId){
  return {casts,healing,castTimeMs,manaSpent,dtps,duration:result.avgIterationDuration,...extractSelfHealResources(p,spellId,healing,result.avgIterationDuration)};
 }
 function run(){
- const [dir,site,root,mode,spec,decl,spell,seconds]=process.argv.slice(2);
+ const [dir,site,root,presetRoot,mode,spec,decl,spell,seconds]=process.argv.slice(2);
  if(mode!=="worker"){
   const rows=[],failed=[];
   for(const [sid,talent,id] of cases){
@@ -65,7 +65,7 @@ function run(){
     if(plannedDuration===180&&!rows.some(x=>x.spec===sid&&x.spellId===id&&x.plannedDuration===30&&x.effectiveHealing!==null&&x.totalManaSpent!==null)){
      failed.push({...key,reason:"Short probe did not establish healing and mana resource evidence; long probe skipped"});continue;
     }
-    const result=cp.spawnSync(process.execPath,[__filename,dir,site,root,"worker",sid,talent,String(id),String(plannedDuration)],{encoding:"utf8",timeout:45000,maxBuffer:2*1024*1024});
+    const result=cp.spawnSync(process.execPath,[__filename,dir,site,root,presetRoot,"worker",sid,talent,String(id),String(plannedDuration)],{encoding:"utf8",timeout:45000,maxBuffer:2*1024*1024});
     try{
      if(result.status!==0)throw Error(result.error?.message||result.stderr||"Native worker failed");
      const line=result.stdout.split("\n").find(x=>x.startsWith("PROBE_RESULT "));
@@ -79,7 +79,8 @@ function run(){
   console.log("Native healer cast probe",rows.length,"success",failed.length,"failed");return;
  }
  assert.equal(cp.execFileSync("git",["-C",root,"rev-parse","HEAD"],{encoding:"utf8"}).trim(),pin);
- const source=path.join(root,"ui/specs/priest/healer");
+ assert.equal(cp.execFileSync("git",["-C",presetRoot,"rev-parse","HEAD"],{encoding:"utf8"}).trim(),pin);
+ const source=path.join(presetRoot,"ui/specs/priest/healer");
  const preset=fs.readFileSync(path.join(source,"presets.ts"),"utf8");
  const talents=preset.split("\n").find(x=>x.startsWith("export const "+decl+" ="))?.match(/talentsString: '([0-5-]+)'/)?.[1];assert.ok(talents);
  const equipment=JSON.parse(fs.readFileSync(path.join(source,"gear_sets/preraid.gear.json"),"utf8"));assert.equal(equipment.items.length,17);

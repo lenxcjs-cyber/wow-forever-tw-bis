@@ -3187,3 +3187,25 @@ console.log("PASS: observed pinned quest source remains conservative about phase
  assert.throws(()=>parseProbeJson(JSON.stringify({error:{message:"fixture"}}),"RaidSim"));
  console.log("PASS: full specialization engine admission audit and healer spell metadata gate");
 }
+
+{
+ const {admissionReviewBand,summarizeMissing,engineAdmissionAudit}=require("../scripts/audit-engine-admission.cjs");
+ assert.deepEqual(admissionReviewBand({quality:"0",item_level:"20",required_level:10}),{quality:0,itemLevel:20,requiredLevel:10,band:"poor-common"});
+ assert.equal(admissionReviewBand({quality:"",item_level:false}).band,"unknown-quality");
+ assert.equal(admissionReviewBand({quality:"",item_level:false}).itemLevel,null);
+ const rows=[{id:1,...admissionReviewBand({quality:1,item_level:20})},{id:2,...admissionReviewBand({quality:3,item_level:45})},{id:3,...admissionReviewBand({quality:2,item_level:55})},{id:4,...admissionReviewBand({})}];
+ assert.deepEqual(summarizeMissing(rows),{bands:{"poor-common":1,uncommon:1,"rare-or-higher":1,"unknown-quality":1},levels:{"under-40":1,"40-49":1,"50-or-higher":1,unknown:1},priorityIds:[2,3,4]});
+ const catalog={format:"tomb-acquisition-admitted/1",build:"b",items:[{id:1,name:"A",quality:1,item_level:20,allowedSpecs:["spec-13"]}]};
+ assert.equal(engineAdmissionAudit(catalog,{metadataVersion:2,items:{}},"p","b").specs[12].admitted,1);
+ console.log("PASS: missing-engine quality and level audit never changes admission");
+}
+{
+ const shell=fs.readFileSync(path.join(__dirname,"..","scripts","build-browser-engine.sh"),"utf8");
+ const probe=fs.readFileSync(path.join(__dirname,"..","scripts","healer-cast-probe.cjs"),"utf8");
+ assert.ok(shell.includes('preset_root="$root/../wowsims-presets/source"'));
+ assert.ok(shell.includes('"$site/scripts/healer-cast-probe.cjs" "$tmp" "$site" "$root" "$preset_root"'));
+ assert.ok(probe.includes('[__filename,dir,site,root,presetRoot,"worker"'));
+ assert.ok(probe.includes('path.join(presetRoot,"ui/specs/priest/healer")'));
+ assert.ok(probe.includes('["-C",presetRoot,"rev-parse","HEAD"]'));
+ console.log("PASS: sparse native healer probe checkout wiring");
+}
