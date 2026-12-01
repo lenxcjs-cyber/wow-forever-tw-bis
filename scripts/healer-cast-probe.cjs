@@ -555,6 +555,32 @@ function priestJointComparablePlans(spec,original,catalog,meta,evidence){
   return {...p,commonStrippedPositions,allOccupiedSlotsAdmitted:p.retainedUnverified.length===0,control,variant};
  });
 }
+// Bounded local search: revert one measured group, retaining the shared
+// stripped-slot union. These are research alternatives, not admitted BiS.
+function priestJointAblations(plan){
+ if(!plan||!Array.isArray(plan.components)||!Array.isArray(plan.candidateIds)||!Array.isArray(plan.referenceIds)||!Array.isArray(plan.commonStrippedPositions))return [];
+ const priority={set:0,weapon:1,Trinket:2,Finger:3,slot:4},out=[],seen=new Set();
+ for(const {c,index} of plan.components.map((c,index)=>({c,index})).sort((a,b)=>priority[a.c.kind]-priority[b.c.kind]||a.index-b.index)){
+  const ids=[...plan.candidateIds];
+  for(const pos of c.positions)ids[pos]=plan.referenceIds[pos];
+  const key=ids.join(":");
+  if(key===plan.candidateIds.join(":")||seen.has(key)||!compatiblePriestItemIds(ids.filter(Boolean)))continue;
+  if(ids.some((id,i)=>!id&&i!==15&&i!==16))continue;
+  const variant=JSON.parse(JSON.stringify(plan.variant));
+  for(const pos of c.positions)variant.items[pos]=ids[pos]?{id:ids[pos]}:{};
+  seen.add(key);
+  out.push({index,kind:c.kind,revertedPositions:[...c.positions].sort((a,b)=>a-b),candidateIds:ids,control:JSON.parse(JSON.stringify(plan.control)),variant});
+  if(out.length>=3)break;
+ }
+ return out;
+}
+function slimPriestJointAblation(a){const {control,variant,...out}=a;return out;}
+function verifiedJointAblation(row,trial,expected){
+ if(!trial||!expected||JSON.stringify(trial.ablation)!==JSON.stringify(slimPriestJointAblation(expected))||!Array.isArray(row?.pairs)||row.pairs.length!==3||!Array.isArray(trial.pairs)||trial.pairs.length!==3)return false;
+ const base=row.pairs.map(p=>({seed:p.seed,control:{...p.control,itemCasts:0}}));
+ const observed=trial.pairs.map(p=>({seed:p.seed,control:{...p.control,itemCasts:0}}));
+ return sameTrinketControl(base,observed)&&trial.pairs.every((p,i)=>p.seed===gearSeeds[i]&&Math.abs(p.variant?.duration-180)<=0.1&&["effectiveHealing","netManaUsed","secondsOom","overhealing"].every(k=>Number.isFinite(p.variant[k])));
+}
 function readPriestJointEvidence(site){
  const read=name=>{try{return JSON.parse(fs.readFileSync(path.join(site,name),"utf8"));}catch(e){return null;}};
  return {gear:read("healer-gear-probe.json"),weapons:read("healer-weapon-probe.json"),sets:read("healer-set-probe.json"),accessories:read("healer-accessory-probe.json")};
@@ -793,6 +819,23 @@ function run(){
    }
   }
   writeHealerEvidence(path.join(site,"healer-joint-probe.json"),JSON.stringify({format:"tomb-healer-joint-probe/2",commit:pin,build,scope:"bounded joint profiles; separate no-use, single, dual and conditional activation trials, 180s, matched seeds; not final BiS",planning:jointPlanning,rows:jointRows,failed:jointFailed},null,2)+"\n");
+  // Optional local search after publishing the main joint strategy evidence.
+  for(const row of jointRows){
+   const plan=priestJointComparablePlans(row.spec,accessoryGear,catalog,meta,jointEvidence).find(x=>x.profile===row.profile);
+   row.ablationTrials=[];
+   const talent=row.spec==="spec-13"?"DiscTalents":"HolyTalents";
+   for(const alternative of priestJointAblations(plan)){
+    const ablation=slimPriestJointAblation(alternative);
+    const result=budget.run(process.execPath,[__filename,dir,site,root,presetRoot,"joint-worker",row.spec,talent,row.policy,"180",row.profile,"ablation",String(alternative.index)],{encoding:"utf8",timeout:45000,maxBuffer:2*1024*1024});
+    try{
+     if(result.status!==0)throw Error(result.error?.message||result.stderr||"Native joint ablation worker failed");
+     const data=JSON.parse(result.stdout.split("\n").find(x=>x.startsWith("PROBE_RESULT ")).slice(13));
+     if(JSON.stringify(data.plan)!==JSON.stringify(row.plan)||!verifiedJointAblation(row,data,alternative))throw Error("Joint ablation layout or shared control mismatch");
+     row.ablationTrials.push({ablation,status:"measured",pairs:data.pairs});
+    }catch(e){row.ablationTrials.push({ablation,status:"failed",reason:String(e.message||e).slice(0,300)||"Unknown error"});}
+   }
+  }
+  writeHealerEvidence(path.join(site,"healer-joint-probe.json"),JSON.stringify({format:"tomb-healer-joint-probe/2",commit:pin,build,scope:"bounded joint profiles; separate activation and one-group reversion research, 180s, matched seeds; not final BiS",planning:jointPlanning,rows:jointRows,failed:jointFailed},null,2)+"\n");
   // Keep the multi-pressure study separate from the fixed gear-admission baseline.
   const pressureRows=[],pressureFailed=[];
   for(const [sid,talent] of [["spec-13","DiscTalents"],["spec-14","HolyTalents"]])for(const baseDamage of priestPressureBands)for(const policy of Object.keys(healthPolicies)){
@@ -914,8 +957,11 @@ function run(){
     const plan=priestJointComparablePlans(spec,equipment,catalog,meta,readPriestJointEvidence(site)).find(x=>x.profile===positionArg);
     if(!plan)throw Error("No matching joint layout");
     arms={control:plan.control,variant:plan.variant};auraPositions=plan.commonStrippedPositions;
+    const alternative=referenceArg==="ablation"?priestJointAblations(plan).find(x=>x.index===Number(candidateArg)):null;
+    if(referenceArg==="ablation"&&!alternative)throw Error("No matching joint ablation");
+    if(alternative)arms={control:alternative.control,variant:alternative.variant};
     let coverage=null;try{coverage=parseHealerEffectCoverage(read(path.join(site,"engine-effect-coverage.json")),pin);}catch(e){}
-    jointResult={plan:slimPriestJointDraft(plan),controlEffectCoverage:healerEffectCoverage(arms.control.items,coverage,meta),candidateEffectCoverage:healerEffectCoverage(arms.variant.items,coverage,meta)};
+    jointResult={plan:slimPriestJointDraft(plan),...(alternative?{ablation:slimPriestJointAblation(alternative)}:{}),controlEffectCoverage:healerEffectCoverage(arms.control.items,coverage,meta),candidateEffectCoverage:healerEffectCoverage(arms.variant.items,coverage,meta)};
    }else if(accessoryMode){
     const read=p=>JSON.parse(fs.readFileSync(p,"utf8"));
     const meta=read(path.join(dir,"items.json")),plan=priestAccessoryPlans(spec,positionArg,read(path.join(site,"healer-stat-research.json")),read(path.join(site,"acquisition-admitted.json")),meta,equipment).slice(0,3).find(p=>p.candidateIds[0]===Number(referenceArg)&&p.candidateIds[1]===Number(candidateArg));
@@ -971,4 +1017,4 @@ function run(){
  (async()=>{const go=new Go();const {instance}=await WebAssembly.instantiate(fs.readFileSync(path.join(dir,"lib.wasm")),go.importObject);await go.run(instance);throw Error("WASM runtime ended");})().catch(e=>{console.error(e);process.exit(1);});
 }
 if(require.main===module)run();
-module.exports={extractProbe,extractSelfHealResources,selectProbeSpell,parseProbeJson,extractAllyProbe,healthPolicyRotation,extractPolicyProbe,priestGearProbePlan,priestGearProbePlans,runPriestGearAttempts,matchedPriestGear,priestWeaponCombatPlans,matchedPriestWeapons,priestSetCombatPlan,priestSetCombatPlans,matchedPriestSet,priestAccessoryPlan,priestAccessoryPlans,matchedPriestAccessories,healerWorkerBudget,selectActivePriestTrinket,priestTrinketAction,priestTrinketCasts,sameTrinketControl,dualTrinketOrder,verifiedDualTrinketPairs,priestItemAuraEvidence,priestLinkedSpellAuraEvidence,priestAuraTrialIds,priestPressureOutcome,validPressureSamples,priestJointDraft,slimPriestJointDraft,priestJointComparablePlans,verifiedJointTrinketTrial,verifiedJointDualTrial,verifiedJointTimingTrial};
+module.exports={extractProbe,extractSelfHealResources,selectProbeSpell,parseProbeJson,extractAllyProbe,healthPolicyRotation,extractPolicyProbe,priestGearProbePlan,priestGearProbePlans,runPriestGearAttempts,matchedPriestGear,priestWeaponCombatPlans,matchedPriestWeapons,priestSetCombatPlan,priestSetCombatPlans,matchedPriestSet,priestAccessoryPlan,priestAccessoryPlans,matchedPriestAccessories,healerWorkerBudget,selectActivePriestTrinket,priestTrinketAction,priestTrinketCasts,sameTrinketControl,dualTrinketOrder,verifiedDualTrinketPairs,priestItemAuraEvidence,priestLinkedSpellAuraEvidence,priestAuraTrialIds,priestPressureOutcome,validPressureSamples,priestJointDraft,slimPriestJointDraft,priestJointComparablePlans,verifiedJointTrinketTrial,verifiedJointDualTrial,verifiedJointTimingTrial,priestJointAblations,slimPriestJointAblation,verifiedJointAblation};
