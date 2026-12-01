@@ -4047,3 +4047,31 @@ console.log("PASS: observed pinned quest source remains conservative about phase
  assert.equal(verifiedCombinedEnchantTrial(row,{...t,pairs:t.pairs.slice(1)},joint),false);
  console.log("PASS: complete priest enchant sample dominance and independent combined layout evidence");
 }
+
+{
+ const {verifiedEnchantActivationTrial}=require("../scripts/healer-cast-probe.cjs");
+ const pin="3b9c125a9b1387cd53ce2bb12969e0c6b54b813e";
+ const coverage={commit:pin,missingEffectItemIds:[],missingEffectEnchantIds:[],missingSetThresholds:[]};
+ const enchants=[{position:0,enchantId:101,itemId:1001},{position:14,enchantId:201,itemId:1002}];
+ const expected={enchants,controlEffectCoverage:coverage,candidateEffectCoverage:coverage};
+ const action={id:{itemId:301,tag:0},friendly:true};
+ const arm={duration:180,dtps:20,effectiveHealing:3500,overhealing:100,totalManaSpent:500,actualManaGained:100,netManaUsed:400,secondsOom:0,casts:20,healing:3600};
+ const pairs=(a,b)=>[1,2,3].map(seed=>({seed,control:{...arm,...a},variant:{...arm,...b}}));
+ const combined={status:"measured",enchants,controlEffectCoverage:coverage,candidateEffectCoverage:coverage,pairs:pairs({}, {effectiveHealing:3600,netManaUsed:380,healing:3700})};
+ const base={status:"measured",action,pairs:pairs({itemCasts:0},{itemCasts:2,effectiveHealing:3550,netManaUsed:390,healing:3650})};
+ const ids=Array(17).fill(1);ids[12]=301;ids[13]=302;
+ const row={plan:{candidateIds:ids},pairs:pairs({},{}),combinedEnchantTrial:combined,activeTrial:base};
+ const trial={status:"measured",action,timing:"ready",enchants,controlEffectCoverage:coverage,candidateEffectCoverage:coverage,pairs:pairs({itemCasts:0,effectiveHealing:3600,netManaUsed:380,healing:3700},{itemCasts:2,effectiveHealing:3670,netManaUsed:365,healing:3770})};
+ assert.equal(verifiedEnchantActivationTrial(row,trial,expected),true);
+ assert.equal(verifiedEnchantActivationTrial(row,{...trial,action:{id:{itemId:302,tag:0},friendly:true}},expected),false);
+ assert.equal(verifiedEnchantActivationTrial(row,{...trial,timing:"mana-70"},expected),false);
+ assert.equal(verifiedEnchantActivationTrial(row,{...trial,enchants:[...enchants].reverse()},expected),false);
+ assert.equal(verifiedEnchantActivationTrial(row,{...trial,controlEffectCoverage:null},expected),false);
+ assert.equal(verifiedEnchantActivationTrial(row,{...trial,pairs:trial.pairs.map(p=>({...p,control:{...p.control,netManaUsed:381}}))},expected),false);
+ assert.equal(verifiedEnchantActivationTrial(row,{...trial,pairs:trial.pairs.map(p=>({...p,variant:{...p.variant,itemCasts:0}}))},expected),false);
+ assert.equal(verifiedEnchantActivationTrial(row,{...trial,pairs:trial.pairs.slice(0,2)},expected),false);
+ assert.equal(verifiedEnchantActivationTrial({...row,activeTrial:{status:"failed"}},trial,expected),false);
+ assert.equal(verifiedEnchantActivationTrial({...row,combinedEnchantTrial:{...combined,pairs:pairs({netManaUsed:401},{effectiveHealing:3600,netManaUsed:380,healing:3700})}},trial,expected),false);
+ assert.equal(verifiedEnchantActivationTrial(row,{...trial,pairs:trial.pairs.map(p=>({...p,variant:{...p.variant,secondsOom:181}}))},expected),false);
+ console.log("PASS: priest enchant and trinket four-cell controls reject mismatched actions, seeds, casts and coverage");
+}
