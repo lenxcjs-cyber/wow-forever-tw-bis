@@ -1606,6 +1606,10 @@ function nativeItemTrialView(parent,id){
     if(profile==="budget")section.append(node("p","依本站平民取得來源審查獨立篩選；待核欄位仍保留原裝備，不代表整套皆可平價取得。不是拍賣場即時價格或最終BiS。","gt-stat-warning"));
     if(profile==="budget")section.append(node("p","平民來源未通過的實際草案裝備："+(Array.isArray(seed.budgetUnadmittedItemIds)?seed.budgetUnadmittedItemIds.join("、")||"無已知項目":"待核")+"；包含保留的原裝備與備用武器。","gt-stat-warning"));
     section.append(node("p","取得初審覆蓋 "+seed.admitted+"／"+seed.occupied+" 個候選配置已穿欄位；未測候選不代表最佳，未核實裝備仍保留作為缺口。空欄不計入分母。","gt-stat-warning"));
+    const setLayout=seed.setLayout;
+    if(setLayout&&Number.isSafeInteger(setLayout.setId)&&setLayout.setId>0&&Number.isSafeInteger(setLayout.pieces)&&setLayout.pieces>=0&&Array.isArray(setLayout.positions)&&setLayout.positions.length>=setLayout.pieces&&new Set(setLayout.positions).size===setLayout.positions.length&&setLayout.positions.every(i=>Number.isInteger(i)&&i>=0&&i<10&&seed.slots.some(x=>x.position===i&&x.status==="local-winner"))){
+     section.append(node("p","套裝門檻研究勝出：套裝 ID "+setLayout.setId+"｜"+setLayout.pieces+" 件（"+(setLayout.pieces===0?"散裝對照勝出":"已測件數固定")+"）；保護 "+setLayout.positions.length+" 個測試欄位，仍須整套重新模擬。","gt-muted"));
+    }
     const layout=seed.weaponLayout;
     if(layout&&[layout.referenceIds,layout.candidateIds].every(ids=>Array.isArray(ids)&&ids.length===2&&ids.every(i=>Number.isSafeInteger(i)&&i>=0)&&ids[0]>0&&ids[0]!==ids[1])&&layout.candidateIds.every((i,j)=>i?seed.slots.some(x=>x.position===14+j&&x.id===i&&x.status==="local-winner"):!seed.slots.some(x=>x.position===14+j))){
      section.append(node("p","固定武器整組研究勝出："+(layout.referenceIds[1]?"主副手":"雙手武器")+" → "+(layout.candidateIds[1]?"主副手":"雙手武器")+"；兩武器欄同時處理附魔及詞綴。","gt-muted"));
