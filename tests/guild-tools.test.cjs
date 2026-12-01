@@ -3874,3 +3874,30 @@ console.log("PASS: observed pinned quest source remains conservative about phase
  console.log("PASS: full joint trinket activation identity, control and cast gates");
  console.log("PASS: joint profile common strip union and matched control comparison");
 }
+
+{
+ const winner=new Function(section("function nativeSetUncertainty(","function nativeSetComparison(")+section("function verifiedObservedEnchantWinner(","function nativeItemTrialView(")+";return verifiedObservedEnchantWinner;")();
+ const arm=(dps,sd=1)=>({duration:180,iterations:100,metrics:{dps,dpsStdev:sd,tps:dps,tpsStdev:sd,dtps:20,death:0},missingEffectItemIds:[],missingEffectEnchantIds:[],missingSetThresholds:[]});
+ const rows=[11,12,13].map((id,i)=>({spec:"spec-1",profile:"theory",position:0,itemId:1,sourceRequestFile:"same",sampledEnchantIds:[11,12,13],enchantId:id,status:"measured",control:arm(100),variant:arm([110,130,120][i]),sampleWinnerEnchantId:12}));
+ const replace=(i,patch)=>rows.map((r,j)=>j===i?{...r,...patch}:r);
+ assert.equal(winner(rows,"dps"),12);
+ assert.equal(winner([...rows].reverse(),"dps"),12);
+ assert.equal(winner(rows.slice(0,2),"dps"),null);
+ assert.equal(winner(replace(2,{control:arm(101)}),"dps"),null);
+ assert.equal(winner(replace(2,{variant:arm(129.5,2)}),"dps"),null);
+ assert.equal(winner(replace(2,{variant:{...arm(120),missingEffectEnchantIds:[13]}}),"dps"),null);
+ assert.equal(winner(replace(1,{sampleWinnerEnchantId:13}),"dps"),null);
+ assert.equal(winner(replace(2,{variant:{...arm(120),duration:179}}),"dps"),null);
+ assert.equal(winner(replace(2,{variant:{...arm(120),iterations:101}}),"dps"),null);
+ assert.equal(winner(replace(2,{variant:{...arm(120),metrics:{dps:120}}}),"dps"),null);
+ assert.equal(winner(rows.map(r=>({...r,variant:arm(80),sampleWinnerEnchantId:0})),"dps"),0);
+ assert.equal(winner(rows,"tank"),12);
+ assert.equal(winner(replace(1,{variant:{...arm(130),metrics:{...arm(130).metrics,dtps:21}}}),"tank"),null);
+ assert.equal(winner(rows,"heal"),null);
+ assert.equal(winner([null],"dps"),null);
+ // A difference that clears the old 1.96 pairwise bound but not the 2.64
+ // family-wise bound must not be published as a three-candidate winner.
+ const marginal=rows.map((r,i)=>({...r,control:arm(100,10),variant:arm([110,114.5,109][i],10)}));
+ assert.equal(winner(marginal,"dps"),null);
+ console.log("PASS: independent enchant sample ranking, family-wise uncertainty and tank survival");
+}
