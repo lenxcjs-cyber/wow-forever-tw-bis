@@ -3274,3 +3274,19 @@ console.log("PASS: observed pinned quest source remains conservative about phase
  assert.deepEqual(priestGearProbePlans("spec-14",stat,catalog),[]);
  console.log("PASS: all measured admitted positions with duplicate slot guard");
 }
+
+{
+ const {priestWeaponCombatPlans,matchedPriestWeapons}=require("../scripts/healer-cast-probe.cjs");
+ const commit="3b9c125a9b1387cd53ce2bb12969e0c6b54b813e",build="1.60.1.71139";
+ const samples=[{kind:"staff",mainId:100,mainName:"Staff",offId:0},{kind:"pair",mainId:101,mainName:"Mace",offId:102,offName:"Held"},{kind:"pair",mainId:101,mainName:"Mace",offId:103,offName:"Set held"}];
+ const stat={format:"tomb-healer-stat-research/1",commit,build,rows:[{spec:"spec-13",weaponLayouts:{samples}}]};
+ const catalog={format:"tomb-acquisition-admitted/1",build,items:[100,101,102,103].map((id,i)=>({id,allowedSpecs:["spec-13"],allowedWeaponPositions:{"spec-13":[["雙手武器","主手","副手","副手"][i]]}}))};
+ const meta={metadataVersion:2,items:{100:[13,4,8,0,0,60,5],101:[13,1,4,0,0,60,5],102:[13,3,5,0,0,60,5],103:[13,3,5,0,0,60,5]},setIds:{100:0,101:0,102:0,103:0},baselineItems:{100:["Staff",60,3,""],101:["Mace",60,3,""],102:["Held",60,3,""],103:["Set held",60,3,"Name-only set"]}};
+ const plan=priestWeaponCombatPlans("spec-13",stat,catalog,meta);assert.equal(plan.length,1);assert.equal(plan[0].pair.offId,102);
+ const original={items:Array.from({length:17},(_,i)=>({id:i+1,enchant:99}))};
+ const arms=matchedPriestWeapons(original,100,101,102);
+ assert.deepEqual(arms.control.items.slice(14,16),[{id:100},{}]);assert.deepEqual(arms.variant.items.slice(14,16),[{id:101},{id:102}]);
+ assert.equal(original.items[14].enchant,99);assert.deepEqual(arms.control.items[16],arms.variant.items[16]);
+ assert.throws(()=>matchedPriestWeapons(original,100,101,1));assert.throws(()=>matchedPriestWeapons(original,100,101,101));
+ console.log("PASS: priest weapon combat layout admission, set identity and enchant isolation");
+}

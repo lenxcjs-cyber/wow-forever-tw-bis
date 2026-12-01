@@ -2039,12 +2039,58 @@ function healerGearProbeView(parent,id){
   c.append(node("p","三組種子僅為初步比較，非統計顯著性判定。未知特效、其他技能、團隊治療與不同承傷環境仍未完整驗證。","gt-stat-warning"));
  });
 }
+function validatedHealerWeaponProbe(data,commit,build){
+ if(!data||data.format!=="tomb-healer-weapon-probe/1"||data.commit!==commit||data.build!==build||!Array.isArray(data.rows)||!Array.isArray(data.failed)||!Array.isArray(data.planning)||data.planning.length!==2)return null;
+ const seen=new Set(),expected=new Set(),specs=new Set(),validIds=x=>x&&[x.staffId,x.mainId,x.offId].every(n=>Number.isSafeInteger(n)&&n>0)&&new Set([x.staffId,x.mainId,x.offId]).size===3;
+ for(const p of data.planning){
+  if(!p||!["spec-13","spec-14"].includes(p.spec)||specs.has(p.spec)||![p.eligibleStaff,p.eligiblePair].every(n=>Number.isSafeInteger(n)&&n>=0)||!Array.isArray(p.planned)||p.planned.length>Math.min(2,p.eligiblePair)||p.planned.length>0&&p.eligibleStaff===0||typeof p.reason!=="string")return null;
+  specs.add(p.spec);
+  for(const x of p.planned){if(!validIds(x))return null;const k=p.spec+":"+x.staffId+":"+x.mainId+":"+x.offId;if(expected.has(k))return null;expected.add(k);}
+ }
+ for(const [rows,ok] of [[data.rows,true],[data.failed,false]])for(const x of rows){
+  if(!x||!["spec-13","spec-14"].includes(x.spec)||x.policy!=="70-90"||x.plannedDuration!==180||x.staff?.offId!==0||!validIds({staffId:x.staff?.mainId,mainId:x.pair?.mainId,offId:x.pair?.offId}))return null;
+  const k=x.spec+":"+x.staff.mainId+":"+x.pair.mainId+":"+x.pair.offId;
+  if(!expected.has(k)||seen.has(k))return null;seen.add(k);
+  if(!ok){if(typeof x.reason!=="string")return null;continue;}
+  if(![x.staff.mainName,x.pair.mainName,x.pair.offName].every(n=>typeof n==="string")||!validHealerEffectCoverage(x.staff.effectCoverage,commit)||!validHealerEffectCoverage(x.pair.effectCoverage,commit)||!Array.isArray(x.pairs)||x.pairs.length!==3)return null;
+  // Reuse the exact matched combat arm validator; dummy slot identifies only the shared validation envelope.
+  const row={spec:x.spec,policy:x.policy,plannedDuration:180,position:0,referenceId:x.staff.mainId,candidateId:x.pair.mainId,candidateName:x.pair.mainName,controlEffectCoverage:x.staff.effectCoverage,candidateEffectCoverage:x.pair.effectCoverage,pairs:x.pairs};
+  const planning=["spec-13","spec-14"].map(spec=>({spec,eligiblePositions:spec===x.spec?[0]:[],plannedPositions:spec===x.spec?[0]:[],reason:"weapon validation"}));
+  if(!validatedHealerGearProbe({format:"tomb-healer-gear-probe/2",commit,build,planning,rows:[row],failed:[]},commit,build))return null;
+ }
+ return seen.size===expected.size?data:null;
+}
+let healerWeaponProbePromise=null;
+function healerWeaponProbeView(parent,id){
+ const c=box(parent,"治療實戰｜法杖與主副手","固定首件已測法杖，對照最多兩組已測主手＋副手配置；180秒、三組配對種子，雙方移除武器附魔。不代表全武器最佳排名。");
+ if(!healerWeaponProbePromise)healerWeaponProbePromise=fetch("healer-weapon-probe.json",{cache:"no-cache"}).then(r=>{if(!r.ok)throw Error("HTTP "+r.status);return r.json();}).catch(()=>null);
+ healerWeaponProbePromise.then(raw=>{
+  if(!c.isConnected)return;
+  const data=validatedHealerWeaponProbe(raw,combatPresetCommit,"1.60.1.71139");
+  if(!data){c.append(node("p","尚無可核對的武器戰鬥比較。","gt-stat-warning"));return;}
+  const plan=data.planning.find(x=>x.spec===id);
+  if(plan)c.append(node("p","合資格已測法杖 "+plan.eligibleStaff+"、主副手組合 "+plan.eligiblePair+"；安排 "+plan.planned.length+" 組。"+(plan.reason==="sampled"?"":" "+plan.reason),"gt-muted"));
+  for(const x of data.rows.filter(x=>x.spec===id)){
+   const d=node("details");d.append(node("summary",zhDisplay(x.staff.mainName)+" ↔ "+zhDisplay(x.pair.mainName)+"＋"+zhDisplay(x.pair.offName)));
+   for(const [name,itemId] of [[x.staff.mainName,x.staff.mainId],[x.pair.mainName,x.pair.mainId],[x.pair.offName,x.pair.offId]])d.append(link(zhDisplay(name),"https://www.wowhead.com/forever/tw/item="+itemId));
+   healerEffectCoverageView(d,{effectCoverage:x.staff.effectCoverage},"法杖配置");healerEffectCoverageView(d,{effectCoverage:x.pair.effectCoverage},"主副手配置");
+   for(const [label,key,scale] of [["有效治療／秒","effectiveHealing",180],["溢補","overhealing",1],["法力淨消耗","netManaUsed",1],["缺魔秒數","secondsOom",1],["承傷／秒","dtps",1]]){
+    const a=x.pairs.reduce((n,p)=>n+p.control[key],0)/3/scale,b=x.pairs.reduce((n,p)=>n+p.variant[key],0)/3/scale;d.append(node("p",label+"："+a.toFixed(2)+" → "+b.toFixed(2)+"（差 "+(b-a).toFixed(2)+"）","gt-muted"));
+   }
+   c.append(d);
+  }
+  for(const x of data.failed.filter(x=>x.spec===id))c.append(node("p","武器試驗未完成："+x.reason,"gt-stat-warning"));
+  c.append(link("原生武器戰鬥比較資料","healer-weapon-probe.json"));
+  c.append(node("p","主副手為整組替換，不拆解為獨立屬性加分。尚未驗證全部武器、附魔、技能與團隊環境。","gt-stat-warning"));
+ });
+}
 function healerNativeStatView(parent,id){
  if(!["spec-13","spec-14"].includes(id))return;
  healerCastProbeView(parent,id);
  healerAllyProbeView(parent,id);
  healerPolicyProbeView(parent,id);
  healerGearProbeView(parent,id);
+ healerWeaponProbeView(parent,id);
  const c=box(parent,"固定永恆引擎｜治療角色原生面板","無團隊增益、消耗品或戰鬥循環的靜態角色屬性對照；不代表有效治療、HPS、溢補或最終BiS。");
  if(!healerNativeStatsPromise)healerNativeStatsPromise=fetch("healer-stat-research.json",{cache:"no-cache"}).then(r=>{if(!r.ok)throw Error("HTTP "+r.status);return r.json();}).catch(()=>null);
  healerNativeStatsPromise.then(data=>{

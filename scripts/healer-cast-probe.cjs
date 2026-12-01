@@ -134,9 +134,42 @@ function matchedPriestGear(original,position,referenceId,candidateId){
  control.items[position]={id:referenceId};variant.items[position]={id:candidateId};
  return {control,variant};
 }
+function priestWeaponCombatPlans(spec,stat,catalog,meta){
+ if(stat?.format!=="tomb-healer-stat-research/1"||stat.commit!==pin||stat.build!==build||catalog?.format!=="tomb-acquisition-admitted/1"||catalog.build!==build||!Array.isArray(stat.rows)||!Array.isArray(catalog.items)||meta?.metadataVersion!==2)return [];
+ const rows=stat.rows.filter(x=>x.spec===spec);
+ if(rows.length!==1||!Array.isArray(rows[0].weaponLayouts?.samples))return [];
+ const known=(id,position,kind)=>{
+  if(!Number.isSafeInteger(id)||id<=0||meta.setIds?.[id]!==0||meta.baselineItems?.[id]?.[3]!=="")return false;
+  const a=meta.items?.[id],items=catalog.items.filter(x=>Number(x.id)===id&&x.allowedSpecs?.includes(spec)&&x.allowedWeaponPositions?.[spec]?.includes(position)&&x.nativeResearchOnly!==true&&!Number(x.estimated)&&!x.required_skill&&!x.required_profession);
+  if(items.length!==1||!Array.isArray(a)||a.length<6||!a.every(Number.isInteger)||a[0]!==13||a[5]<0||a[5]>60||a.length>6&&!a.slice(6).includes(5))return false;
+  return kind==="staff"?a[1]===4&&a[2]===8:kind==="main"?[1,2].includes(a[1])&&[2,4].includes(a[2]):[2,3].includes(a[1])&&a[2]===5;
+ };
+ const st=[],pa=[],seen=new Set();
+ for(const x of rows[0].weaponLayouts.samples){
+  if(!x||typeof x.mainName!=="string")continue;
+  const key=x.mainId+":"+x.offId;
+  if(seen.has(key))continue;
+  if(x.kind==="staff"&&x.offId===0&&known(x.mainId,"雙手武器","staff")){st.push(x);seen.add(key);}
+  if(x.kind==="pair"&&x.mainId!==x.offId&&typeof x.offName==="string"&&known(x.mainId,"主手","main")&&known(x.offId,"副手","off")){pa.push(x);seen.add(key);}
+ }
+ if(!st.length||!pa.length)return [];
+ const slim=x=>({mainId:x.mainId,mainName:x.mainName,offId:x.offId,...(x.offId?{offName:x.offName}:{}),effectCoverage:x.stats?.effectCoverage??null});
+ return pa.slice(0,2).map(x=>({staff:slim(st[0]),pair:slim(x),eligibleStaff:st.length,eligiblePair:pa.length}));
+}
+function matchedPriestWeapons(original,staffId,mainId,offId){
+ const ids=[staffId,mainId,offId],groups=[[13965,13966,13968],[272437,272438,272439,272440],Array.from({length:17},(_,i)=>275968+i)];
+ if(!Array.isArray(original?.items)||original.items.length!==17||ids.some(x=>!Number.isSafeInteger(x)||x<=0)||new Set(ids).size!==3)throw Error("Invalid matched weapon layout");
+ const rest=original.items.filter((_,i)=>i!==14&&i!==15).map(x=>Number(x.id)||0).filter(Boolean);
+ const legal=a=>new Set(a).size===a.length&&groups.every(g=>a.filter(id=>g.includes(id)).length<=1);
+ if(!legal([...rest,staffId])||!legal([...rest,mainId,offId]))throw Error("Weapon layout duplicates or conflicts");
+ const control=JSON.parse(JSON.stringify(original)),variant=JSON.parse(JSON.stringify(original));
+ control.items[14]={id:staffId};control.items[15]={};
+ variant.items[14]={id:mainId};variant.items[15]={id:offId};
+ return {control,variant};
+}
 function run(){
  const [dir,site,root,presetRoot,mode,spec,decl,spell,seconds,positionArg,referenceArg,candidateArg]=process.argv.slice(2);
- if(!["worker","ally-worker","policy-worker","gear-worker"].includes(mode)){
+ if(!["worker","ally-worker","policy-worker","gear-worker","weapon-worker"].includes(mode)){
   const rows=[],failed=[];
   for(const [sid,talent,id] of cases){
    for(const plannedDuration of [30,180]){
@@ -207,7 +240,26 @@ function run(){
    }
   }
   fs.writeFileSync(path.join(site,"healer-gear-probe.json"),JSON.stringify({format:"tomb-healer-gear-probe/2",commit:pin,build,scope:"up to four admitted measured slots per spec, matched single-slot research, fixed policy 70-90, 180s, seeds 1/2/3, fixed receiver, both slot enchants removed; not BiS",planning:gearPlanning,rows:gearRows,failed:gearFailed},null,2)+"\n");
-  console.log("Native healer gear probe",gearRows.length,"success",gearFailed.length,"failed");return;
+  console.log("Native healer gear probe",gearRows.length,"success",gearFailed.length,"failed");
+  let meta=null;try{meta=JSON.parse(fs.readFileSync(path.join(dir,"items.json"),"utf8"));}catch(e){console.warn("Priest weapon metadata unavailable",String(e.message).slice(0,180));}
+  const weaponRows=[],weaponFailed=[],weaponPlanning=[];
+  for(const [sid,talent] of [["spec-13","DiscTalents"],["spec-14","HolyTalents"]]){
+   const key={spec:sid,policy:"70-90",plannedDuration:180};
+   const all=priestWeaponCombatPlans(sid,stat,catalog,meta),verified=policyRows.some(x=>x.spec===sid&&x.policy===key.policy);
+   const plans=verified?all:[];
+   weaponPlanning.push({spec:sid,eligibleStaff:all[0]?.eligibleStaff??0,eligiblePair:all[0]?.eligiblePair??0,planned:plans.map(x=>({staffId:x.staff.mainId,mainId:x.pair.mainId,offId:x.pair.offId})),reason:!verified?"Fixed policy not verified":!all.length?"No legal measured staff and main/offhand pair":"sampled"});
+   for(const plan of plans){
+    const result=cp.spawnSync(process.execPath,[__filename,dir,site,root,presetRoot,"weapon-worker",sid,talent,key.policy,"180",String(plan.staff.mainId),String(plan.pair.mainId),String(plan.pair.offId)],{encoding:"utf8",timeout:45000,maxBuffer:2*1024*1024});
+    try{
+     if(result.status!==0)throw Error(result.error?.message||result.stderr||"Native weapon worker failed");
+     const line=result.stdout.split("\n").find(x=>x.startsWith("PROBE_RESULT "));
+     const data=JSON.parse(line.slice(13));if(!Array.isArray(data.pairs)||data.pairs.length!==gearSeeds.length)throw Error("Incomplete matched weapon seed pairs");
+     weaponRows.push({...key,...plan,pairs:data.pairs});console.log("Native healer weapon evidence:",JSON.stringify({...key,...plan,pairs:data.pairs}));
+    }catch(e){const reason=String(e.message||e).split("\n").filter(Boolean).find(l=>/Error:|Native evidence gate|ComputeStats|RaidSim/.test(l))||String(e.message||e).slice(0,300);weaponFailed.push({...key,...plan,reason:reason.slice(0,300)});console.warn("Native healer weapon failure:",sid,reason.slice(0,300));}
+   }
+  }
+  fs.writeFileSync(path.join(site,"healer-weapon-probe.json"),JSON.stringify({format:"tomb-healer-weapon-probe/1",commit:pin,build,scope:"first verified staff versus up to two verified main/offhand pairs per spec; 180s, three matched seeds, both weapon slots unenchanted; not BiS",planning:weaponPlanning,rows:weaponRows,failed:weaponFailed},null,2)+"\n");
+  console.log("Native healer weapon probe",weaponRows.length,"success",weaponFailed.length,"failed");return;
  }
  assert.equal(cp.execFileSync("git",["-C",root,"rev-parse","HEAD"],{encoding:"utf8"}).trim(),pin);
  assert.equal(cp.execFileSync("git",["-C",presetRoot,"rev-parse","HEAD"],{encoding:"utf8"}).trim(),pin);
@@ -215,7 +267,7 @@ function run(){
  const preset=fs.readFileSync(path.join(source,"presets.ts"),"utf8");
  const talents=preset.split("\n").find(x=>x.startsWith("export const "+decl+" ="))?.match(/talentsString: '([0-5-]+)'/)?.[1];assert.ok(talents);
  const equipment=JSON.parse(fs.readFileSync(path.join(source,"gear_sets/preraid.gear.json"),"utf8"));assert.equal(equipment.items.length,17);
- const gearMode=mode==="gear-worker",policyMode=mode==="policy-worker"||gearMode,spellId=Number(spell),plannedDuration=Number(seconds);
+ const weaponMode=mode==="weapon-worker",gearMode=mode==="gear-worker"||weaponMode,policyMode=mode==="policy-worker"||gearMode,spellId=Number(spell),plannedDuration=Number(seconds);
  assert.ok(policyMode?Object.hasOwn(healthPolicies,spell):[10917,25314].includes(spellId));assert.ok(policyMode?plannedDuration===180:[30,180].includes(plannedDuration));
  const player={name:"Priest native probe",class:"ClassPriest",race:"RaceDwarf",talentsString:talents,equipment,healerPriest:{options:{classOptions:{armor:"NoArmor"},prayerOfMendingJumps:5,prayerOfMendingDelay:2.5,holyNovaHealTargets:5}},rotation:{type:"TypeAPL"}};
  const ally=mode==="ally-worker"||policyMode;
@@ -239,7 +291,7 @@ function run(){
   };
   let output;
   if(gearMode){
-   const arms=matchedPriestGear(equipment,Number(positionArg),Number(referenceArg),Number(candidateArg));
+   const arms=weaponMode?matchedPriestWeapons(equipment,Number(positionArg),Number(referenceArg),Number(candidateArg)):matchedPriestGear(equipment,Number(positionArg),Number(referenceArg),Number(candidateArg));
    const pairs=[];
    for(const seed of gearSeeds){
     const pair={seed};
@@ -259,4 +311,4 @@ function run(){
  (async()=>{const go=new Go();const {instance}=await WebAssembly.instantiate(fs.readFileSync(path.join(dir,"lib.wasm")),go.importObject);await go.run(instance);throw Error("WASM runtime ended");})().catch(e=>{console.error(e);process.exit(1);});
 }
 if(require.main===module)run();
-module.exports={extractProbe,extractSelfHealResources,selectProbeSpell,parseProbeJson,extractAllyProbe,healthPolicyRotation,extractPolicyProbe,priestGearProbePlan,priestGearProbePlans,matchedPriestGear};
+module.exports={extractProbe,extractSelfHealResources,selectProbeSpell,parseProbeJson,extractAllyProbe,healthPolicyRotation,extractPolicyProbe,priestGearProbePlan,priestGearProbePlans,matchedPriestGear,priestWeaponCombatPlans,matchedPriestWeapons};
