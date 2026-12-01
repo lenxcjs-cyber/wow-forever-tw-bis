@@ -5,10 +5,10 @@ loader=importlib.util.spec_from_file_location("set_trials",Path(__file__).with_n
 sets=importlib.util.module_from_spec(loader);loader.loader.exec_module(sets)
 mod=sets.mod
 SLOT_TYPES=[1,2,3,4,5,6,7,8,9,10,11,11,12,12]
-# Shared elapsed-time deadlines; retain at least one minute for each later stage.
-SINGLE_SECONDS=540
-FOLLOWUP_SECONDS=60
-PHASE_DEADLINES={name:SINGLE_SECONDS+i*FOLLOWUP_SECONDS for i,name in enumerate(("single","combination","theory","budget","direct"))}
+# Keep the 13-minute total, but reserve more time for complete equipment
+# comparisons instead of spending most of it on isolated slot research.
+PHASE_SECONDS={"single":360,"combination":60,"theory":120,"budget":120,"direct":120}
+PHASE_DEADLINES={name:sum(list(PHASE_SECONDS.values())[:i+1]) for i,name in enumerate(PHASE_SECONDS)}
 # Spell-centric DPS only. No relaxation for weapon-skill-dependent melee,
 # feral, hunters, tank shield mechanics, ranged weapons or relics.
 CROSS_FAMILY_SPECS={"spec-15","spec-16","spec-19","spec-20","spec-21","spec-22","spec-23","spec-24","spec-25"}
@@ -769,7 +769,7 @@ def run(cli,root,site):
         except (OSError,ValueError,TypeError,KeyError,mod.subprocess.SubprocessError) as e:
             row["error"]=mod.failure_kind(e)
         rows.append(row);save(False)
-    # A separate final minute is reserved for multi-slot re-simulation.
+    # Reserve the next minute for multi-slot re-simulation.
     deadline=PHASE_DEADLINES["combination"]
     combo_jobs=combination_plans(rows,source_requests,allowed,metadata)
     accessory={}
