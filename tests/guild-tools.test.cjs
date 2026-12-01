@@ -3206,6 +3206,9 @@ console.log("PASS: observed pinned quest source remains conservative about phase
  assert.ok(!engine.includes("healer-cast-probe.cjs"));
  assert.ok(engine.includes("wasm-engine-smoke.cjs")&&engine.includes("native-engine/manifest.json"));
  assert.ok(workflow.includes("id: healer_research")&&workflow.includes("timeout-minutes: 46")&&workflow.includes("HEALER_RESEARCH_OUTCOME"));
+ const generalSet=workflow.indexOf("name: Run native guild set-versus-scatter threshold trials"),generalItem=workflow.indexOf("name: Run controlled single-item native research trials"),optionalHealer=workflow.indexOf("name: Run optional native healer research independently");
+ assert.ok(generalSet>=0&&generalSet<generalItem&&generalItem<optionalHealer);
+ assert.ok(optionalHealer<workflow.indexOf("name: Write public build status")&&workflow.indexOf("name: Write public build status")<workflow.indexOf("name: Deploy to GitHub Pages"));
  assert.ok(shell.includes("timeout --kill-after=10s 40m")&&shell.includes("hashlib.file_digest"));
  const probe=fs.readFileSync(path.join(__dirname,"..","scripts","healer-cast-probe.cjs"),"utf8");
  assert.ok(shell.includes('preset_root="$root/../wowsims-presets/source"'));
@@ -3486,6 +3489,10 @@ console.log("PASS: observed pinned quest source remains conservative about phase
  const admitted=source.indexOf("runGearResearch(false);"),accessory=source.indexOf('console.log("Native healer accessory probe"'),research=source.indexOf("runGearResearch(true);");
  assert.ok(admitted>=0&&admitted<accessory&&accessory<research);
  assert.ok(source.includes("healerWorkerBudget(38*60*1000)"));
+ const checkpoint=source.indexOf("  publishJoint();"),activation=source.indexOf("  // Keep activation results separate"),pressure=source.indexOf("  // Keep the multi-pressure study"),local=source.indexOf("  // Optional local search"),singleDual=source.indexOf("  const dualRows=[]");
+ assert.ok(checkpoint>=0&&checkpoint<activation);
+ assert.ok(pressure>activation&&singleDual>pressure&&local>singleDual&&local<research);
+ assert.equal(source.match(/  publishJoint\(\);/g).length,5);
  console.log("PASS: bounded healer workers, explicit exhaustion and admitted-first scheduling");
 }
 
