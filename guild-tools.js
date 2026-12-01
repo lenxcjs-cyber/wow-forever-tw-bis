@@ -2798,6 +2798,21 @@ function validatedCombinedPriestEnchantTrial(row,commit,build){
  if(!full(t.controlEffectCoverage)||!full(t.candidateEffectCoverage)||!validatedRetainedEnchantTrial(row,commit,build,{...t,enchant:a},true)||!validatedRetainedEnchantTrial(row,commit,build,{...t,enchant:b},"weapon"))return null;
  return t;
 }
+function validatedPriestEnchantActivationTrial(row,commit,build){
+ const t=row?.enchantActivationTrial,base=row?.activeTrial,combined=validatedCombinedPriestEnchantTrial(row,commit,build);
+ const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+ if(!combined||t?.status!=="measured"||t.timing!=="ready"||base?.status!=="measured"||!validJointTrinketTrial(row,commit,build)||!same(t.enchants,combined.enchants)||!same(t.action,base.action)||!same(t.controlEffectCoverage,combined.candidateEffectCoverage)||!same(t.candidateEffectCoverage,combined.candidateEffectCoverage))return null;
+ if(!validJointTrinketTrial({...row,pairs:combined.pairs,activeTrial:t},commit,build))return null;
+ return t;
+}
+function priestEnchantActivationMetrics(row,t){
+ const keys=["effectiveHealing","overhealing","netManaUsed","secondsOom"];
+ return Object.fromEntries(keys.map(k=>{
+  const avg=(pairs,arm)=>pairs.reduce((n,p)=>n+p[arm][k],0)/3;
+  const a=avg(row.activeTrial.pairs,"control"),b=avg(row.activeTrial.pairs,"variant"),c=avg(t.pairs,"control"),d=avg(t.pairs,"variant");
+  return [k,{a,b,c,d,interaction:(d-c)-(b-a)}];
+ }));
+}
 function healerJointProbeView(parent,id){
  const c=box(parent,"治療實戰｜聯合配裝草案","依已有原生戰鬥紀錄合併互不重疊的套裝／武器／飾品／防具組件；理論候選與平民候選分開。保留預設未驗證部位，所有參與欄位對照與候選均移除附魔。不代表完整取得或最終BiS。");
  if(!healerJointProbePromise)healerJointProbePromise=fetch("healer-joint-probe.json",{cache:"no-cache"}).then(r=>{if(!r.ok)throw Error("HTTP "+r.status);return r.json();}).catch(()=>null);
@@ -2860,6 +2875,20 @@ function healerJointProbeView(parent,id){
       }
       const consistent=t.pairs.every(({control:a,variant:b})=>b.effectiveHealing>=a.effectiveHealing-1e-6&&b.netManaUsed<=a.netManaUsed+1e-6&&b.secondsOom<=a.secondsOom+1e-6&&(b.effectiveHealing>a.effectiveHealing+1e-6||b.netManaUsed<a.netManaUsed-1e-6||b.secondsOom<a.secondsOom-1e-6));
       d.append(node("p",(consistent?"三組種子均呈現治療或續航優勢且其他主要指標未劣化。":"聯合試驗未確認一致優勢；單欄效益不可直接相加。")+" 僅有限樣本，台服取得未核，不是全身最佳附魔。",consistent?"gt-muted":"gt-stat-warning"));
+     }
+    }
+    if(x.enchantActivationTrial!==undefined){
+     const t=validatedPriestEnchantActivationTrial(x,combatPresetCommit,"1.60.1.71139");
+     if(!t)d.append(node("p","聯合附魔 × 主動飾品：尚無通過核對的四組對照"+(x.enchantActivationTrial?.reason?"｜"+x.enchantActivationTrial.reason:""),"gt-stat-warning"));
+     else{
+      d.append(node("p","聯合附魔 × 主動飾品｜同一件飾品 "+t.action.id.itemId+"，冷卻完成即用","gt-muted"));
+      const metrics=priestEnchantActivationMetrics(x,t);
+      for(const [label,k,scale] of [["有效治療／秒","effectiveHealing",180],["溢補","overhealing",1],["法力淨消耗","netManaUsed",1],["缺魔秒數","secondsOom",1]]){
+       const m=metrics[k],fmt=n=>(n/scale).toFixed(2);
+       d.append(node("p",label+"：未加兩附魔（不使用 "+fmt(m.a)+"／使用 "+fmt(m.b)+"）；加兩附魔（不使用 "+fmt(m.c)+"／使用 "+fmt(m.d)+"）；交互差值 "+fmt(m.interaction),"gt-muted"));
+      }
+      d.append(node("p","飾品三組種子施放次數：未加兩附魔 "+x.activeTrial.pairs.map(p=>p.variant.itemCasts).join("、")+"；加兩附魔 "+t.pairs.map(p=>p.variant.itemCasts).join("、"),"gt-muted"));
+      d.append(node("p","四組均為同一配裝、相同種子和雙技能策略；交互差值＝加附魔後的飾品收益減未加附魔的飾品收益。負值不一律代表劣化（耗魔、溢補等指標須分開看）。不是全部飾品時序或套裝交互最佳化，台服附魔取得未核。","gt-stat-warning"));
      }
     }
     if(x.activeTrial?.status==="measured"&&validJointTrinketTrial(x,combatPresetCommit,"1.60.1.71139")){
