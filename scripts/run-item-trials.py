@@ -845,19 +845,36 @@ def direct_profile_requests(original,theory,budget):
             gb[i]={"id":gb[i]["id"]} if gb[i].get("id") else {}
     return a,b
 
-def observed_enchant_plan(request,sid,sources,metadata,coverage):
-    """Bounded research: exact item/slot and character restrictions observed
-    in a successful pinned preset. No extrapolation to another item or spec,
-    and no claim of Taiwan acquisition or best enchant."""
-    if sid in mod.HEALERS or coverage is None:return None
+def observed_enchant_plans(request,sid,sources,metadata,coverage,limit=3):
+    """Sample up to three observed effects on ONE item and physical slot.
+    All candidates share the exact unenchanted control. Never infer universal
+    applicability or current Taiwan acquisition from an upstream observation.
+    """
+    if sid in mod.HEALERS or coverage is None or type(limit) is not int or not 1<=limit<=3:return []
     p=sets.player(request);gear=p.get("equipment",{}).get("items",[])
-    if len(gear)!=17 or controlled_weapon_swap_items(p,metadata)!=[]:return None
-    known=metadata.get("enchants",{})
+    if len(gear)!=17 or controlled_weapon_swap_items(p,metadata)!=[]:return []
+    known=metadata.get("enchants",{});records=metadata.get("enchantRecords")
     missing=coverage.get("missingEnchantIds")
-    if not isinstance(known,dict) or not isinstance(missing,(set,frozenset)):return None
+    if not isinstance(known,dict) or not isinstance(missing,(set,frozenset)):return []
+    if records is not None and not isinstance(records,dict):return []
+    clsid=sets.CLASS_IDS[sets.CLASSES[int(sid.split("-")[1])-1]]
     def context(player):
         return tuple(player.get(k) for k in ("class","race","level","profession1","profession2"))
-    options=set()
+    def compatible_record(e,pos):
+        if records is None:return True # legacy exact-observation research only
+        slot_type=SLOT_TYPES[pos] if pos<14 else 13 if pos<16 else 14
+        found=records.get(str(e),[])
+        if not isinstance(found,list):return False
+        matches=[]
+        for r in found:
+            if not isinstance(r,dict) or type(r.get("type")) is not int or not isinstance(r.get("extraTypes"),list) or not isinstance(r.get("classes"),list):continue
+            if slot_type not in [r["type"],*r["extraTypes"]] or r["classes"] and clsid not in r["classes"]:continue
+            profession=r.get("requiredProfession")
+            if type(profession) is not int or profession<0:continue
+            if profession and (profession not in sets.PROFESSIONS or not sets.profession_allowed({"requiredProfession":sets.PROFESSIONS[profession]},p)):continue
+            if r not in matches:matches.append(r)
+        return len(matches)==1
+    groups={}
     for file,source in sources.items():
         if not file.startswith("combat-requests/"+sid+"-"):continue
         other=sets.player(source);og=other.get("equipment",{}).get("items",[])
@@ -865,15 +882,36 @@ def observed_enchant_plan(request,sid,sources,metadata,coverage):
         for pos,(x,y) in enumerate(zip(gear,og)):
             ident=x.get("id",0);e=y.get("enchant",0)
             if type(ident) is not int or ident<=0 or y.get("id")!=ident or x.get("randomSuffix",0)!=y.get("randomSuffix",0):continue
-            if type(e) is not int or e<=0 or known.get(str(e)) is not True or e in missing:continue
-            options.add((pos,ident,e,file))
-    if not options:return None
-    # Prefer restoring an observed enchant on an unenchanted slot.
-    pos,ident,e,file=min(options,key=lambda v:(bool(gear[v[0]].get("enchant")),v))
-    a,b=copy.deepcopy(request),copy.deepcopy(request)
-    ga=sets.player(a)["equipment"]["items"];gb=sets.player(b)["equipment"]["items"]
-    ga[pos].pop("enchant",None);gb[pos]["enchant"]=e
-    return {"spec":sid,"position":pos,"itemId":ident,"enchantId":e,"observedRequestFile":file,"acquisitionVerified":False,"researchOnly":True},a,b
+            if type(e) is not int or e<=0 or known.get(str(e)) is not True or e in missing or not compatible_record(e,pos):continue
+            group=groups.setdefault((pos,ident),{})
+            group[e]=min(file,group.get(e,file))
+    if not groups:return []
+    pos,ident=min(groups,key=lambda key:(-min(limit,len(groups[key])),bool(gear[key[0]].get("enchant")),key))
+    group=groups[(pos,ident)]
+    ids=sorted(group)[:limit]
+    jobs=[]
+    for e in ids:
+        a,b=copy.deepcopy(request),copy.deepcopy(request)
+        ga=sets.player(a)["equipment"]["items"];gb=sets.player(b)["equipment"]["items"]
+        ga[pos].pop("enchant",None);gb[pos]["enchant"]=e
+        jobs.append(({"spec":sid,"position":pos,"itemId":ident,"enchantId":e,"observedRequestFile":group[e],"sampledEnchantIds":ids,"observedCandidateCount":len(group),"metadataMatched":records is not None,"acquisitionVerified":False,"researchOnly":True},a,b))
+    return jobs
+
+def observed_enchant_plan(request,sid,sources,metadata,coverage):
+    plans=observed_enchant_plans(request,sid,sources,metadata,coverage,limit=1)
+    return plans[0] if plans else None
+
+def resolve_observed_enchants(rows):
+    """Only rank a complete same-control sample, including no enchant."""
+    if not rows:return None
+    first=rows[0];ids=first.get("sampledEnchantIds");sid=first.get("spec")
+    if not isinstance(ids,list) or not ids or ids!=sorted(set(ids)) or any(type(i) is not int or i<=0 for i in ids):return None
+    if len(rows)!=len(ids) or {r.get("enchantId") for r in rows}!=set(ids):return None
+    keys=("spec","profile","position","itemId","sourceRequestFile","sampledEnchantIds")
+    if any(r.get("status")!="measured" or r.get("error") or r.get("control")!=first.get("control") or any(r.get(k)!=first.get(k) for k in keys) for r in rows):return None
+    arms={0:first["control"],**{r["enchantId"]:r["variant"] for r in rows}}
+    winners=[i for i in arms if all(measured_winner({"spec":sid,"admittedPair":True,"baseId":j,"itemId":i,"control":arms[j],"variant":arms[i]})==(i,j) for j in arms if j!=i)]
+    return winners[0] if len(winners)==1 else None
 
 def run(cli,root,site):
     site=Path(site).resolve();root=Path(root).resolve();cli=Path(cli).resolve()
@@ -1115,11 +1153,9 @@ def run(cli,root,site):
             file=draft["sourceRequestFile"];sid=draft["spec"]
             pair=seed_comparison_requests(source_requests[file],draft,allow_identical=True)
             if pair is None:continue
-            plan=observed_enchant_plan(pair[1],sid,source_requests,metadata,coverage)
-            if plan is None:continue
-            row,a,b=plan
-            row.update(profile=profile,sourceRequestFile=file,status="pending")
-            enchant_rows.append(row);enchant_jobs.append((row,a,b))
+            for row,a,b in observed_enchant_plans(pair[1],sid,source_requests,metadata,coverage):
+                row.update(profile=profile,sourceRequestFile=file,status="pending")
+                enchant_rows.append(row);enchant_jobs.append((row,a,b))
     save(len(rows)==len(jobs))
     for row,a,b in round_robin_jobs(enchant_jobs):
         if time.monotonic()-start>=deadline:break
@@ -1131,6 +1167,12 @@ def run(cli,root,site):
         except (OSError,ValueError,TypeError,KeyError,mod.subprocess.SubprocessError) as e:
             row["status"]="failed";row["error"]=mod.failure_kind(e)
         save(len(rows)==len(jobs))
+    enchant_groups={}
+    for row in enchant_rows:enchant_groups.setdefault((row["spec"],row["profile"]),[]).append(row)
+    for group in enchant_groups.values():
+        winner=resolve_observed_enchants(group)
+        for row in group:row["sampleWinnerEnchantId"]=winner
+    save(len(rows)==len(jobs))
     print("Budget draft comparison results:",json.dumps({"drafts":len(budget_seeds),"measured":sum(d["comparisonStatus"]=="measured" for d in budget_seeds)}),flush=True)
     print("Admitted seed comparison results:",json.dumps({"planned":seed_planned,"attempted":seed_attempted,"successful":seed_success}),flush=True)
     print("Admitted seed coverage:",json.dumps([{"spec":x["spec"],"admitted":x["admitted"],"occupied":x["occupied"],"unresolvedSwapIds":x["unresolvedSwapIds"],"researchGapSlots":sum(bool(y["researchAlternatives"]) for y in x["slots"])} for x in seeds]),flush=True)
