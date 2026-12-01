@@ -3707,5 +3707,14 @@ console.log("PASS: observed pinned quest source remains conservative about phase
  assert.equal(validate.compareHealerJointProfiles(a,b).fullyAdmitted,false);
  assert.equal(validate.compareHealerJointProfiles(a,{...b,pairs:b.pairs.map(p=>({...p,control:{...arm,dtps:101}}))}),null);
  assert.equal(validate.compareHealerJointProfiles(a,{...b,plan:{...b.plan,commonStrippedPositions:[0,1]}}),null);
+ // A dominated direct replacement must not be selected merely to fill another slot.
+ const withShoulder=(changes)=>({gear:{...evidence.gear,rows:rows.map((row,i)=>i!==2?row:{...row,pairs:row.pairs.map(p=>({...p,variant:{...p.control,...changes}}))})}});
+ const dominated=priestJointComparablePlans(spec,original,catalog,meta,withShoulder({effectiveHealing:90,netManaUsed:60,secondsOom:1}));
+ assert.equal(dominated.find(p=>p.profile==="theory").candidateIds[2],3);
+ assert.deepEqual(dominated[0].commonStrippedPositions,[0,1]);
+ const tradeoff=priestJointComparablePlans(spec,original,catalog,meta,withShoulder({effectiveHealing:90,netManaUsed:40,secondsOom:0}));
+ assert.equal(tradeoff.find(p=>p.profile==="theory").candidateIds[2],102);
+ const manaDominated=priestJointComparablePlans(spec,original,catalog,meta,withShoulder({effectiveHealing:100,netManaUsed:60,secondsOom:0}));
+ assert.equal(manaDominated.find(p=>p.profile==="theory").candidateIds[2],3);
  console.log("PASS: joint profile common strip union and matched control comparison");
 }
