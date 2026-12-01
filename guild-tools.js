@@ -2489,6 +2489,24 @@ function healerDualTrinketProbeView(parent,id){
   c.append(node("p","零次施放不單獨證明共享冷卻；只比較指定雙技能，尚未涵蓋其他物品技能與最佳時機。","gt-stat-warning"));
  });
 }
+function validJointTrinketTrial(row,commit,build){
+ const trial=row.activeTrial;
+ if(trial===undefined)return true; // legacy no-use envelope
+ if(!trial||!["not-run","failed","measured"].includes(trial.status))return false;
+ if(trial.status!=="measured")return typeof trial.reason==="string"&&!!trial.reason&&!trial.action&&!trial.pairs;
+ const ids=row.plan.candidateIds.slice(12,14);
+ if([12,13].some(i=>row.plan.retainedUnverified.includes(i)||!row.plan.candidateIds[i])||!ids.includes(trial.action?.id?.itemId)||!Number.isSafeInteger(trial.action.id.tag)||typeof trial.action.friendly!=="boolean"||!Array.isArray(trial.pairs)||trial.pairs.length!==3)return false;
+ const metrics=["duration","dtps","effectiveHealing","overhealing","totalManaSpent","actualManaGained","netManaUsed","secondsOom","casts","healing"];
+ return trial.pairs.every((p,i)=>{
+  const base=row.pairs[i];
+  if(p?.seed!==i+1||base.seed!==p.seed||p.control?.itemCasts!==0||!Number.isSafeInteger(p.variant?.itemCasts)||p.variant.itemCasts<=0||!metrics.every(k=>Number.isFinite(p.control[k])&&Number.isFinite(base.variant[k])&&Math.abs(p.control[k]-base.variant[k])<=1e-6*Math.max(1,Math.abs(base.variant[k]))))return false;
+  return ["control","variant"].every(arm=>{
+   const r={...p[arm],spec:row.spec,policy:"70-90",plannedDuration:180};
+   const failed=["spec-13","spec-14"].flatMap(spec=>["55-85","70-90"].map(policy=>({spec,policy,plannedDuration:180,reason:"not part of validation"}))).filter(z=>z.spec!==row.spec||z.policy!=="70-90");
+   return !!validatedHealerPolicyProbe({format:"tomb-healer-policy-probe/1",commit,build,rows:[r],failed},commit,build);
+  });
+ });
+}
 function validatedHealerJointProbe(data,commit,build){
  if(!data||!["tomb-healer-joint-probe/1","tomb-healer-joint-probe/2"].includes(data.format)||data.commit!==commit||data.build!==build||!Array.isArray(data.planning)||data.planning.length!==4||!Array.isArray(data.rows)||!Array.isArray(data.failed))return null;
  const specs=["spec-13","spec-14"],profiles=["theory","budget"],plans=new Map(),seen=new Set(),v2=data.format.endsWith("/2");
@@ -2523,7 +2541,7 @@ function validatedHealerJointProbe(data,commit,build){
   if(!same(x.plan,plans.get(key(x)))||!validHealerEffectCoverage(x.controlEffectCoverage,commit)||!validHealerEffectCoverage(x.candidateEffectCoverage,commit)||!Array.isArray(x.pairs)||x.pairs.length!==3)return null;
   const stripped=v2?x.plan.commonStrippedPositions:x.plan.strippedPositions;
   const a=stripped.map(i=>x.plan.referenceIds[i]).filter(Boolean),b=stripped.map(i=>x.plan.candidateIds[i]).filter(Boolean);
-  if(!validPriestAuraPairs(x.pairs,a,b))return null;
+  if(!validPriestAuraPairs(x.pairs,a,b)||!validJointTrinketTrial(x,commit,build))return null;
   for(const p of x.pairs)for(const arm of ["control","variant"]){
    const row={...p[arm],spec:x.spec,policy:"70-90",plannedDuration:180};
    const failed=specs.flatMap(spec=>["55-85","70-90"].map(policy=>({spec,policy,plannedDuration:180,reason:"not part of validation"}))).filter(z=>z.spec!==x.spec||z.policy!=="70-90");
@@ -2567,6 +2585,15 @@ function healerJointProbeView(parent,id){
     for(const [label,k,scale] of [["有效治療／秒","effectiveHealing",180],["溢補","overhealing",1],["法力淨消耗","netManaUsed",1],["缺魔秒數","secondsOom",1]]){
      const a=x.pairs.reduce((n,q)=>n+q.control[k],0)/3/scale,b=x.pairs.reduce((n,q)=>n+q.variant[k],0)/3/scale;d.append(node("p",label+"："+a.toFixed(2)+" → "+b.toFixed(2)+"（差 "+(b-a).toFixed(2)+"）","gt-muted"));
     }
+    if(x.activeTrial?.status==="measured"){
+     const trial=x.activeTrial,item=trial.action.id.itemId;
+     d.append(node("p","同一完整配裝｜主動飾品冷卻完成即用（獨立對照，未計入無使用基準排名）","gt-muted"));
+     d.append(link("飾品 "+item,"https://www.wowhead.com/forever/tw/item="+item));
+     d.append(node("p","三組種子施放次數："+trial.pairs.map(p=>p.variant.itemCasts).join("、"),"gt-muted"));
+     for(const [label,k,scale] of [["有效治療／秒","effectiveHealing",180],["溢補","overhealing",1],["法力淨消耗","netManaUsed",1],["缺魔秒數","secondsOom",1]]){
+      const a=trial.pairs.reduce((n,p)=>n+p.control[k],0)/3/scale,b=trial.pairs.reduce((n,p)=>n+p.variant[k],0)/3/scale;d.append(node("p",label+"："+a.toFixed(2)+" → "+b.toFixed(2)+"（差 "+(b-a).toFixed(2)+"）","gt-muted"));
+     }
+    }else d.append(node("p","完整配裝主動飾品：尚無有效施放對照"+(x.activeTrial?.reason?"｜"+x.activeTrial.reason:""),"gt-stat-warning"));
    }else d.append(node("p","未完成聯合模擬｜"+(data.failed.find(x=>x.spec===id&&x.profile===p.profile)?.reason||"未知"),"gt-stat-warning"));
    c.append(d);
   }
