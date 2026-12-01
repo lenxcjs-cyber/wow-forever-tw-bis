@@ -445,8 +445,8 @@ function priestAuraTrialIds(equipment,positions){
  return ids;
 }
 // A bounded joint draft, never a certified complete acquisition or global BiS.
-function priestJointDraft(spec,profile,original,catalog,meta,evidence){
- if(!["theory","budget"].includes(profile)||!Array.isArray(original?.items)||original.items.length!==17||catalog?.format!=="tomb-acquisition-admitted/1"||catalog.build!==build||!Array.isArray(catalog.items)||meta?.metadataVersion!==2)return null;
+function priestJointEligibility(spec,profile,catalog,meta){
+ if(!["theory","budget"].includes(profile)||catalog?.format!=="tomb-acquisition-admitted/1"||catalog.build!==build||!Array.isArray(catalog.items)||meta?.metadataVersion!==2)return ()=>false;
  const slots=["Head","Neck","Shoulder","Back","Chest","Wrist","Hands","Waist","Legs","Feet","Finger","Finger","Trinket","Trinket"],types=[1,2,3,4,5,6,7,8,9,10,11,11,12,12];
  const indexed=new Map();for(const x of catalog.items){const id=Number(x.id);if(indexed.has(id))indexed.set(id,null);else indexed.set(id,x);}
  const eligible=(id,pos,layout)=>{
@@ -457,6 +457,11 @@ function priestJointDraft(spec,profile,original,catalog,meta,evidence){
   const hand=pos===14?(m[1]===4?"雙手武器":"主手"):pos===15?"副手":"遠程";
   return x.allowedWeaponPositions?.[spec]?.includes(hand)===true&&(pos===16?m[0]===14&&m[4]===5:pos===15?m[0]===13&&[2,3].includes(m[1])&&m[2]===5:m[0]===13&&(m[1]===4?m[2]===8:[1,2].includes(m[1])&&[2,4].includes(m[2])));
  };
+ return eligible;
+}
+function priestJointDraft(spec,profile,original,catalog,meta,evidence){
+ if(!["theory","budget"].includes(profile)||!Array.isArray(original?.items)||original.items.length!==17||catalog?.format!=="tomb-acquisition-admitted/1"||catalog.build!==build||!Array.isArray(catalog.items)||meta?.metadataVersion!==2)return null;
+ const eligible=priestJointEligibility(spec,profile,catalog,meta);
  const originalIds=original.items.map(x=>Number(x?.id??0));
  const draft=[...originalIds],occupied=new Set(),components=[];
  if(!compatiblePriestItemIds(draft.filter(Boolean)))return null;
@@ -557,9 +562,10 @@ function priestJointComparablePlans(spec,original,catalog,meta,evidence){
 }
 // Bounded local search: revert one measured group, retaining the shared
 // stripped-slot union. These are research alternatives, not admitted BiS.
-function priestJointAblations(plan){
+function priestJointAblations(plan,spec,catalog,meta){
  if(!plan||!Array.isArray(plan.components)||!Array.isArray(plan.candidateIds)||!Array.isArray(plan.referenceIds)||!Array.isArray(plan.commonStrippedPositions))return [];
  const priority={set:0,weapon:1,Trinket:2,Finger:3,slot:4},out=[],seen=new Set();
+ const eligible=priestJointEligibility(spec,plan.profile,catalog,meta);
  for(const {c,index} of plan.components.map((c,index)=>({c,index})).sort((a,b)=>priority[a.c.kind]-priority[b.c.kind]||a.index-b.index)){
   const ids=[...plan.candidateIds];
   for(const pos of c.positions)ids[pos]=plan.referenceIds[pos];
@@ -569,7 +575,12 @@ function priestJointAblations(plan){
   const variant=JSON.parse(JSON.stringify(plan.variant));
   for(const pos of c.positions)variant.items[pos]=ids[pos]?{id:ids[pos]}:{};
   seen.add(key);
-  out.push({index,kind:c.kind,revertedPositions:[...c.positions].sort((a,b)=>a-b),candidateIds:ids,control:JSON.parse(JSON.stringify(plan.control)),variant});
+  const unverifiedPositions=ids.flatMap((id,pos)=>id&&!eligible(id,pos,ids)?[pos]:[]);
+  // Empty offhand must be consistent with a verified two-hand main weapon.
+  if(!ids[15]&&!eligible(0,15,ids))unverifiedPositions.push(15);
+  if(ids[15]&&meta?.items?.[ids[14]]?.[1]===4)continue;
+  unverifiedPositions.sort((a,b)=>a-b);
+  out.push({index,kind:c.kind,revertedPositions:[...c.positions].sort((a,b)=>a-b),candidateIds:ids,unverifiedPositions,allOccupiedSlotsAdmitted:unverifiedPositions.length===0,control:JSON.parse(JSON.stringify(plan.control)),variant});
   if(out.length>=3)break;
  }
  return out;
@@ -824,7 +835,7 @@ function run(){
    const plan=priestJointComparablePlans(row.spec,accessoryGear,catalog,meta,jointEvidence).find(x=>x.profile===row.profile);
    row.ablationTrials=[];
    const talent=row.spec==="spec-13"?"DiscTalents":"HolyTalents";
-   for(const alternative of priestJointAblations(plan)){
+   for(const alternative of priestJointAblations(plan,row.spec,catalog,meta)){
     const ablation=slimPriestJointAblation(alternative);
     const result=budget.run(process.execPath,[__filename,dir,site,root,presetRoot,"joint-worker",row.spec,talent,row.policy,"180",row.profile,"ablation",String(alternative.index)],{encoding:"utf8",timeout:45000,maxBuffer:2*1024*1024});
     try{
@@ -957,7 +968,7 @@ function run(){
     const plan=priestJointComparablePlans(spec,equipment,catalog,meta,readPriestJointEvidence(site)).find(x=>x.profile===positionArg);
     if(!plan)throw Error("No matching joint layout");
     arms={control:plan.control,variant:plan.variant};auraPositions=plan.commonStrippedPositions;
-    const alternative=referenceArg==="ablation"?priestJointAblations(plan).find(x=>x.index===Number(candidateArg)):null;
+    const alternative=referenceArg==="ablation"?priestJointAblations(plan,spec,catalog,meta).find(x=>x.index===Number(candidateArg)):null;
     if(referenceArg==="ablation"&&!alternative)throw Error("No matching joint ablation");
     if(alternative)arms={control:alternative.control,variant:alternative.variant};
     let coverage=null;try{coverage=parseHealerEffectCoverage(read(path.join(site,"engine-effect-coverage.json")),pin);}catch(e){}
