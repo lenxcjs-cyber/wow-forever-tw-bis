@@ -2611,6 +2611,18 @@ function compareHealerJointProfiles(theory,budget){
  if(![theory,budget].every(x=>x.pairs.every(p=>keys.every(k=>Number.isFinite(p.variant?.[k])))))return null;
  return {deltas:Object.fromEntries(keys.map(k=>[k,theory.pairs.reduce((sum,p,i)=>sum+p.variant[k]-budget.pairs[i].variant[k],0)/3])),fullyAdmitted:theory.plan.allOccupiedSlotsAdmitted===true&&budget.plan.allOccupiedSlotsAdmitted===true};
 }
+// Compare optimised layouts only over the same successfully measured strategy set.
+function compareHealerJointOptimized(theory,budget,commit,build){
+ const baseline=compareHealerJointProfiles(theory,budget);
+ if(!baseline||theory.policy!=="70-90"||budget.policy!==theory.policy||theory.plannedDuration!==180||budget.plannedDuration!==180)return null;
+ const a=rankJointTrinketStrategies(theory,commit,build),b=rankJointTrinketStrategies(budget,commit,build);
+ if(!a||!b)return null;
+ const common=a.options.map(x=>x.strategy).filter(k=>b.options.some(x=>x.strategy===k));
+ if(common.length<2)return null; // no-use comparison is already published separately
+ const left=a.options.find(x=>common.includes(x.strategy)),right=b.options.find(x=>common.includes(x.strategy));
+ const keys=["effectiveHealing","overhealing","netManaUsed","secondsOom"];
+ return {theory:left,budget:right,commonStrategies:common,coverage:{theory:a.options.length,budget:b.options.length},complete:a.complete&&b.complete&&common.length===7,fullyAdmitted:baseline.fullyAdmitted,deltas:Object.fromEntries(keys.map(k=>[k,left[k]-right[k]]))};
+}
 let healerJointProbePromise=null;
 function healerJointProbeView(parent,id){
  const c=box(parent,"治療實戰｜聯合配裝草案","依已有原生戰鬥紀錄合併互不重疊的套裝／武器／飾品／防具組件；理論候選與平民候選分開。保留預設未驗證部位，所有參與欄位對照與候選均移除附魔。不代表完整取得或最終BiS。");
@@ -2678,6 +2690,14 @@ function healerJointProbeView(parent,id){
    const x=compareHealerJointProfiles(data.rows.find(x=>x.spec===id&&x.profile==="theory"),data.rows.find(x=>x.spec===id&&x.profile==="budget"));
    if(x){c.append(node("p","共同基準一致｜理論草案－平民草案：指定雙技能有效治療／秒 "+(x.deltas.effectiveHealing/180).toFixed(2)+"、溢補 "+x.deltas.overhealing.toFixed(2)+"、法力淨消耗 "+x.deltas.netManaUsed.toFixed(2)+"、缺魔秒數 "+x.deltas.secondsOom.toFixed(2),"gt-muted"));if(!x.fullyAdmitted)c.append(node("p","差距僅屬含未核預設裝備的研究草案，不是正式理論／平民BiS排名。","gt-stat-warning"));}
    else c.append(node("p","兩草案尚無一致的三組共同基準，不比較差距。","gt-stat-warning"));
+   const optimized=compareHealerJointOptimized(data.rows.find(x=>x.spec===id&&x.profile==="theory"),data.rows.find(x=>x.spec===id&&x.profile==="budget"),combatPresetCommit,"1.60.1.71139");
+   if(optimized){
+    const labels={"no-use":"不使用","first-only":"僅第一件即用","second-only":"僅第二件","first-then-second":"第一件優先","second-then-first":"第二件優先","mana-70":"自身法力≤70%","health-70":"目標生命≤70%"};
+    c.append(node("p","共同已驗證飾品策略 "+optimized.commonStrategies.length+"/7（理論 "+optimized.coverage.theory+"、平民 "+optimized.coverage.budget+"）；各自從共同策略挑選最佳結果。",optimized.complete?"gt-muted":"gt-stat-warning"));
+    for(const [label,v] of [["理論",optimized.theory],["平民",optimized.budget]])c.append(node("p",label+"｜"+labels[v.strategy]+"｜有效治療／秒 "+(v.effectiveHealing/180).toFixed(2)+"、溢補 "+v.overhealing.toFixed(2)+"、法力淨消耗 "+v.netManaUsed.toFixed(2)+"、缺魔秒數 "+v.secondsOom.toFixed(2),"gt-muted"));
+    c.append(node("p","策略最佳化後差距（理論－平民）：有效治療／秒 "+(optimized.deltas.effectiveHealing/180).toFixed(2)+"、溢補 "+optimized.deltas.overhealing.toFixed(2)+"、法力淨消耗 "+optimized.deltas.netManaUsed.toFixed(2)+"、缺魔秒數 "+optimized.deltas.secondsOom.toFixed(2),"gt-muted"));
+    if(!optimized.complete||!optimized.fullyAdmitted)c.append(node("p","策略覆蓋未全或存在未核裝備，僅為共同已測策略研究，不是正式BiS差距。","gt-stat-warning"));
+   }else c.append(node("p","尚無可公平比較的共同主動飾品策略，僅保留無使用基準。","gt-stat-warning"));
   }else c.append(node("p","舊版草案可能移除不同附魔欄位，不互相排名。","gt-stat-warning"));
   c.append(node("p","組件獨立收益不可相加；未遍歷全部組合及完整技能，非最終BiS。","gt-stat-warning"));
   c.append(link("原生聯合配裝資料","healer-joint-probe.json"));
