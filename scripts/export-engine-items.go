@@ -35,6 +35,21 @@ func main() {
  suffixes := make(map[int32]bool)
  for _, suffix := range db.RandomSuffixes { suffixes[suffix.Id] = true }
  enchants := make(map[int32]bool)
- for _, enchant := range db.Enchants { enchants[enchant.EffectId] = true }
- json.NewEncoder(os.Stdout).Encode(map[string]any{"metadataVersion":2,"items":items,"setIds":setIds,"baselineItems":baselineItems,"itemAuraLinks":itemAuraLinks,"suffixes":suffixes,"enchants":enchants})
+ // Effect IDs are not globally unique: retain each record and its slot.
+ enchantRecords := make(map[int32][]map[string]any)
+ for _, enchant := range db.Enchants {
+  if enchant.EffectId <= 0 { continue }
+  enchants[enchant.EffectId] = true
+  extraTypes := make([]int32, 0, len(enchant.ExtraTypes))
+  for _, t := range enchant.ExtraTypes { extraTypes = append(extraTypes, int32(t)) }
+  classes := make([]int32, 0, len(enchant.ClassAllowlist))
+  for _, c := range enchant.ClassAllowlist { classes = append(classes, int32(c)) }
+  enchantRecords[enchant.EffectId] = append(enchantRecords[enchant.EffectId], map[string]any{
+   "name":enchant.Name, "itemId":enchant.ItemId, "spellId":enchant.SpellId,
+   "type":int32(enchant.Type), "extraTypes":extraTypes, "enchantType":int32(enchant.EnchantType),
+   "classes":classes, "requiredProfession":int32(enchant.RequiredProfession),
+   "phase":enchant.Phase, "procKind":int32(enchant.ProcKind), "sourceCount":len(enchant.Sources),
+  })
+ }
+ json.NewEncoder(os.Stdout).Encode(map[string]any{"metadataVersion":2,"items":items,"setIds":setIds,"baselineItems":baselineItems,"itemAuraLinks":itemAuraLinks,"suffixes":suffixes,"enchants":enchants,"enchantRecords":enchantRecords})
 }
