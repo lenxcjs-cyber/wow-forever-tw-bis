@@ -288,6 +288,24 @@ jobs:
           HEALER_RESEARCH_OUTCOME: ${{ steps.healer_research.outcome }}
           SET_TRIALS_OUTCOME: ${{ steps.set_trials.outcome }}
         run: python3 scripts/build-site-status.py
+      - name: Save BiS research evidence separately from Pages
+        if: always() && !cancelled()
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: bis-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          if-no-files-found: warn
+          retention-days: 14
+          path: |
+            site-status.json
+            acquisition-coverage.json
+            acquisition-admitted.json
+            bis-reference-sets.json
+            item-trials.json
+            set-trials.json
+            healer-joint-probe.json
+            healer-stat-research.json
+            healer-*-probe.json
       - name: Report verified browser-engine availability
         run: |
           if test -s native-engine/manifest.json && node -e 'const d=require("./native-engine/manifest.json");if(d.verified!==true||d.browserVerified!==true)process.exit(1)'; then
