@@ -1605,7 +1605,12 @@ function nativeItemTrialView(parent,id){
     const section=node("details");section.append(node("summary",profile==="budget"?"平民逐部位研究配裝":"當前版本逐部位研究配裝（理論）"));
     if(profile==="budget")section.append(node("p","依本站平民取得來源審查獨立篩選；待核欄位仍保留原裝備，不代表整套皆可平價取得。不是拍賣場即時價格或最終BiS。","gt-stat-warning"));
     if(profile==="budget")section.append(node("p","平民來源未通過的實際草案裝備："+(Array.isArray(seed.budgetUnadmittedItemIds)?seed.budgetUnadmittedItemIds.join("、")||"無已知項目":"待核")+"；包含保留的原裝備與備用武器。","gt-stat-warning"));
-    section.append(node("p","取得初審覆蓋 "+seed.admitted+"／"+seed.occupied+" 個原有裝備欄位；未測候選不代表最佳，未核實裝備仍保留作為缺口。空欄不計入分母。","gt-stat-warning"));
+    section.append(node("p","取得初審覆蓋 "+seed.admitted+"／"+seed.occupied+" 個候選配置已穿欄位；未測候選不代表最佳，未核實裝備仍保留作為缺口。空欄不計入分母。","gt-stat-warning"));
+    const layout=seed.weaponLayout;
+    if(layout&&[layout.referenceIds,layout.candidateIds].every(ids=>Array.isArray(ids)&&ids.length===2&&ids.every(i=>Number.isSafeInteger(i)&&i>=0)&&ids[0]>0&&ids[0]!==ids[1])&&layout.candidateIds.every((i,j)=>i?seed.slots.some(x=>x.position===14+j&&x.id===i&&x.status==="local-winner"):!seed.slots.some(x=>x.position===14+j))){
+     section.append(node("p","固定武器整組研究勝出："+(layout.referenceIds[1]?"主副手":"雙手武器")+" → "+(layout.candidateIds[1]?"主副手":"雙手武器")+"；兩武器欄同時處理附魔及詞綴。","gt-muted"));
+     if(!layout.candidateIds[1])section.append(node("p","副手：雙手武器合法空欄（非缺裝）。","gt-muted"));
+    }
     const names={"local-winner":"本部位研究對照勝出","retained-admitted":"保留已初審裝備","unmeasured-candidate":"取得初審／尚未實測","unresolved":"仍缺合資格替換"};
     const gaps={"weapon-swap-fixed":"武器切換固定，尚未安全替換","no-controlled-weapon-replacement":"缺同配置武器替換","candidate-conflict-or-restriction":"候選受互斥或資格限制","no-admitted-slot-candidate":"缺此部位取得初審候選"};
     for(const x of seed.slots){if(!Number.isSafeInteger(x.id)||x.id<=0||!Object.hasOwn(names,x.status))continue;const line=node("p",(gearSlotNames[x.slot]||x.slot)+"：");line.append(link(zhDisplay(x.name||String(x.id)),"https://www.wowhead.com/forever/tw/item="+x.id),node("span","｜"+names[x.status]+(x.setName?"｜套裝："+zhDisplay(x.setName):"")+(Object.hasOwn(gaps,x.reason)?"｜"+gaps[x.reason]:"")));section.append(line);
