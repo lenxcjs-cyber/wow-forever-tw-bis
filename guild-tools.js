@@ -1580,6 +1580,23 @@ function nativeSetCaseCoverage(row,commit){
 }
 let nativeSetTrialsPromise=null;
 let nativeItemTrialsPromise=null;
+function verifiedObservedEnchantWinner(group,role){
+ if(!Array.isArray(group)||!group.length||!["dps","tank"].includes(role))return null;
+ const first=group[0],ids=first?.sampledEnchantIds;
+ if(!first||!Array.isArray(ids)||ids.length<1||ids.length>3||ids.some((i,j)=>!Number.isSafeInteger(i)||i<=0||j>0&&ids[j-1]>=i))return null;
+ const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b),metric=role==="tank"?"tps":"dps";
+ if(group.length!==ids.length||new Set(group.map(r=>r?.enchantId)).size!==ids.length||group.some(r=>!r||!ids.includes(r.enchantId)||!same(r.sampledEnchantIds,ids)||["spec","profile","position","itemId","sourceRequestFile"].some(k=>r[k]!==first[k])||r.status!=="measured"||r.error||!same(r.control,first.control)))return null;
+ const arms=new Map([[0,first.control],...group.map(r=>[r.enchantId,r.variant])]);
+ const valid=a=>a&&Number.isInteger(a.iterations)&&a.iterations>=30&&Number.isFinite(a.duration)&&Math.abs(a.duration-180)<=1e-6&&[metric,metric+"Stdev"].every(k=>Number.isFinite(a.metrics?.[k])&&a.metrics[k]>=0)&&["missingEffectItemIds","missingEffectEnchantIds","missingSetThresholds"].every(k=>Array.isArray(a[k])&&a[k].length===0)&&(role!=="tank"||["dtps","death"].every(k=>Number.isFinite(a.metrics?.[k])&&a.metrics[k]>=0&&(k!=="death"||a.metrics[k]<=1)));
+ if([...arms.values()].some(a=>!valid(a)||a.iterations!==first.control.iterations))return null;
+ const critical=nativeFamilyCritical(arms.size);
+ if(critical===null)return null;
+ const wins=(a,b)=>{const u=nativeSetUncertainty(a,b,metric,critical);return u!==null&&a.metrics[metric]-b.metrics[metric]>Math.max(1e-8,u)&&(role!=="tank"||["dtps","death"].every(k=>a.metrics[k]<=b.metrics[k]+1e-8));};
+ const winners=[...arms].filter(([i,a])=>[...arms].every(([j,b])=>i===j||wins(a,b)));
+ if(winners.length!==1)return null;
+ const winner=winners[0][0];
+ return group.every(r=>r.sampleWinnerEnchantId===winner)?winner:null;
+}
 function nativeItemTrialView(parent,id){
  const c=box(parent,"單件裝備原生比較","同一首領遭遇、天賦與技能循環，優先比較非套裝防具、飾品或同手別武器（法系輸出另允許合法主手跨類型）；若缺少純散件對照，另外標示拆下套裝的總收益；兩邊移除該欄附魔及詞綴。單件比較固定原有配置；法系另有雙手對主副手的獨立整組研究。原生引擎計入已實作技能及觸發效果。研究對照，非完整 BiS。");
  if(!nativeItemTrialsPromise)nativeItemTrialsPromise=fetch("item-trials.json",{cache:"no-cache"}).then(r=>{if(!r.ok)throw Error("HTTP "+r.status);return r.json();}).then(d=>d?.format==="tomb-item-trials/1"&&d.commit===combatPresetCommit&&Array.isArray(d.trials)?d:null).catch(()=>null);
@@ -1652,11 +1669,8 @@ function nativeItemTrialView(parent,id){
    for(const profile of ["theory","budget"]){
     const group=trials.filter(r=>r.profile===profile),first=group[0],ids=first?.sampledEnchantIds;
     if(!first||!Array.isArray(ids)||!ids.length||ids.length>3||ids.some(i=>!Number.isSafeInteger(i)||i<=0)||new Set(ids).size!==ids.length)continue;
-    const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
-    const complete=group.length===ids.length&&new Set(group.map(r=>r.enchantId)).size===ids.length&&group.every(r=>ids.includes(r.enchantId)&&same(r.sampledEnchantIds,ids)&&r.position===first.position&&r.itemId===first.itemId&&r.sourceRequestFile===first.sourceRequestFile&&r.status==="measured"&&!r.error&&same(r.control,first.control));
     const count=Number.isSafeInteger(first.observedCandidateCount)&&first.observedCandidateCount>=ids.length?first.observedCandidateCount:ids.length;
-    const win=first.sampleWinnerEnchantId;
-    const valid=complete&&[0,...ids].includes(win)&&group.every(r=>r.sampleWinnerEnchantId===win&&["control","variant"].every(k=>Array.isArray(r[k]?.missingEffectItemIds)&&r[k].missingEffectItemIds.length===0&&Array.isArray(r[k]?.missingEffectEnchantIds)&&r[k].missingEffectEnchantIds.length===0&&Array.isArray(r[k]?.missingSetThresholds)&&r[k].missingSetThresholds.length===0));
+    const win=verifiedObservedEnchantWinner(group,role),valid=win!==null;
     const title=profile==="budget"?"平民":"理論";
     section.append(node("p",title+"｜抽樣 "+ids.length+"／"+count+" 種觀察候選；完成 "+group.filter(r=>r.status==="measured"&&!r.error).length+"／"+ids.length+"。"+(valid?"樣本勝出："+(win===0?"無附魔":"引擎效果 ID "+win):"尚無完整且明確勝出結果。")+" 台服取得資格未核，不代表最佳附魔。",valid?"gt-muted":"gt-stat-warning"));
    }
