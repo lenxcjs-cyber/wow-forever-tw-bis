@@ -3823,7 +3823,7 @@ console.log("PASS: observed pinned quest source remains conservative about phase
  assert.equal(compareOptimized(optTheory,{...optBudget,plan:{...optBudget.plan,allOccupiedSlotsAdmitted:false}},commit,build).fullyAdmitted,false);
  // Revert a single measured group while preserving the shared control and strip union.
  const {priestJointAblations,slimPriestJointAblation,verifiedJointAblation}=require("../scripts/healer-cast-probe.cjs");
- const ablations=priestJointAblations(weaponWinner);
+ const ablations=priestJointAblations(weaponWinner,spec,weaponCatalog,weaponMeta);
  assert.equal(ablations.length,3);assert.equal(ablations[0].kind,"weapon");
  assert.deepEqual(ablations[0].candidateIds.slice(14,16),[15,0]);
  assert.deepEqual(ablations[0].control,weaponWinner.control);
@@ -3840,6 +3840,21 @@ console.log("PASS: observed pinned quest source remains conservative about phase
  assert.equal(abValidate({...aRow,ablationTrials:[{...abTrial,ablation:{...abTrial.ablation,candidateIds:weaponWinner.candidateIds}}]},commit,build),null);
  assert.equal(abValidate({...aRow,ablationTrials:[{...abTrial,pairs:abTrial.pairs.map(p=>({...p,control:{...p.control,dtps:101}}))}]},commit,build),null);
  assert.deepEqual(abValidate(aRow,commit,build),[]);
+ // Acquisition admission is recomputed for the restored items, not inherited.
+ assert.equal(ablations[0].allOccupiedSlotsAdmitted,false);
+ assert.ok(ablations[0].unverifiedPositions.includes(14));
+ assert.ok(ablations[0].unverifiedPositions.includes(15));
+ const rankLayouts=new Function("validatedHealerPolicyProbe",section("function validatedJointAblations(","function compareHealerJointOptimized(")+";return rankJointAdmittedLayouts;")(()=>true);
+ assert.equal(rankLayouts({...aRow,ablationTrials:[abTrial]},commit,build).best,null);
+ const admittedRow={...aRow,plan:{...aRow.plan,retainedUnverified:[],allOccupiedSlotsAdmitted:true}};
+ const admittedTrial={...abTrial,ablation:{...abTrial.ablation,unverifiedPositions:[],allOccupiedSlotsAdmitted:true}};
+ assert.equal(rankLayouts({...admittedRow,ablationTrials:[admittedTrial]},commit,build).best.id,"revert-"+abTrial.ablation.index);
+ assert.equal(rankLayouts({...admittedRow,ablationTrials:[abTrial]},commit,build).best.id,"original");
+ const legacy={...abTrial,ablation:Object.fromEntries(Object.entries(abTrial.ablation).filter(([k])=>!["unverifiedPositions","allOccupiedSlotsAdmitted"].includes(k)))};
+ assert.equal(rankLayouts({...admittedRow,ablationTrials:[legacy]},commit,build).best.id,"original");
+ assert.equal(rankLayouts({...aRow,ablationTrials:[admittedTrial]},commit,build),null);
+ assert.equal(rankLayouts({...admittedRow,ablationTrials:[{...admittedTrial,ablation:{...admittedTrial.ablation,unverifiedPositions:[14]}}]},commit,build),null);
+ console.log("PASS: profile-specific alternative admission and admitted-only layout ranking");
  console.log("PASS: bounded full joint reversion preserves control, identity and evidence isolation");
  console.log("PASS: common verified strategies and fair optimised theory-budget comparison");
  console.log("PASS: full joint timing zero-cast, coverage and validated strategy ranking");
