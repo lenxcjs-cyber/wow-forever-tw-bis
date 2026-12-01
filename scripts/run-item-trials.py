@@ -674,7 +674,7 @@ def admitted_seed(request,sid,formal,metadata,trial_rows=(),research=(),ep=None,
             if not all(admitted(pos+j,i) and metadata.get("setIds",{}).get(str(i))==0 for pair in (win,lose) for j,i in enumerate(pair)):continue
             if any(not sets.compatible_gear_ids(outside+list(pair)) or any(i in swap_ids or sets.quest_choice_conflict(i,swap_ids) for i in pair) for pair in (win,lose)):continue
             # Do not replace an admitted original with an unrelated duel.
-            if old_ok and set(old) not in (set(win),set(lose)):continue
+            if old_ok and old not in (win,lose):continue
             choices.add((win,lose))
         if len(choices)!=1:return False
         win,_=next(iter(choices))
