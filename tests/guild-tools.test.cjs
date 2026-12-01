@@ -3635,3 +3635,28 @@ console.log("PASS: observed pinned quest source remains conservative about phase
  assert.equal(validate(pairs.map(p=>({...p,seed:1})),[15],[100,101]),false);
  console.log("PASS: single slot, staff versus offhand, and set layout aura scope validation");
 }
+
+{
+ const {priestPressureOutcome,validPressureSamples}=require("../scripts/healer-cast-probe.cjs");
+ const healer={name:"Priest native probe",chanceOfDeath:0},receiver={name:"Priest controlled receiver",chanceOfDeath:1,dtps:{avg:200}};
+ const result={iterationsDone:1,avgIterationDuration:180,raidMetrics:{parties:[{players:[healer,receiver]}]}};
+ const death=priestPressureOutcome(result);
+ assert.deepEqual(death,{status:"death",duration:180,dtps:200,healerDied:false,receiverDied:true});
+ assert.throws(()=>priestPressureOutcome({...result,iterationsDone:2}));
+ assert.throws(()=>priestPressureOutcome({...result,avgIterationDuration:120}));
+ const samples=[1,2,3].map(seed=>({seed,...death}));
+ assert.equal(validPressureSamples(samples),true);assert.equal(validPressureSamples(samples.slice(1)),false);
+ assert.equal(validPressureSamples(samples.map(p=>({...p,receiverDied:false}))),false);
+ const validate=new Function(section("function validHealerProbeResources(","function validatedHealerCastProbe(")+section("function validatedHealerPolicyProbe(","let healerPolicyProbePromise=")+section("function validatedHealerPressureProbe(","let healerPressureProbePromise=")+";return validatedHealerPressureProbe;")();
+ const all=["spec-13","spec-14"].flatMap(spec=>[200,400,600].flatMap(baseDamage=>["55-85","70-90"].map(policy=>({spec,baseDamage,policy,swingSeconds:2,plannedDuration:180}))));
+ const data={format:"tomb-healer-pressure-probe/1",commit:"pin",build:"build",rows:[{...all[0],samples}],failed:all.slice(1).map(x=>({...x,reason:"fixture"}))};
+ assert.equal(validate(data,"pin","build"),data);
+ assert.equal(validate({...data,failed:data.failed.slice(1)},"pin","build"),null);
+ assert.equal(validate({...data,rows:[{...data.rows[0],baseDamage:999}]},"pin","build"),null);
+ assert.equal(validate({...data,rows:[{...data.rows[0],samples:samples.map(p=>({...p,receiverDied:false}))}]},"pin","build"),null);
+ const survived={status:"survived",duration:180,dtps:100,casts:2,healing:100,effectiveHealing:80,overhealing:20,totalManaSpent:50,actualManaGained:10,netManaUsed:40,secondsOom:0,receiverHealth:null,skills:[{spellId:10917,casts:2,healing:100,effectiveHealing:80,overhealing:20,manaSpent:50},{spellId:25314,casts:0,healing:0,effectiveHealing:0,overhealing:0,manaSpent:0}]};
+ const mixed=[{seed:1,...survived},{seed:2,...death},{seed:3,status:"failed",reason:"fixture"}];
+ assert.equal(validate({...data,rows:[{...data.rows[0],samples:mixed}]},"pin","build").rows.length,1);
+ assert.equal(validate({...data,rows:[{...data.rows[0],samples:[{...mixed[0],effectiveHealing:90},...mixed.slice(1)]}]},"pin","build"),null);
+ console.log("PASS: pressure scenario accounting, death versus missing evidence, surviving policy metrics");
+}

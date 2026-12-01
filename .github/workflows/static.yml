@@ -187,7 +187,7 @@ jobs:
           python3 scripts/run-combat-presets.py "$cli" "$work/source" combat-presets.json
       - name: Clear stale native engine readiness and healer evidence
         run: |
-          rm -f native-engine/manifest.json healer-stat-research.json healer-cast-probe.json healer-ally-probe.json healer-policy-probe.json healer-gear-probe.json healer-research-gear-probe.json healer-weapon-probe.json healer-set-probe.json healer-accessory-probe.json healer-active-trinket-probe.json healer-trinket-timing-probe.json healer-dual-trinket-probe.json
+          rm -f native-engine/manifest.json healer-stat-research.json healer-cast-probe.json healer-ally-probe.json healer-policy-probe.json healer-pressure-probe.json healer-gear-probe.json healer-research-gear-probe.json healer-weapon-probe.json healer-set-probe.json healer-accessory-probe.json healer-active-trinket-probe.json healer-trinket-timing-probe.json healer-dual-trinket-probe.json
       - name: Install Go for in-site native browser engine
         id: wasm_go
         continue-on-error: true

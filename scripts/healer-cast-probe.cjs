@@ -109,6 +109,23 @@ function extractPolicyProbe(result){
  return {receiverHealth,...Object.fromEntries(["duration","dtps","totalManaSpent","actualManaGained","netManaUsed","secondsOom"].map(k=>[k,common[k]])),skills,casts:sum("casts"),healing:sum("healing"),effectiveHealing:sum("effectiveHealing"),overhealing:sum("overhealing")};
 }
 const gearSeeds=[1,2,3];
+const priestPressureBands=[200,400,600];
+// Death is a recorded outcome, not a successful healing comparison or an engine failure.
+function priestPressureOutcome(result){
+ if(!result||result.error||result.iterationsDone!==1||!Number.isFinite(result.avgIterationDuration)||Math.abs(result.avgIterationDuration-180)>0.1)throw Error("Incomplete pressure result");
+ const players=result.raidMetrics?.parties?.flatMap(p=>p.players||[])||[];
+ const healer=players.filter(p=>p.name==="Priest native probe"),receiver=players.filter(p=>p.name==="Priest controlled receiver");
+ if(players.length!==2||healer.length!==1||receiver.length!==1)throw Error("Ambiguous pressure participants");
+ const death=[healer[0],receiver[0]].map(p=>p.chanceOfDeath??0);
+ if(death.some(n=>n!==0&&n!==1))throw Error("Invalid single-seed death metric");
+ const dtps=receiver[0].dtps?.avg;
+ if(!Number.isFinite(dtps)||dtps<0)throw Error("Invalid receiver damage metric");
+ if(death.some(Boolean))return {status:"death",duration:result.avgIterationDuration,dtps,healerDied:death[0]===1,receiverDied:death[1]===1};
+ return {status:"survived",...extractPolicyProbe(result)};
+}
+function validPressureSamples(samples){
+ return Array.isArray(samples)&&samples.length===3&&samples.every((p,i)=>p?.seed===gearSeeds[i]&&(p.status==="failed"?typeof p.reason==="string"&&p.reason.length>0:Math.abs(p.duration-180)<=0.1&&Number.isFinite(p.dtps)&&p.dtps>=0&&(p.status==="death"?typeof p.healerDied==="boolean"&&typeof p.receiverDied==="boolean"&&(p.healerDied||p.receiverDied):p.status==="survived"&&Number.isFinite(p.effectiveHealing)&&p.effectiveHealing>=0)));
+}
 // Deterministic initial sample: earliest admitted non-set armor/accessory position, then first measured ID.
 // No selection by favorable combat outcomes. Both arms remove the changed slot's enchant.
 function priestGearProbePlans(spec,stat,catalog,research=false,maxPerSlot=1){
@@ -432,7 +449,7 @@ function healerWorkerBudget(totalMs,now=Date.now,spawn=cp.spawnSync){
 }
 function run(){
  const [dir,site,root,presetRoot,mode,spec,decl,spell,seconds,positionArg,referenceArg,candidateArg,timingArg]=process.argv.slice(2);
- if(!["worker","ally-worker","policy-worker","gear-worker","weapon-worker","set-worker","accessory-worker","active-trinket-worker"].includes(mode)){
+ if(!["worker","ally-worker","policy-worker","pressure-worker","gear-worker","weapon-worker","set-worker","accessory-worker","active-trinket-worker"].includes(mode)){
   const budget=healerWorkerBudget(38*60*1000);
   const rows=[],failed=[];
   for(const [sid,talent,id] of cases){
@@ -486,6 +503,21 @@ function run(){
   }
   writeHealerEvidence(path.join(site,"healer-policy-probe.json"),JSON.stringify({format:"tomb-healer-policy-probe/1",commit:pin,build,scope:"one seed, 180s, fixed ally, 200 base damage per 2s swing, no buffs/consumes; experimental two-spell thresholds, not optimal rotation",rows:policyRows,failed:policyFailed},null,2)+"\n");
   console.log("Native healer policy probe",policyRows.length,"success",policyFailed.length,"failed");
+  // Keep the multi-pressure study separate from the fixed gear-admission baseline.
+  const pressureRows=[],pressureFailed=[];
+  for(const [sid,talent] of [["spec-13","DiscTalents"],["spec-14","HolyTalents"]])for(const baseDamage of priestPressureBands)for(const policy of Object.keys(healthPolicies)){
+   const key={spec:sid,policy,baseDamage,swingSeconds:2,plannedDuration:180};
+   if(!policyRows.some(x=>x.spec===sid&&x.policy===policy)){pressureFailed.push({...key,reason:"Fixed policy baseline unavailable"});continue;}
+   const result=budget.run(process.execPath,[__filename,dir,site,root,presetRoot,"pressure-worker",sid,talent,policy,"180",String(baseDamage)],{encoding:"utf8",timeout:45000,maxBuffer:2*1024*1024});
+   try{
+    if(result.status!==0)throw Error(result.error?.message||result.stderr||"Native pressure worker failed");
+    const data=JSON.parse(result.stdout.split("\n").find(x=>x.startsWith("PROBE_RESULT ")).slice(13));
+    if(data.baseDamage!==baseDamage||data.policy!==policy||!validPressureSamples(data.samples))throw Error("Mismatched pressure samples");
+    pressureRows.push({...key,samples:data.samples});
+   }catch(e){pressureFailed.push({...key,reason:String(e.message||e).slice(0,300)});}
+  }
+  writeHealerEvidence(path.join(site,"healer-pressure-probe.json"),JSON.stringify({format:"tomb-healer-pressure-probe/1",commit:pin,build,scope:"fixed preset equipment and receiver, 200/400/600 base damage per 2s swing, three seeds per policy, death distinct from failure; not raid benchmark or BiS",rows:pressureRows,failed:pressureFailed},null,2)+"\n");
+  console.log("Native healer pressure cases",pressureRows.length,"returned",pressureFailed.length,"failed");
   let stat=null,catalog=null;try{stat=JSON.parse(fs.readFileSync(path.join(site,"healer-stat-research.json"),"utf8"));catalog=JSON.parse(fs.readFileSync(path.join(site,"acquisition-admitted.json"),"utf8"));}catch(e){console.warn("Priest gear trial inputs unavailable",String(e.message).slice(0,180));}
   let researchCatalog=null;try{researchCatalog=JSON.parse(fs.readFileSync(path.join(site,"acquisition-native-research.json"),"utf8"));}catch(e){console.warn("Priest research gear trial inputs unavailable",String(e.message).slice(0,180));}
   // Preserve separate evidence envelopes; acquisition-pending research runs last.
@@ -637,7 +669,7 @@ function run(){
  const preset=fs.readFileSync(path.join(source,"presets.ts"),"utf8");
  const talents=preset.split("\n").find(x=>x.startsWith("export const "+decl+" ="))?.match(/talentsString: '([0-5-]+)'/)?.[1];assert.ok(talents);
  const equipment=JSON.parse(fs.readFileSync(path.join(source,"gear_sets/preraid.gear.json"),"utf8"));assert.equal(equipment.items.length,17);
- const weaponMode=mode==="weapon-worker",setMode=mode==="set-worker",activeMode=mode==="active-trinket-worker",accessoryMode=mode==="accessory-worker"||activeMode,gearMode=mode==="gear-worker"||weaponMode||setMode||accessoryMode,policyMode=mode==="policy-worker"||gearMode,spellId=Number(spell),plannedDuration=Number(seconds);
+ const weaponMode=mode==="weapon-worker",setMode=mode==="set-worker",activeMode=mode==="active-trinket-worker",accessoryMode=mode==="accessory-worker"||activeMode,gearMode=mode==="gear-worker"||weaponMode||setMode||accessoryMode,pressureMode=mode==="pressure-worker",policyMode=mode==="policy-worker"||pressureMode||gearMode,spellId=Number(spell),plannedDuration=Number(seconds);
  assert.ok(policyMode?Object.hasOwn(healthPolicies,spell):[10917,25314].includes(spellId));assert.ok(policyMode?plannedDuration===180:[30,180].includes(plannedDuration));
  const player={name:"Priest native probe",class:"ClassPriest",race:"RaceDwarf",talentsString:talents,equipment,healerPriest:{options:{classOptions:{armor:"NoArmor"},prayerOfMendingJumps:5,prayerOfMendingDelay:2.5,holyNovaHealTargets:5}},rotation:{type:"TypeAPL"}};
  const ally=mode==="ally-worker"||policyMode;
@@ -645,8 +677,10 @@ function run(){
  if(ally)assert.ok(receiverTalents);
  const receiver=ally?{...structuredClone(player),name:"Priest controlled receiver",talentsString:receiverTalents,rotation:{type:"TypeAPL"}}:null;
  if(ally)player.distanceFromTarget=20;
+ const baseDamage=pressureMode?Number(positionArg):200;
+ if(pressureMode&&!priestPressureBands.includes(baseDamage))throw Error("Unknown pressure scenario");
  const stats=Array(39).fill(0);stats[29]=50000;
- const req={raid:{parties:[{players:ally?[player,receiver]:[player]}],tanks:[{type:"Player",index:ally?1:0}]},encounter:{duration:plannedDuration,durationVariation:0,targets:[{name:"Controlled incoming damage",level:60,mobType:"MobTypeUnknown",stats,minBaseDamage:200,damageSpread:0,swingSpeed:2,tankIndex:0,canCrush:false,parryHaste:false}]},simOptions:{iterations:1,randomSeed:"1"},type:"SimTypeIndividual"};
+ const req={raid:{parties:[{players:ally?[player,receiver]:[player]}],tanks:[{type:"Player",index:ally?1:0}]},encounter:{duration:plannedDuration,durationVariation:0,targets:[{name:"Controlled incoming damage",level:60,mobType:"MobTypeUnknown",stats,minBaseDamage:baseDamage,damageSpread:0,swingSpeed:2,tankIndex:0,canCrush:false,parryHaste:false}]},simOptions:{iterations:1,randomSeed:"1"},type:"SimTypeIndividual"};
  globalThis.crypto ||= require("node:crypto").webcrypto;globalThis.performance ||= require("node:perf_hooks").performance;
  require(path.join(dir,"wasm_exec.js"));
  const timeout=setTimeout(()=>process.exit(1),35000);
@@ -661,6 +695,7 @@ function run(){
    if(dualActions&&enable)actor.rotation.priorityList.unshift(...dualTrinketOrder(dualActions,timingArg).map(x=>priestTrinketAction(x)));
    else if(activeAction&&enable)actor.rotation.priorityList.unshift(priestTrinketAction(activeAction,timingArg??"ready"));
    const result=parseProbeJson(globalThis.raidSimJson(JSON.stringify(request)),"RaidSim");
+   if(pressureMode)return priestPressureOutcome(result);
    let row=policyMode?extractPolicyProbe(result):ally?extractAllyProbe(result,spellId):extractProbe(result,spellId);
    if(gearMode&&!activeMode){const ids=priestAuraTrialIds(actor.equipment.items,auraPositions);row={...row,itemAuraEvidence:priestItemAuraEvidence(preflight,result,ids),linkedSpellAuraEvidence:priestLinkedSpellAuraEvidence(preflight,result,ids,actor.equipment.items,auraLinks)};}
    if(dualActions){const itemCastsBySlot=dualActions.map(x=>priestTrinketCasts(result,x));return {...row,itemCastsBySlot,itemCasts:itemCastsBySlot.reduce((a,b)=>a+b,0)};}
@@ -711,10 +746,17 @@ function run(){
    }
    if(dualMode&&!verifiedDualTrinketPairs(pairs,timingArg))throw Error("Native dual trinket cast evidence missing or unexpected");
    output={pairs,...(accessoryEvidence||{}),...(activeAction?{action:activeAction,timing:timingArg??"ready"}:{}),...(dualActions?{actions:dualActions}:{})};
+  }else if(pressureMode){
+   const samples=[];
+   for(const seed of gearSeeds){
+    try{const request=structuredClone(req);request.simOptions.randomSeed=String(seed);samples.push({seed,...measure(request)});}
+    catch(e){samples.push({seed,status:"failed",reason:String(e.message||e).slice(0,300)||"Unknown error"});}
+   }
+   output={baseDamage,policy:spell,samples};
   }else output=measure(req);
   console.log("PROBE_RESULT "+JSON.stringify(output));clearTimeout(timeout);process.exit(0);
  }catch(e){console.error(e);process.exit(1);}},0);
  (async()=>{const go=new Go();const {instance}=await WebAssembly.instantiate(fs.readFileSync(path.join(dir,"lib.wasm")),go.importObject);await go.run(instance);throw Error("WASM runtime ended");})().catch(e=>{console.error(e);process.exit(1);});
 }
 if(require.main===module)run();
-module.exports={extractProbe,extractSelfHealResources,selectProbeSpell,parseProbeJson,extractAllyProbe,healthPolicyRotation,extractPolicyProbe,priestGearProbePlan,priestGearProbePlans,runPriestGearAttempts,matchedPriestGear,priestWeaponCombatPlans,matchedPriestWeapons,priestSetCombatPlan,priestSetCombatPlans,matchedPriestSet,priestAccessoryPlan,priestAccessoryPlans,matchedPriestAccessories,healerWorkerBudget,selectActivePriestTrinket,priestTrinketAction,priestTrinketCasts,sameTrinketControl,dualTrinketOrder,verifiedDualTrinketPairs,priestItemAuraEvidence,priestLinkedSpellAuraEvidence,priestAuraTrialIds};
+module.exports={extractProbe,extractSelfHealResources,selectProbeSpell,parseProbeJson,extractAllyProbe,healthPolicyRotation,extractPolicyProbe,priestGearProbePlan,priestGearProbePlans,runPriestGearAttempts,matchedPriestGear,priestWeaponCombatPlans,matchedPriestWeapons,priestSetCombatPlan,priestSetCombatPlans,matchedPriestSet,priestAccessoryPlan,priestAccessoryPlans,matchedPriestAccessories,healerWorkerBudget,selectActivePriestTrinket,priestTrinketAction,priestTrinketCasts,sameTrinketControl,dualTrinketOrder,verifiedDualTrinketPairs,priestItemAuraEvidence,priestLinkedSpellAuraEvidence,priestAuraTrialIds,priestPressureOutcome,validPressureSamples};

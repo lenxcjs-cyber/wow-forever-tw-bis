@@ -1973,6 +1973,56 @@ function healerPolicyProbeView(parent,id){
   c.append(node("p","優先快速治療，再檢查強效治療；高於兩門檻時不主動治療。不含所有被動治療、吸收與其他技能，不進入BiS排名。","gt-stat-warning"));
  });
 }
+function validatedHealerPressureProbe(data,commit,build){
+ if(!data||data.format!=="tomb-healer-pressure-probe/1"||data.commit!==commit||data.build!==build||!Array.isArray(data.rows)||!Array.isArray(data.failed))return null;
+ const specs=["spec-13","spec-14"],policies=["55-85","70-90"],bands=[200,400,600],seen=new Set();
+ for(const [rows,ok] of [[data.rows,true],[data.failed,false]])for(const x of rows){
+  if(!x||!specs.includes(x.spec)||!policies.includes(x.policy)||!bands.includes(x.baseDamage)||x.swingSeconds!==2||x.plannedDuration!==180)return null;
+  const key=x.spec+":"+x.policy+":"+x.baseDamage;if(seen.has(key))return null;seen.add(key);
+  if(!ok){if(typeof x.reason!=="string"||!x.reason)return null;continue;}
+  if(!Array.isArray(x.samples)||x.samples.length!==3)return null;
+  for(const [i,p] of x.samples.entries()){
+   if(p?.seed!==i+1)return null;
+   if(p.status==="failed"){if(typeof p.reason!=="string"||!p.reason)return null;continue;}
+   if(!Number.isFinite(p.duration)||Math.abs(p.duration-180)>0.1||!Number.isFinite(p.dtps)||p.dtps<0)return null;
+   if(p.status==="death"){if(typeof p.healerDied!=="boolean"||typeof p.receiverDied!=="boolean"||!p.healerDied&&!p.receiverDied)return null;continue;}
+   if(p.status!=="survived")return null;
+   const row={...p,spec:x.spec,policy:x.policy,plannedDuration:180};
+   const failed=specs.flatMap(spec=>policies.map(policy=>({spec,policy,plannedDuration:180,reason:"not part of validation"}))).filter(z=>z.spec!==x.spec||z.policy!==x.policy);
+   if(!validatedHealerPolicyProbe({format:"tomb-healer-policy-probe/1",commit,build,rows:[row],failed},commit,build))return null;
+   if(p.receiverHealth!==null&&(!p.receiverHealth||![p.receiverHealth.gained,p.receiverHealth.lost,p.receiverHealth.netChange].every(Number.isFinite)||p.receiverHealth.lost<=0||p.receiverHealth.gained+1e-6<p.effectiveHealing||Math.abs(p.receiverHealth.gained-p.receiverHealth.lost-p.receiverHealth.netChange)>1e-6))return null;
+  }
+ }
+ return seen.size===12?data:null;
+}
+let healerPressureProbePromise=null;
+function healerPressureProbeView(parent,id){
+ const c=box(parent,"治療實戰｜不同承傷強度","固定60級目標、相同預設裝備與承傷者，每2秒基礎傷害200／400／600，180秒、兩種雙技能策略、三組種子。實際承傷由原生引擎計算，非副本首領數值。");
+ if(!healerPressureProbePromise)healerPressureProbePromise=fetch("healer-pressure-probe.json",{cache:"no-cache"}).then(r=>{if(!r.ok)throw Error("HTTP "+r.status);return r.json();}).catch(()=>null);
+ healerPressureProbePromise.then(raw=>{
+  if(!c.isConnected)return;
+  const data=validatedHealerPressureProbe(raw,combatPresetCommit,"1.60.1.71139");
+  if(!data){c.append(node("p","尚無可核對的多承傷情境資料。","gt-stat-warning"));return;}
+  for(const damage of [200,400,600]){
+   const d=node("details");d.append(node("summary","每2秒基礎傷害 "+damage));
+   const rows=data.rows.filter(x=>x.spec===id&&x.baseDamage===damage);
+   for(const x of rows){
+    const survived=x.samples.filter(p=>p.status==="survived"),dead=x.samples.filter(p=>p.status==="death"),failed=x.samples.filter(p=>p.status==="failed");
+    d.append(node("p",x.policy+"：存活且治療可核 "+survived.length+"／死亡 "+dead.length+"／試驗失敗 "+failed.length));
+    for(const p of dead)d.append(node("p","種子 "+p.seed+"：死亡（"+[p.healerDied?"治療者":null,p.receiverDied?"承傷者":null].filter(Boolean).join("、")+"），實際承傷／秒 "+p.dtps.toFixed(2),"gt-stat-warning"));
+    for(const p of failed)d.append(node("p","種子 "+p.seed+"：未完成｜"+p.reason,"gt-stat-warning"));
+    if(survived.length===3){const avg=k=>survived.reduce((n,p)=>n+p[k],0)/3;d.append(node("p","指定雙技能有效治療／秒 "+(avg("effectiveHealing")/180).toFixed(2)+"、實際承傷／秒 "+avg("dtps").toFixed(2)+"、法力淨消耗 "+avg("netManaUsed").toFixed(2)+"、缺魔秒數 "+avg("secondsOom").toFixed(2),"gt-muted"));}
+   }
+   for(const x of data.failed.filter(x=>x.spec===id&&x.baseDamage===damage))d.append(node("p",x.policy+"：未完成｜"+x.reason,"gt-stat-warning"));
+   if(rows.length===2&&rows.every(x=>x.samples.every(p=>p.status==="survived"))){
+    const wins=rows.filter(x=>rows.every(y=>x===y||x.samples.every((p,i)=>p.effectiveHealing>y.samples[i].effectiveHealing&&p.netManaUsed<=y.samples[i].netManaUsed&&p.secondsOom<=y.samples[i].secondsOom)));
+    d.append(node("p",wins.length===1?"本情境三組種子均有較高有效治療且法力淨消耗、缺魔時間不增："+wins[0].policy+"；僅限這兩種策略。":"兩種策略未呈現一致的治療與續航優勢。","gt-muted"));
+   }else d.append(node("p","未有兩策略完整存活結果，不做平均收益排名。","gt-stat-warning"));
+   c.append(d);
+  }
+  c.append(link("原生多承傷情境資料","healer-pressure-probe.json"));
+ });
+}
 function validatedHealerGearProbe(data,commit,build,research=false){
  if(!data||!(research?["tomb-healer-research-gear-probe/1","tomb-healer-research-gear-probe/2"].includes(data.format):["tomb-healer-gear-probe/1","tomb-healer-gear-probe/2","tomb-healer-gear-probe/3"].includes(data.format))||data.commit!==commit||data.build!==build||!Array.isArray(data.rows)||!Array.isArray(data.failed))return null;
  const seen=new Set(),v2=research||!data.format.endsWith("/1"),auraVersion=research?data.format.endsWith("/2"):data.format.endsWith("/3"),expected=new Set();
@@ -2491,6 +2541,7 @@ function healerNativeStatView(parent,id){
  healerCastProbeView(parent,id);
  healerAllyProbeView(parent,id);
  healerPolicyProbeView(parent,id);
+ healerPressureProbeView(parent,id);
  healerGearProbeView(parent,id);
  healerGearProbeView(parent,id,true);
  healerWeaponProbeView(parent,id);
