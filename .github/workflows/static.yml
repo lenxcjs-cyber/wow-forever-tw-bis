@@ -185,8 +185,9 @@ jobs:
           python3 scripts/build-ep-presets.py "$work/source" ep-presets.json 3b9c125a9b1387cd53ce2bb12969e0c6b54b813e || echo "::warning::Pinned EP snapshot unavailable"
           python3 scripts/build-bis-references.py "$work/source" bis-reference-sets.json || echo "::warning::Pinned BiS gear reference snapshot unavailable"
           python3 scripts/run-combat-presets.py "$cli" "$work/source" combat-presets.json
-      - name: Clear stale native engine readiness marker
-        run: rm -f native-engine/manifest.json
+      - name: Clear stale native engine readiness and healer evidence
+        run: |
+          rm -f native-engine/manifest.json healer-stat-research.json healer-cast-probe.json healer-ally-probe.json healer-policy-probe.json healer-gear-probe.json healer-research-gear-probe.json healer-weapon-probe.json healer-set-probe.json healer-accessory-probe.json
       - name: Install Go for in-site native browser engine
         id: wasm_go
         continue-on-error: true
@@ -214,6 +215,16 @@ jobs:
             sudo apt-get install -y protobuf-compiler
           fi
           bash scripts/build-browser-engine.sh . "$root"
+      - name: Run optional native healer research independently
+        id: healer_research
+        if: steps.native_wasm.outcome == 'success' && steps.native_presets.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 46
+        run: |
+          rc=0
+          bash scripts/run-healer-research.sh . "$RUNNER_TEMP/tomb-wasm-source" || rc=$?
+          rm -f healer-*-probe.json.partial
+          exit "$rc"
       - name: Run native guild set-versus-scatter threshold trials
         id: set_trials
         continue-on-error: true
@@ -274,6 +285,7 @@ jobs:
           PRESETS_OUTCOME: ${{ steps.native_presets.outcome }}
           GO_OUTCOME: ${{ steps.wasm_go.outcome }}
           WASM_OUTCOME: ${{ steps.native_wasm.outcome }}
+          HEALER_RESEARCH_OUTCOME: ${{ steps.healer_research.outcome }}
           SET_TRIALS_OUTCOME: ${{ steps.set_trials.outcome }}
         run: python3 scripts/build-site-status.py
       - name: Report verified browser-engine availability

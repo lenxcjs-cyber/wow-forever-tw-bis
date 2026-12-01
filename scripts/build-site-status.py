@@ -210,7 +210,7 @@ def build(root, commit, run_id, browser_smoke, stages=None):
     catalog_build = catalog_meta.get("client_build") if isinstance(catalog_meta, dict) else None
     engine_ok = verified_engine(root, engine, pinned)
     coverage = result_coverage(presets, sets, trials, pinned)
-    stages = {k: v for k, v in (stages or {}).items() if k in ("presets", "go", "wasm", "setTrials", "browser") and v in ("success", "failure", "skipped", "cancelled")}
+    stages = {k: v for k, v in (stages or {}).items() if k in ("presets", "go", "wasm", "healerResearch", "setTrials", "browser") and v in ("success", "failure", "skipped", "cancelled")}
     return {
         "format": "tomb-site-status/1",
         "commit": commit,
@@ -233,7 +233,7 @@ def build(root, commit, run_id, browser_smoke, stages=None):
 if __name__ == "__main__":
     root = Path(".")
     stage_env = {"presets": "PRESETS_OUTCOME", "go": "GO_OUTCOME", "wasm": "WASM_OUTCOME",
-                 "setTrials": "SET_TRIALS_OUTCOME", "browser": "BROWSER_SMOKE_OUTCOME"}
+                 "healerResearch": "HEALER_RESEARCH_OUTCOME", "setTrials": "SET_TRIALS_OUTCOME", "browser": "BROWSER_SMOKE_OUTCOME"}
     data = build(root, os.environ["GITHUB_SHA"], os.environ["GITHUB_RUN_ID"],
                  os.environ.get("BROWSER_SMOKE_OUTCOME") == "success",
                  {k: os.environ.get(v) for k, v in stage_env.items()})

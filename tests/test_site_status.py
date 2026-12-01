@@ -87,11 +87,11 @@ class BuildStatus(unittest.TestCase):
             put("set-effects.json", {"commit":PIN,"sets":[{"name":"A","bonuses":[{"pieces":2}]},{"name":"B","bonuses":[]},{"name":"C","bonuses":[{"pieces":2},{"pieces":2}]}]})
             trial = {"spec":"spec-1","cases":[{"pieces":0,"duration":60,"iterations":100,"metrics":{"dps":100}},{"pieces":2,"duration":60,"iterations":100,"metrics":{"dps":110}}]}
             put("set-trials.json", {"commit":PIN,"trials":[trial,{"spec":"spec-2","cases":[trial["cases"][0]]},{"spec":"spec-3","cases":trial["cases"]}],"finished":False})
-            d = status.build(root, SHA, "123", True, {"wasm":"skipped","browser":"success"})
+            d = status.build(root, SHA, "123", True, {"wasm":"skipped","browser":"success","healerResearch":"failure"})
             self.assertTrue(d["nativePresetsPresent"])
             self.assertTrue(d["setEffectsPresent"])
             self.assertEqual(d["coverage"], {"nativePresetCases":2,"nativePresetSpecs":2,"nativePresetsFinished":False,"setEffectEntries":1,"setTrialComparisons":1,"setTrialSpecs":1,"setTrialsFinished":False})
-            self.assertEqual(d["stages"], {"wasm":"skipped","browser":"success"})
+            self.assertEqual(d["stages"], {"wasm":"skipped","browser":"success","healerResearch":"failure"})
             put("combat-presets.json", {"commit":"wrong","cases":[case],"finished":True})
             self.assertEqual(status.build(root, SHA, "123", True)["coverage"]["nativePresetCases"], 0)
     def test_bis_progress_distinguishes_unknown_and_zero(self):

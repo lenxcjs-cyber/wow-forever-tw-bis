@@ -382,7 +382,7 @@ async function loadReleaseStatus(){
    add(releaseBody,node("p","原生案例："+coverage.nativePresetCases+" 筆／"+coverage.nativePresetSpecs+" 專精｜"+(coverage.nativePresetsFinished===true?"生成已結束":"生成未完成或未確認")),node("p","套裝效果："+coverage.setEffectEntries+" 組｜有基準及替代結果的套裝比較："+coverage.setTrialComparisons+" 組／"+coverage.setTrialSpecs+" 專精；不代表已證實BiS。","gt-muted"));
   }
   releaseBisProgress(releaseBody,d.bisProgress);
-  if(stages&&typeof stages==="object"){const labels={presets:"原生案例",go:"Go工具鏈",wasm:"WASM建置",setTrials:"套裝試驗",browser:"瀏覽器測試"},status={success:"成功",failure:"失敗",skipped:"跳過",cancelled:"取消"};for(const [k,label] of Object.entries(labels))if(Object.hasOwn(status,stages[k]))releaseBody.append(node("p",label+"："+status[stages[k]],"gt-muted"));}
+  if(stages&&typeof stages==="object"){const labels={presets:"原生案例",go:"Go工具鏈",wasm:"WASM建置",healerResearch:"治療研究流程（非完整BiS）",setTrials:"套裝試驗",browser:"瀏覽器測試"},status={success:"成功",failure:"失敗",skipped:"跳過",cancelled:"取消"};for(const [k,label] of Object.entries(labels))if(Object.hasOwn(status,stages[k]))releaseBody.append(node("p",label+"："+status[stages[k]],"gt-muted"));}
   add(releaseBody,link("查看此版提交","https://github.com/lenxcjs-cyber/wow-forever-tw-bis/commit/"+d.commit),node("p",""),link("查看此版建置與部署結果","https://github.com/lenxcjs-cyber/wow-forever-tw-bis/actions/runs/"+d.runId));
  }catch(e){releaseLoaded=false;releaseBody.replaceChildren(node("p","未取得可驗證的發布紀錄；收合後可重試。","gt-muted"),link("查看 GitHub 部署紀錄","https://github.com/lenxcjs-cyber/wow-forever-tw-bis/actions"));}
 }

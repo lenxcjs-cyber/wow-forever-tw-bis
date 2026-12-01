@@ -3200,7 +3200,13 @@ console.log("PASS: observed pinned quest source remains conservative about phase
  console.log("PASS: missing-engine quality and level audit never changes admission");
 }
 {
- const shell=fs.readFileSync(path.join(__dirname,"..","scripts","build-browser-engine.sh"),"utf8");
+ const engine=fs.readFileSync(path.join(__dirname,"..","scripts","build-browser-engine.sh"),"utf8");
+ const shell=fs.readFileSync(path.join(__dirname,"..","scripts","run-healer-research.sh"),"utf8");
+ const workflow=fs.readFileSync(path.join(__dirname,"..",".github","workflows","static.yml"),"utf8");
+ assert.ok(!engine.includes("healer-cast-probe.cjs"));
+ assert.ok(engine.includes("wasm-engine-smoke.cjs")&&engine.includes("native-engine/manifest.json"));
+ assert.ok(workflow.includes("id: healer_research")&&workflow.includes("timeout-minutes: 46")&&workflow.includes("HEALER_RESEARCH_OUTCOME"));
+ assert.ok(shell.includes("timeout --kill-after=10s 40m")&&shell.includes("hashlib.file_digest"));
  const probe=fs.readFileSync(path.join(__dirname,"..","scripts","healer-cast-probe.cjs"),"utf8");
  assert.ok(shell.includes('preset_root="$root/../wowsims-presets/source"'));
  assert.ok(shell.includes('"$site/scripts/healer-cast-probe.cjs" "$tmp" "$site" "$root" "$preset_root"'));

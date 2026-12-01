@@ -297,6 +297,10 @@ function healerEffectCoverage(gear,coverage,metadata){
  }
  return {commit:coverage.commit,missingEffectItemIds:[...itemIds].sort((a,b)=>a-b),missingEffectEnchantIds:[...enchantIds].sort((a,b)=>a-b),missingSetThresholds:known?[...counts].sort((a,b)=>a[0]-b[0]).flatMap(([setId,n])=>(coverage.sets[String(setId)]||[]).filter(threshold=>threshold<=n).sort((a,b)=>a-b).map(threshold=>({setId,threshold}))):null};
 }
+function writeHealerEvidence(file,contents){
+ const temporary=file+".partial";
+ fs.writeFileSync(temporary,contents);fs.renameSync(temporary,file);
+}
 function run(){
  const [dir,site,root,presetRoot,mode,spec,decl,spell,seconds,positionArg,referenceArg,candidateArg]=process.argv.slice(2);
  if(!["worker","ally-worker","policy-worker","gear-worker","weapon-worker","set-worker","accessory-worker"].includes(mode)){
@@ -317,7 +321,7 @@ function run(){
     }catch(e){const reason=String(e.message||e).replace(/\x1b\[[0-9;]*m/g,"").split("\n").filter(Boolean).find(l=>/Error:|Native evidence gate|ComputeStats|RaidSim|native JSON/.test(l))||String(e.message||e).slice(0,300);failed.push({...key,reason:reason.slice(0,300)});console.warn("Native healer probe failure:",sid,id,plannedDuration,reason.slice(0,300));}
    }
   }
-  fs.writeFileSync(path.join(site,"healer-cast-probe.json"),JSON.stringify({format:"tomb-healer-cast-probe/2",commit:pin,build,scope:"one iteration, 30s or 180s, self-target repeated single spell, no buffs or consumes; not raid HPS benchmark",rows,failed},null,2)+"\n");
+  writeHealerEvidence(path.join(site,"healer-cast-probe.json"),JSON.stringify({format:"tomb-healer-cast-probe/2",commit:pin,build,scope:"one iteration, 30s or 180s, self-target repeated single spell, no buffs or consumes; not raid HPS benchmark",rows,failed},null,2)+"\n");
   console.log("Native healer cast probe",rows.length,"success",failed.length,"failed");
   const allyRows=[],allyFailed=[];
   for(const [sid,talent,id] of cases){
@@ -334,7 +338,7 @@ function run(){
     allyRows.push({...key,...data});console.log("Native healer ally evidence:",JSON.stringify({...key,...data}));
    }catch(e){const reason=String(e.message||e).replace(/\x1b\[[0-9;]*m/g,"").split("\n").filter(Boolean).find(l=>/Error:|Native evidence gate|ComputeStats|RaidSim/.test(l))||String(e.message||e).slice(0,300);allyFailed.push({...key,reason:reason.slice(0,300)});console.warn("Native healer ally failure:",sid,id,reason.slice(0,300));}
   }
-  fs.writeFileSync(path.join(site,"healer-ally-probe.json"),JSON.stringify({format:"tomb-healer-ally-probe/1",commit:pin,build,scope:"one iteration, 180s, fixed separate Holy priest receiver, no buffs or consumes, one repeated healing spell; not raid HPS benchmark",rows:allyRows,failed:allyFailed},null,2)+"\n");
+  writeHealerEvidence(path.join(site,"healer-ally-probe.json"),JSON.stringify({format:"tomb-healer-ally-probe/1",commit:pin,build,scope:"one iteration, 180s, fixed separate Holy priest receiver, no buffs or consumes, one repeated healing spell; not raid HPS benchmark",rows:allyRows,failed:allyFailed},null,2)+"\n");
   console.log("Native healer ally probe",allyRows.length,"success",allyFailed.length,"failed");
   const policyRows=[],policyFailed=[];
   for(const [sid,talent] of [["spec-13","DiscTalents"],["spec-14","HolyTalents"]])for(const policy of Object.keys(healthPolicies)){
@@ -350,7 +354,7 @@ function run(){
     policyRows.push({...key,...data});console.log("Native healer policy evidence:",JSON.stringify({...key,...data}));
    }catch(e){const reason=String(e.message||e).split("\n").filter(Boolean).find(l=>/Error:|Native evidence gate|ComputeStats|RaidSim/.test(l))||String(e.message||e).slice(0,300);policyFailed.push({...key,reason:reason.slice(0,300)});console.warn("Native healer policy failure:",sid,policy,reason.slice(0,300));}
   }
-  fs.writeFileSync(path.join(site,"healer-policy-probe.json"),JSON.stringify({format:"tomb-healer-policy-probe/1",commit:pin,build,scope:"one seed, 180s, fixed ally, 200 base damage per 2s swing, no buffs/consumes; experimental two-spell thresholds, not optimal rotation",rows:policyRows,failed:policyFailed},null,2)+"\n");
+  writeHealerEvidence(path.join(site,"healer-policy-probe.json"),JSON.stringify({format:"tomb-healer-policy-probe/1",commit:pin,build,scope:"one seed, 180s, fixed ally, 200 base damage per 2s swing, no buffs/consumes; experimental two-spell thresholds, not optimal rotation",rows:policyRows,failed:policyFailed},null,2)+"\n");
   console.log("Native healer policy probe",policyRows.length,"success",policyFailed.length,"failed");
   let stat=null,catalog=null;try{stat=JSON.parse(fs.readFileSync(path.join(site,"healer-stat-research.json"),"utf8"));catalog=JSON.parse(fs.readFileSync(path.join(site,"acquisition-admitted.json"),"utf8"));}catch(e){console.warn("Priest gear trial inputs unavailable",String(e.message).slice(0,180));}
   let researchCatalog=null;try{researchCatalog=JSON.parse(fs.readFileSync(path.join(site,"acquisition-native-research.json"),"utf8"));}catch(e){console.warn("Priest research gear trial inputs unavailable",String(e.message).slice(0,180));}
@@ -377,7 +381,7 @@ function run(){
    else{gearFailed.push({...key,...outcome});console.warn(research?"Native healer research gear failure:":"Native healer gear failure:",sid,position,outcome.reason);}
    }
   }
-  fs.writeFileSync(path.join(site,research?"healer-research-gear-probe.json":"healer-gear-probe.json"),JSON.stringify({format:research?"tomb-healer-research-gear-probe/1":"tomb-healer-gear-probe/2",commit:pin,build,scope:research?"up to eight acquisition-pending measured slots per spec; not acquisition-admitted or BiS; fixed policy 70-90, 180s, seeds 1/2/3, both slot enchants removed":"up to four admitted measured slots per spec, matched single-slot research, fixed policy 70-90, 180s, seeds 1/2/3, fixed receiver, both slot enchants removed; not BiS",planning:gearPlanning,rows:gearRows,failed:gearFailed},null,2)+"\n");
+  writeHealerEvidence(path.join(site,research?"healer-research-gear-probe.json":"healer-gear-probe.json"),JSON.stringify({format:research?"tomb-healer-research-gear-probe/1":"tomb-healer-gear-probe/2",commit:pin,build,scope:research?"up to eight acquisition-pending measured slots per spec; not acquisition-admitted or BiS; fixed policy 70-90, 180s, seeds 1/2/3, both slot enchants removed":"up to four admitted measured slots per spec, matched single-slot research, fixed policy 70-90, 180s, seeds 1/2/3, fixed receiver, both slot enchants removed; not BiS",planning:gearPlanning,rows:gearRows,failed:gearFailed},null,2)+"\n");
   console.log(research?"Native healer research gear probe":"Native healer gear probe",gearRows.length,"success",gearFailed.length,"failed");
   }
   let meta=null;try{meta=JSON.parse(fs.readFileSync(path.join(dir,"items.json"),"utf8"));}catch(e){console.warn("Priest weapon metadata unavailable",String(e.message).slice(0,180));}
@@ -397,7 +401,7 @@ function run(){
     }catch(e){const reason=String(e.message||e).split("\n").filter(Boolean).find(l=>/Error:|Native evidence gate|ComputeStats|RaidSim/.test(l))||String(e.message||e).slice(0,300);weaponFailed.push({...key,...plan,reason:reason.slice(0,300)});console.warn("Native healer weapon failure:",sid,reason.slice(0,300));}
    }
   }
-  fs.writeFileSync(path.join(site,"healer-weapon-probe.json"),JSON.stringify({format:"tomb-healer-weapon-probe/1",commit:pin,build,scope:"first verified staff versus up to two verified main/offhand pairs per spec; 180s, three matched seeds, both weapon slots unenchanted; not BiS",planning:weaponPlanning,rows:weaponRows,failed:weaponFailed},null,2)+"\n");
+  writeHealerEvidence(path.join(site,"healer-weapon-probe.json"),JSON.stringify({format:"tomb-healer-weapon-probe/1",commit:pin,build,scope:"first verified staff versus up to two verified main/offhand pairs per spec; 180s, three matched seeds, both weapon slots unenchanted; not BiS",planning:weaponPlanning,rows:weaponRows,failed:weaponFailed},null,2)+"\n");
   console.log("Native healer weapon probe",weaponRows.length,"success",weaponFailed.length,"failed");
   const setRows=[],setFailed=[],setPlanning=[];
   for(const [sid,talent] of [["spec-13","DiscTalents"],["spec-14","HolyTalents"]]){
@@ -415,7 +419,7 @@ function run(){
    }catch(e){setFailed.push({...key,...plan,reason:String(e.message||e).slice(0,300)});}
    }
   }
-  fs.writeFileSync(path.join(site,"healer-set-probe.json"),JSON.stringify({format:"tomb-healer-set-probe/2",commit:pin,build,scope:"up to three admitted static-verified thresholds of one set per spec versus a shared zero-piece scatter layout; fixed policy 70-90, 180s, three matched seeds, all changed slots unenchanted; not BiS",planning:setPlanning,rows:setRows,failed:setFailed},null,2)+"\n");
+  writeHealerEvidence(path.join(site,"healer-set-probe.json"),JSON.stringify({format:"tomb-healer-set-probe/2",commit:pin,build,scope:"up to three admitted static-verified thresholds of one set per spec versus a shared zero-piece scatter layout; fixed policy 70-90, 180s, three matched seeds, all changed slots unenchanted; not BiS",planning:setPlanning,rows:setRows,failed:setFailed},null,2)+"\n");
   console.log("Native healer set probe",setRows.length,"success",setFailed.length,"failed");
   const accessoryRows=[],accessoryFailed=[],accessoryPlanning=[];
   let accessoryGear=null;try{accessoryGear=JSON.parse(fs.readFileSync(path.join(presetRoot,"ui/specs/priest/healer/gear_sets/preraid.gear.json"),"utf8"));}catch(e){console.warn("Accessory reference unavailable");}
@@ -435,7 +439,7 @@ function run(){
    }catch(e){accessoryFailed.push({...key,...plan,reason:String(e.message||e).slice(0,300)});}
    }
   }
-  fs.writeFileSync(path.join(site,"healer-accessory-probe.json"),JSON.stringify({format:"tomb-healer-accessory-probe/2",commit:pin,build,scope:"up to three admitted non-set pairs per accessory kind and spec versus a common preset reference; matched seeds 1/2/3, 180s, both slots unenchanted; no global ranking",planning:accessoryPlanning,rows:accessoryRows,failed:accessoryFailed},null,2)+"\n");
+  writeHealerEvidence(path.join(site,"healer-accessory-probe.json"),JSON.stringify({format:"tomb-healer-accessory-probe/2",commit:pin,build,scope:"up to three admitted non-set pairs per accessory kind and spec versus a common preset reference; matched seeds 1/2/3, 180s, both slots unenchanted; no global ranking",planning:accessoryPlanning,rows:accessoryRows,failed:accessoryFailed},null,2)+"\n");
   console.log("Native healer accessory probe",accessoryRows.length,"success",accessoryFailed.length,"failed");return;
  }
  assert.equal(cp.execFileSync("git",["-C",root,"rev-parse","HEAD"],{encoding:"utf8"}).trim(),pin);

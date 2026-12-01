@@ -32,20 +32,7 @@ if ! node "$site/scripts/audit-engine-admission.cjs" "$site/acquisition-admitted
 fi
 # Verify a real engine call before exposing the ready manifest.
 node "$site/tests/wasm-engine-smoke.cjs" "$tmp" "$site"
-# Both healer scripts must read the same UI checkout, not the sparse WASM checkout.
-preset_root="$root/../wowsims-presets/source"
-# Separate stat-only evidence; never block the verified DPS engine on a healer fixture.
-rm -f "$site/healer-stat-research.json"
-if ! node "$site/scripts/healer-stat-research.cjs" "$tmp" "$site" "$preset_root" "$root"; then
-  rm -f "$site/healer-stat-research.json"
-  echo "::warning::Healer native stat evidence unavailable."
-fi
-# Experimental self-heal diagnostics are isolated from static and DPS verification.
-rm -f "$site/healer-cast-probe.json" "$site/healer-ally-probe.json" "$site/healer-policy-probe.json" "$site/healer-gear-probe.json" "$site/healer-research-gear-probe.json" "$site/healer-weapon-probe.json" "$site/healer-set-probe.json" "$site/healer-accessory-probe.json"
-if ! node "$site/scripts/healer-cast-probe.cjs" "$tmp" "$site" "$root" "$preset_root"; then
-  rm -f "$site/healer-cast-probe.json"
-  echo "::warning::Healer native cast probe unavailable."
-fi
+# Publish the verified engine before optional healer research runs in a separate step.
 gzip -9 -n "$tmp/lib.wasm"
 python3 - "$tmp" "$commit" <<'PY'
 import hashlib,json,sys
