@@ -1,18 +1,48 @@
 {
   "format": 1,
-  "posts": [],
+  "posts": [
+    {
+      "identity": "us:2403040:17",
+      "key": "official-us:2403040:17",
+      "date": "2026-12-01",
+      "publishedAt": "2026-12-01T21:58:48.088Z",
+      "updatedAt": "2026-12-01T22:27:31.879Z",
+      "title": "官方新公告（繁中翻譯待處理）",
+      "author": "Kaivax",
+      "url": "https://us.forums.blizzard.com/en/wow/t/2403040/17",
+      "region": "US",
+      "translationStatus": "pending",
+      "sections": [
+        {
+          "category": "官方公告",
+          "title": "官方已發布",
+          "body": "已偵測到暴雪公告；繁中重點尚未完成，請先閱讀官方原文。"
+        }
+      ],
+      "revision": false,
+      "classMentions": [
+        "rogue",
+        "priest",
+        "shaman",
+        "mage",
+        "warlock",
+        "druid"
+      ]
+    }
+  ],
   "seen": {
     "us:2403040:14": "b5f6cdc0d46ad3b22c972701f647104d1911838bdc7cbba70f4fe74e5487bcad",
     "us:2403040:15": "1419c18d5e088426bf16ffcd560fd173129a3157249fa1bd1f2fc05345b0b512",
     "us:2403040:16": "e9c8669bb1259a61fa5f8915b2c17a70e64f7f56f05c1cd8da5e5f08263215e5",
     "us:2429007:1": "a22910bc88df8b009e443fafa9b0d7301de2a7d8f10e73baaa562d8f8e0e2059",
     "us:2429074:1": "c2c1b11f4e73276b7dcf9bb7b2b1ae20abc8fe58aab11e9667a71a398d5daa18",
-    "us:2426335:4": "89308b06426c142df6ce8ff46b5652ca4121535f7e59dbdd71987b713315dd92"
+    "us:2426335:4": "89308b06426c142df6ce8ff46b5652ca4121535f7e59dbdd71987b713315dd92",
+    "us:2403040:17": "6f6dc87b5646bef6c995ba7c244b1164a0b84fc09cce4fdf3a63a1108c3cf975"
   },
   "topics": {},
-  "lastPublished": null,
+  "lastPublished": "2026-12-01T23:46:29.446512+00:00",
   "lastCheck": {
-    "at": "2026-12-01T05:05:51.090759+00:00",
+    "at": "2026-12-01T23:46:29.446439+00:00",
     "status": "ok",
     "regions": {
       "us": {
