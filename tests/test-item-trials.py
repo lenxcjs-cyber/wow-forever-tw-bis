@@ -359,6 +359,40 @@ class Trials(unittest.TestCase):
         meta["setIds"]["1"]=99
         self.assertEqual(m.accessory_pair_plans(req,"spec-1",pool,meta),[])
 
+    def test_measured_accessory_pairs_are_atomic_and_profile_admitted(self):
+        gear=[{} for _ in range(17)];gear[10]={"id":1,"enchant":7};gear[11]={"id":2,"enchant":8}
+        req={"raid":{"parties":[{"players":[{"equipment":{"items":gear},"rotation":{"type":"TypeAPL"}}]}]}}
+        index={str(i):[11,0,0,0,0,60] for i in range(1,7)}
+        meta={"items":index,"setIds":{i:0 for i in index},"baselineItems":{i:["Ring "+i,60,3,""] for i in index}}
+        def item(i,budget=True):
+            return {"id":i,"item_class":"Armor","slot":"Finger","subclass":"Miscellaneous","source_summary":"fixture","allowedSpecs":["spec-1"],"budgetAdmitted":budget}
+        formal=[item(i,i!=4) for i in range(1,7)]
+        def arm(v):
+            return {"duration":180,"iterations":1000,"metrics":{"dps":v,"dpsStdev":1},"missingEffectItemIds":[],"missingEffectEnchantIds":[],"missingSetThresholds":[]}
+        def row(a,b,h=120):
+            return {"spec":"spec-1","accessoryPair":"Finger","accessoryReferenceOnly":False,
+                    "changes":[{"position":j,"slot":"Finger","controlId":x,"variantId":y} for j,(x,y) in enumerate(zip(a,b),10)],
+                    "control":arm(100),"variant":arm(h)}
+        r=row((1,2),(3,4))
+        def draft(rows,pool=formal):
+            return m.admitted_seed(req,"spec-1",pool,meta,accessory_rows=rows)
+        self.assertEqual(m.measured_accessory_layout(r,"spec-1",10),((3,4),(1,2)))
+        self.assertEqual(m.measured_accessory_layout(row((1,2),(3,4),80),"spec-1",10),((1,2),(3,4)))
+        result=draft([r])
+        self.assertEqual([(x["id"],x["status"]) for x in result["slots"]],[(3,"local-winner"),(4,"local-winner")])
+        self.assertEqual([x["id"] for x in m.budget_seed(req,"spec-1",formal,meta,accessory_rows=[r])["slots"]],[1,2])
+        self.assertEqual([x["id"] for x in draft([r,row((1,2),(5,6))])["slots"]],[1,2])
+        self.assertEqual([x["id"] for x in draft([row((3,4),(5,6))])["slots"]],[1,2])
+        self.assertEqual([x["id"] for x in draft([row((1,2),(2,1))])["slots"]],[1,2])
+        self.assertEqual([x["id"] for x in draft([row((1,2),(3,3))])["slots"]],[1,2])
+        self.assertEqual([x["id"] for x in draft([{**r,"accessoryReferenceOnly":True}])["slots"]],[1,2])
+        self.assertEqual([x["id"] for x in draft([{**r,"variant":{**arm(120),"missingEffectItemIds":[4]}}])["slots"]],[1,2])
+        self.assertEqual([x["id"] for x in draft([row((1,2),(3,4),100)])["slots"]],[1,2])
+        a,b=m.seed_comparison_requests(req,result)
+        self.assertEqual(m.sets.player(a)["equipment"]["items"][10:12],[{"id":1},{"id":2}])
+        self.assertEqual(m.sets.player(b)["equipment"]["items"][10:12],[{"id":3},{"id":4}])
+        self.assertEqual(gear[10:12],[{"id":1,"enchant":7},{"id":2,"enchant":8}])
+
     def test_combination_same_context_and_no_duplicate(self):
         gear=[{} for _ in range(17)];gear[0]={"id":1};gear[2]={"id":2};gear[3]={"id":9}
         req={"raid":{"parties":[{"players":[{"equipment":{"items":gear},"rotation":{"type":"TypeAPL"}}]}]}}
