@@ -370,6 +370,38 @@ function priestItemAuraEvidence(preflight,result,ids){
   return {itemId,status:auras.every(x=>x.status==="observed")?"observed":"partial",auras};
  });
 }
+// Database spell links are a secondary evidence tier, not source-code attribution.
+function priestLinkedSpellAuraEvidence(preflight,result,ids,equipment,links){
+ const metadata=preflight?.raidStats?.parties?.[0]?.players?.[0]?.metadata?.auras;
+ const actors=result?.raidMetrics?.parties?.flatMap(p=>p.players||[]).filter(p=>p.name==="Priest native probe");
+ const metrics=actors?.length===1?actors[0].auras:null,duration=result?.avgIterationDuration;
+ const validId=n=>Number.isSafeInteger(n)&&n>0&&n<=2147483647;
+ const available=links&&typeof links==="object"&&!Array.isArray(links)&&Array.isArray(equipment)&&Array.isArray(metadata)&&Array.isArray(metrics)&&result?.iterationsDone===1&&Number.isFinite(duration)&&duration>0;
+ const equipped=Array.isArray(equipment)?equipment.map(x=>Number(x?.id??0)).filter(validId):[];
+ const validList=a=>Array.isArray(a)&&a.every(validId)&&new Set(a).size===a.length;
+ const mappingOk=available&&equipped.every(id=>links[id]===undefined||validList(links[id]));
+ return ids.map(itemId=>{
+  if(!mappingOk||!equipped.includes(itemId))return {itemId,status:"unavailable",spells:[]};
+  const mapped=links[itemId]||[];
+  if(!mapped.length)return {itemId,status:"no-db-link",spells:[]};
+  const spells=mapped.slice().sort((a,b)=>a-b).map(spellId=>{
+   if(equipped.some(id=>id!==itemId&&(links[id]||[]).includes(spellId)))return {spellId,status:"shared-equipped-link",auras:[]};
+   const known=metadata.filter(x=>x?.id?.spellId===spellId),observed=metrics.filter(x=>x?.id?.spellId===spellId);
+   const key=x=>x.id.tag??0,valid=x=>Number.isSafeInteger(key(x))&&!x.id.itemId&&!x.id.otherId;
+   if(!known.length)return {spellId,status:observed.length?"unreconciled":"not-registered",auras:[]};
+   if(![...known,...observed].every(valid)||new Set(known.map(key)).size!==known.length||new Set(observed.map(key)).size!==observed.length||observed.some(x=>!known.some(y=>key(y)===key(x))))return {spellId,status:"unreconciled",auras:[]};
+   const auras=known.map(x=>{
+    const tag=key(x),m=observed.find(y=>key(y)===tag);
+    if(!m)return {tag,status:"missing-metric",activations:null,uptimeSeconds:null};
+    const activations=m.procsAvg===undefined?0:m.procsAvg,uptimeSeconds=m.uptimeSecondsAvg===undefined?0:m.uptimeSecondsAvg;
+    if(!Number.isSafeInteger(activations)||activations<0||!Number.isFinite(uptimeSeconds)||uptimeSeconds<0||uptimeSeconds>duration+1e-6)return {tag,status:"invalid-metric",activations:null,uptimeSeconds:null};
+    return {tag,status:"observed",activations,uptimeSeconds};
+   }).sort((a,b)=>a.tag-b.tag);
+   return {spellId,status:auras.every(a=>a.status==="observed")?"observed":"partial",auras};
+  });
+  return {itemId,status:spells.every(x=>x.status==="observed")?"observed":"partial",spells};
+ });
+}
 function healerWorkerBudget(totalMs,now=Date.now,spawn=cp.spawnSync){
  if(!Number.isSafeInteger(totalMs)||totalMs<=0)throw Error("Invalid healer worker budget");
  const deadline=now()+totalMs;
@@ -532,7 +564,7 @@ function run(){
    }catch(e){accessoryFailed.push({...key,...plan,reason:String(e.message||e).slice(0,300)});}
    }
   }
-  writeHealerEvidence(path.join(site,"healer-accessory-probe.json"),JSON.stringify({format:"tomb-healer-accessory-probe/3",commit:pin,build,scope:"exact wearer item-ID aura evidence; up to three admitted non-set pairs per accessory kind and spec versus a common preset reference; matched seeds 1/2/3, 180s, both slots unenchanted; no global ranking",planning:accessoryPlanning,rows:accessoryRows,failed:accessoryFailed},null,2)+"\n");
+  writeHealerEvidence(path.join(site,"healer-accessory-probe.json"),JSON.stringify({format:"tomb-healer-accessory-probe/4",commit:pin,build,scope:"exact wearer item-ID aura and secondary database spell-link evidence; up to three admitted non-set pairs per accessory kind and spec versus a common preset reference; matched seeds 1/2/3, 180s, both slots unenchanted; no global ranking",planning:accessoryPlanning,rows:accessoryRows,failed:accessoryFailed},null,2)+"\n");
   console.log("Native healer accessory probe",accessoryRows.length,"success",accessoryFailed.length,"failed");
   const activeRows=[],activeFailed=[],activePlanning=[];
   for(const [sid,talent] of [["spec-13","DiscTalents"],["spec-14","HolyTalents"]]){
@@ -614,6 +646,7 @@ function run(){
  const timeout=setTimeout(()=>process.exit(1),35000);
  globalThis.wasmready=()=>setTimeout(()=>{try{
   const dualMode=activeMode&&dualTrinketPolicies.includes(timingArg);
+  let auraLinks=null;if(accessoryMode&&!activeMode){try{auraLinks=JSON.parse(fs.readFileSync(path.join(dir,"items.json"),"utf8")).itemAuraLinks??null;}catch(e){}}
   const measure=(request,activeAction=null,enable=false,dualActions=null)=>{
    const actor=request.raid.parties[0].players[0];
    actor.rotation={type:"TypeAPL"};
@@ -623,7 +656,7 @@ function run(){
    else if(activeAction&&enable)actor.rotation.priorityList.unshift(priestTrinketAction(activeAction,timingArg??"ready"));
    const result=parseProbeJson(globalThis.raidSimJson(JSON.stringify(request)),"RaidSim");
    let row=policyMode?extractPolicyProbe(result):ally?extractAllyProbe(result,spellId):extractProbe(result,spellId);
-   if(accessoryMode&&!activeMode){const start=positionArg==="Finger"?10:12;row={...row,itemAuraEvidence:priestItemAuraEvidence(preflight,result,actor.equipment.items.slice(start,start+2).map(x=>x.id))};}
+   if(accessoryMode&&!activeMode){const start=positionArg==="Finger"?10:12,ids=actor.equipment.items.slice(start,start+2).map(x=>x.id);row={...row,itemAuraEvidence:priestItemAuraEvidence(preflight,result,ids),linkedSpellAuraEvidence:priestLinkedSpellAuraEvidence(preflight,result,ids,actor.equipment.items,auraLinks)};}
    if(dualActions){const itemCastsBySlot=dualActions.map(x=>priestTrinketCasts(result,x));return {...row,itemCastsBySlot,itemCasts:itemCastsBySlot.reduce((a,b)=>a+b,0)};}
    return activeAction?{...row,itemCasts:priestTrinketCasts(result,activeAction)}:row;
   };
@@ -673,4 +706,4 @@ function run(){
  (async()=>{const go=new Go();const {instance}=await WebAssembly.instantiate(fs.readFileSync(path.join(dir,"lib.wasm")),go.importObject);await go.run(instance);throw Error("WASM runtime ended");})().catch(e=>{console.error(e);process.exit(1);});
 }
 if(require.main===module)run();
-module.exports={extractProbe,extractSelfHealResources,selectProbeSpell,parseProbeJson,extractAllyProbe,healthPolicyRotation,extractPolicyProbe,priestGearProbePlan,priestGearProbePlans,runPriestGearAttempts,matchedPriestGear,priestWeaponCombatPlans,matchedPriestWeapons,priestSetCombatPlan,priestSetCombatPlans,matchedPriestSet,priestAccessoryPlan,priestAccessoryPlans,matchedPriestAccessories,healerWorkerBudget,selectActivePriestTrinket,priestTrinketAction,priestTrinketCasts,sameTrinketControl,dualTrinketOrder,verifiedDualTrinketPairs,priestItemAuraEvidence};
+module.exports={extractProbe,extractSelfHealResources,selectProbeSpell,parseProbeJson,extractAllyProbe,healthPolicyRotation,extractPolicyProbe,priestGearProbePlan,priestGearProbePlans,runPriestGearAttempts,matchedPriestGear,priestWeaponCombatPlans,matchedPriestWeapons,priestSetCombatPlan,priestSetCombatPlans,matchedPriestSet,priestAccessoryPlan,priestAccessoryPlans,matchedPriestAccessories,healerWorkerBudget,selectActivePriestTrinket,priestTrinketAction,priestTrinketCasts,sameTrinketControl,dualTrinketOrder,verifiedDualTrinketPairs,priestItemAuraEvidence,priestLinkedSpellAuraEvidence};

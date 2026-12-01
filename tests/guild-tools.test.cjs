@@ -3593,3 +3593,25 @@ console.log("PASS: observed pinned quest source remains conservative about phase
  assert.equal(validate([evidence[0],{...evidence[1],auras:[{tag:0,status:"missing-metric",activations:0,uptimeSeconds:0}]}],[100,101],180),false);
  console.log("PASS: exact wearer item aura attribution, zero vs missing metrics, uptime bounds");
 }
+
+{
+ const {priestLinkedSpellAuraEvidence}=require("../scripts/healer-cast-probe.cjs");
+ const pf=auras=>({raidStats:{parties:[{players:[{metadata:{auras}}]}]}});
+ const r=auras=>({iterationsDone:1,avgIterationDuration:180,raidMetrics:{parties:[{players:[{name:"Priest native probe",auras}]}]}});
+ const spell=spellId=>({id:{spellId}});
+ const gear=[{id:100},{id:101},{id:200}],links={100:[500,501],101:[502],200:[501]};
+ const p=pf([spell(500),spell(501)]),result=r([{...spell(500),procsAvg:2,uptimeSecondsAvg:30},spell(501)]);
+ const evidence=priestLinkedSpellAuraEvidence(p,result,[100,101],gear,links);
+ assert.deepEqual(evidence,[{itemId:100,status:"partial",spells:[{spellId:500,status:"observed",auras:[{tag:0,status:"observed",activations:2,uptimeSeconds:30}]},{spellId:501,status:"shared-equipped-link",auras:[]}]},{itemId:101,status:"partial",spells:[{spellId:502,status:"not-registered",auras:[]}]}]);
+ assert.equal(priestLinkedSpellAuraEvidence(p,result,[100],gear,null)[0].status,"unavailable");
+ assert.equal(priestLinkedSpellAuraEvidence(p,result,[100],gear,{100:[500,500]})[0].status,"unavailable");
+ assert.equal(priestLinkedSpellAuraEvidence(p,result,[100],gear,{})[0].status,"no-db-link");
+ assert.equal(priestLinkedSpellAuraEvidence(p,r([]),[100],gear,{100:[500]})[0].spells[0].auras[0].status,"missing-metric");
+ assert.equal(priestLinkedSpellAuraEvidence(p,r([spell(500)]),[100],gear,{100:[500]})[0].spells[0].auras[0].activations,0);
+ const validate=new Function(section("function validPriestItemAuraEvidence(","function healerItemAuraEvidenceView(")+section("function validPriestLinkedSpellAuraEvidence(","function healerLinkedSpellAuraView(")+";return validPriestLinkedSpellAuraEvidence;")();
+ assert.equal(validate(evidence,[100,101],180),true);
+ assert.equal(validate(evidence,[101,100],180),false);
+ assert.equal(validate([{...evidence[0],status:"observed"},evidence[1]],[100,101],180),false);
+ assert.equal(validate([{...evidence[0],spells:[{...evidence[0].spells[1],auras:[{tag:0}]}]},evidence[1]],[100,101],180),false);
+ console.log("PASS: pinned database spell aura links, shared ownership and zero/missing distinction");
+}
