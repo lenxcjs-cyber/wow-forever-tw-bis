@@ -4149,3 +4149,31 @@ console.log("PASS: observed pinned quest source remains conservative about phase
  assert.equal(verifiedSetEnchantTrial({...row,ablationTrials:[]},t,e),false);
  console.log("PASS: set-component enchant interaction preserves exact enchanted items and matched reversion controls");
 }
+
+{
+ const {priestReplacementEnchantPlans,priestAdditionalEnchantGroups}=require("../scripts/healer-cast-probe.cjs");
+ const pin="3b9c125a9b1387cd53ce2bb12969e0c6b54b813e";
+ const original={items:Array.from({length:17},(_,i)=>({id:i+1}))};
+ original.items[2].enchant=202;
+ const plan={referenceIds:original.items.map(x=>x.id),candidateIds:original.items.map(x=>x.id),commonStrippedPositions:[0,2,4,5,14],variant:structuredClone(original)};
+ for(const [pos,id] of [[0,101],[2,103],[4,105],[14,115]]){plan.candidateIds[pos]=id;plan.variant.items[pos]={id};}
+ const rec=type=>({type,name:"Healing Power",extraTypes:[],classes:[5],enchantType:0,requiredProfession:0,phase:1,sourceCount:1});
+ const items=Object.fromEntries([...original.items,...plan.variant.items].map(x=>[x.id,[1,0,0,0,0,60]]));items[103]=[3,0,0,0,0,60];items[105]=[5,0,0,0,0,60];
+ const enchantRecords={"201":[rec(1)],"202":[rec(3)],"203":[rec(3)],"204":[rec(5)],"205":[rec(5)],"206":[rec(5)],"207":[rec(6)]};
+ const meta={metadataVersion:2,items,enchants:Object.fromEntries(Object.keys(enchantRecords).map(x=>[x,true])),enchantRecords,setIds:Object.fromEntries(Object.keys(items).map(x=>[x,0])),baselineItems:Object.fromEntries(Object.keys(items).map(x=>[x,[0,0,0,""]]))};
+ const coverage={commit:pin,enchants:new Set(),items:new Set(),sets:{}};
+ const primary=priestReplacementEnchantPlans(plan,original,meta,coverage);
+ assert.deepEqual(primary.map(x=>x.enchant.enchantId),[202,203]);
+ const groups=priestAdditionalEnchantGroups(plan,original,meta,coverage);
+ assert.deepEqual(groups.map(g=>g.position),[0,4]);
+ assert.deepEqual(groups.map(g=>g.plans.map(p=>p.enchant.enchantId)),[[201],[204,205]]);
+ assert.deepEqual(groups[1].plans[0].variant.items[4],{id:105,enchant:204});
+ assert.deepEqual(groups[1].plans[0].variant.items[2],{id:103});
+ assert.deepEqual(groups[1].plans[0].control,plan.variant);
+ assert.deepEqual(plan.variant.items[4],{id:105});
+ assert.deepEqual(priestReplacementEnchantPlans(plan,original,meta,coverage,"armor",5),[]);
+ assert.deepEqual(priestReplacementEnchantPlans(plan,original,meta,coverage,"armor",14),[]);
+ assert.deepEqual(priestAdditionalEnchantGroups(plan,original,meta,{...coverage,enchants:new Set([201,204,205,206])}),[]);
+ assert.deepEqual(priestAdditionalEnchantGroups(plan,original,meta,null),[]);
+ console.log("PASS: additional priest enchant slot inventory, bounded candidates and unchanged primary sample");
+}
