@@ -685,6 +685,18 @@ function verifiedCombinedEnchantTrial(row,trial,expected){
  if(!expected||JSON.stringify(trial?.enchants)!==JSON.stringify(expected.enchants))return false;
  return verifiedRetainedEnchantTrial(row,{...trial,enchant:expected.enchants[0]},{...expected,enchant:expected.enchants[0]});
 }
+// Four cells: no sampled enchants / both sampled enchants, each with the
+// same single item action disabled / ready-first. The two no-use controls
+// must match their earlier full-layout simulations seed by seed.
+function verifiedEnchantActivationTrial(row,trial,expected){
+ const combined=row?.combinedEnchantTrial,base=row?.activeTrial;
+ const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+ if(!expected||combined?.status!=="measured"||base?.status!=="measured"||trial?.timing!=="ready"||!verifiedCombinedEnchantTrial(row,combined,expected)||!verifiedJointTrinketTrial(row,base)||!same(trial.enchants,expected.enchants)||!same(trial.action,base.action)||!same(trial.controlEffectCoverage,expected.candidateEffectCoverage)||!same(trial.candidateEffectCoverage,expected.candidateEffectCoverage))return false;
+ if(!verifiedJointTrinketTrial({...row,pairs:combined.pairs},trial))return false;
+ return [base,trial].every(t=>t.pairs.every(p=>["control","variant"].every(a=>{
+  const x=p[a];return ["effectiveHealing","overhealing","secondsOom","dtps"].every(k=>Number.isFinite(x[k])&&x[k]>=0)&&x.secondsOom<=180&&Number.isFinite(x.netManaUsed);
+ })));
+}
 function slimPriestJointAblation(a){const {control,variant,...out}=a;return out;}
 function verifiedJointAblation(row,trial,expected){
  if(!trial||!expected||JSON.stringify(trial.ablation)!==JSON.stringify(slimPriestJointAblation(expected))||!Array.isArray(row?.pairs)||row.pairs.length!==3||!Array.isArray(trial.pairs)||trial.pairs.length!==3)return false;
@@ -1083,6 +1095,26 @@ function run(){
    publishJoint();
   }
   publishJoint();
+  // Use the exact same previously measured item action. The enchanted arm
+  // has its own no-use control; do not compare different gear or add deltas.
+  for(const row of jointRows){
+   const combined=row.combinedEnchantTrial;
+   if(combined?.status!=="measured"||row.activeTrial?.status!=="measured"){row.enchantActivationTrial={status:"not-run",reason:"Combined enchant and unenchanted activation controls required"};continue;}
+   const plan=priestJointComparablePlans(row.spec,accessoryGear,catalog,meta,jointEvidence).find(x=>x.profile===row.profile);
+   const [armor,weapon]=combined.enchants.map(e=>e.enchantId);
+   const expected=priestCombinedEnchantPlan(plan,accessoryGear,meta,enchantCoverage,armor,weapon);
+   if(!expected||!verifiedCombinedEnchantTrial(row,combined,expected)||!verifiedJointTrinketTrial(row,row.activeTrial)||[12,13].some(i=>row.plan.retainedUnverified.includes(i)||!row.plan.candidateIds[i])){row.enchantActivationTrial={status:"not-run",reason:"Exact joint enchant or admitted trinket evidence unavailable"};continue;}
+   const talent=row.spec==="spec-13"?"DiscTalents":"HolyTalents";
+   const result=budget.run(process.execPath,[__filename,dir,site,root,presetRoot,"joint-worker",row.spec,talent,row.policy,"180",row.profile,"combined-enchant-active",String(armor),String(weapon)],{encoding:"utf8",timeout:45000,maxBuffer:2*1024*1024});
+   try{
+    if(result.status!==0)throw Error(result.error?.message||result.stderr||"Native enchanted activation worker failed");
+    const data=JSON.parse(result.stdout.split("\n").find(x=>x.startsWith("PROBE_RESULT ")).slice(13));
+    if(JSON.stringify(data.plan)!==JSON.stringify(row.plan)||!verifiedEnchantActivationTrial(row,data,expected))throw Error("Enchanted activation identity, coverage, casts or no-use control mismatch");
+    row.enchantActivationTrial={status:"measured",enchants:data.enchants,action:data.action,timing:data.timing,pairs:data.pairs,controlEffectCoverage:data.controlEffectCoverage,candidateEffectCoverage:data.candidateEffectCoverage};
+   }catch(e){row.enchantActivationTrial={status:"failed",reason:String(e.message||e).slice(0,300)||"Unknown error"};}
+   publishJoint();
+  }
+  publishJoint();
   runGearResearch(true);
   if(budget.limited){console.warn("Healer research time budget exhausted; all scheduled rows accounted for, some workers not completed.");process.exitCode=1;}
   return;
@@ -1093,7 +1125,7 @@ function run(){
  const preset=fs.readFileSync(path.join(source,"presets.ts"),"utf8");
  const talents=preset.split("\n").find(x=>x.startsWith("export const "+decl+" ="))?.match(/talentsString: '([0-5-]+)'/)?.[1];assert.ok(talents);
  const equipment=JSON.parse(fs.readFileSync(path.join(source,"gear_sets/preraid.gear.json"),"utf8"));assert.equal(equipment.items.length,17);
- const weaponMode=mode==="weapon-worker",setMode=mode==="set-worker",activeMode=mode==="active-trinket-worker",accessoryMode=mode==="accessory-worker"||activeMode,jointMode=mode==="joint-worker",jointActive=jointMode&&referenceArg==="active",gearMode=mode==="gear-worker"||weaponMode||setMode||accessoryMode||jointMode,pressureMode=mode==="pressure-worker",policyMode=mode==="policy-worker"||pressureMode||gearMode,spellId=Number(spell),plannedDuration=Number(seconds);
+ const weaponMode=mode==="weapon-worker",setMode=mode==="set-worker",activeMode=mode==="active-trinket-worker",accessoryMode=mode==="accessory-worker"||activeMode,jointMode=mode==="joint-worker",combinedActive=jointMode&&referenceArg==="combined-enchant-active",jointActive=jointMode&&(referenceArg==="active"||combinedActive),gearMode=mode==="gear-worker"||weaponMode||setMode||accessoryMode||jointMode,pressureMode=mode==="pressure-worker",policyMode=mode==="policy-worker"||pressureMode||gearMode,spellId=Number(spell),plannedDuration=Number(seconds);
  assert.ok(policyMode?Object.hasOwn(healthPolicies,spell):[10917,25314].includes(spellId));assert.ok(policyMode?plannedDuration===180:[30,180].includes(plannedDuration));
  const player={name:"Priest native probe",class:"ClassPriest",race:"RaceDwarf",talentsString:talents,equipment,healerPriest:{options:{classOptions:{armor:"NoArmor"},prayerOfMendingJumps:5,prayerOfMendingDelay:2.5,holyNovaHealTargets:5}},rotation:{type:"TypeAPL"}};
  const ally=mode==="ally-worker"||policyMode;
@@ -1109,7 +1141,8 @@ function run(){
  require(path.join(dir,"wasm_exec.js"));
  const timeout=setTimeout(()=>process.exit(1),35000);
  globalThis.wasmready=()=>setTimeout(()=>{try{
-  const dualMode=(activeMode||jointActive)&&dualTrinketPolicies.includes(timingArg);
+  const activationTiming=combinedActive?"ready":timingArg;
+  const dualMode=(activeMode||jointActive)&&dualTrinketPolicies.includes(activationTiming);
   let auraLinks=null,auraPositions=[];if(gearMode&&!activeMode){try{auraLinks=JSON.parse(fs.readFileSync(path.join(dir,"items.json"),"utf8")).itemAuraLinks??null;}catch(e){}}
   const measure=(request,activeAction=null,enable=false,dualActions=null)=>{
    const actor=request.raid.parties[0].players[0];
@@ -1117,7 +1150,7 @@ function run(){
    const preflight=parseProbeJson(globalThis.computeStatsJson(JSON.stringify({raid:request.raid,encounter:request.encounter,skipRotation:true})),"ComputeStats");
    actor.rotation.priorityList=policyMode?healthPolicyRotation(preflight,spell):[{action:{castFriendlySpell:{spellId:selectProbeSpell(preflight,spellId),target:ally?{type:"Player",index:1}:{type:"Self"}}}}];
    if(dualActions&&enable)actor.rotation.priorityList.unshift(...dualTrinketOrder(dualActions,timingArg).map(x=>priestTrinketAction(x)));
-   else if(activeAction&&enable)actor.rotation.priorityList.unshift(priestTrinketAction(activeAction,timingArg??"ready"));
+   else if(activeAction&&enable)actor.rotation.priorityList.unshift(priestTrinketAction(activeAction,activationTiming??"ready"));
    const result=parseProbeJson(globalThis.raidSimJson(JSON.stringify(request)),"RaidSim");
    if(pressureMode)return priestPressureOutcome(result);
    let row=policyMode?extractPolicyProbe(result):ally?extractAllyProbe(result,spellId):extractProbe(result,spellId);
@@ -1139,8 +1172,8 @@ function run(){
     if(alternative)arms={control:alternative.control,variant:alternative.variant};
     let coverage=null;try{coverage=parseHealerEffectCoverage(read(path.join(site,"engine-effect-coverage.json")),pin);}catch(e){}
     const enchantPlan=referenceArg==="enchant"?priestRetainedEnchantPlan(plan,equipment,meta,coverage):["replacement-enchant","weapon-enchant"].includes(referenceArg)?priestReplacementEnchantPlans(plan,equipment,meta,coverage,referenceArg==="weapon-enchant"?"weapon":"armor").find(x=>x.enchant.enchantId===Number(candidateArg)):null;
-    const combined=referenceArg==="combined-enchant"?priestCombinedEnchantPlan(plan,equipment,meta,coverage,Number(candidateArg),Number(timingArg)):null;
-    if(referenceArg==="combined-enchant"&&!combined)throw Error("No exact combined enchant plan");
+    const combined=["combined-enchant","combined-enchant-active"].includes(referenceArg)?priestCombinedEnchantPlan(plan,equipment,meta,coverage,Number(candidateArg),Number(timingArg)):null;
+    if(["combined-enchant","combined-enchant-active"].includes(referenceArg)&&!combined)throw Error("No exact combined enchant plan");
     if(["enchant","replacement-enchant","weapon-enchant"].includes(referenceArg)&&!enchantPlan)throw Error("No exact supported enchant plan");
     if(enchantPlan){arms={control:enchantPlan.control,variant:enchantPlan.variant};auraPositions=[enchantPlan.enchant.position];}
     if(combined){arms={control:combined.control,variant:combined.variant};auraPositions=combined.enchants.map(e=>e.position);}
@@ -1167,6 +1200,9 @@ function run(){
    if(activeMode||jointActive){
     // Use the identical candidate equipment on both arms; only APL item activation changes.
     arms.control=structuredClone(arms.variant);
+    if(combinedActive){
+     jointResult.controlEffectCoverage=jointResult.candidateEffectCoverage;
+    }
     const request=structuredClone(req);request.raid.parties[0].players[0].equipment=structuredClone(arms.variant);
     const preflight=parseProbeJson(globalThis.computeStatsJson(JSON.stringify({raid:request.raid,encounter:request.encounter,skipRotation:true})),"ComputeStats");
     activeAction=selectActivePriestTrinket(preflight,jointActive?jointResult.plan.candidateIds.slice(12,14):accessoryEvidence.candidateIds);
@@ -1180,13 +1216,13 @@ function run(){
      request.raid.parties[0].players[0].equipment=structuredClone(arms[arm]);
      request.simOptions.randomSeed=String(seed);
      pair[arm]=measure(request,activeAction,arm==="variant",dualActions);
-     if((activeMode||jointActive)&&(arm==="control"?pair[arm].itemCasts!==0:(timingArg===undefined||timingArg==="ready")&&pair[arm].itemCasts<=0))throw Error("Native item cast evidence missing or unexpected");
+     if((activeMode||jointActive)&&(arm==="control"?pair[arm].itemCasts!==0:(activationTiming===undefined||activationTiming==="ready")&&pair[arm].itemCasts<=0))throw Error("Native item cast evidence missing or unexpected");
      if(Math.abs(pair[arm].duration-180)>0.1)throw Error("Unexpected matched duration");
     }
     pairs.push(pair);
    }
    if(dualMode&&!verifiedDualTrinketPairs(pairs,timingArg))throw Error("Native dual trinket cast evidence missing or unexpected");
-   output={pairs,...(jointResult||{}),...(accessoryEvidence||{}),...(activeAction?{action:activeAction,timing:timingArg??"ready"}:{}),...(dualActions?{actions:dualActions}:{})};
+   output={pairs,...(jointResult||{}),...(accessoryEvidence||{}),...(activeAction?{action:activeAction,timing:activationTiming??"ready"}:{}),...(dualActions?{actions:dualActions}:{})};
   }else if(pressureMode){
    const samples=[];
    for(const seed of gearSeeds){
@@ -1200,4 +1236,4 @@ function run(){
  (async()=>{const go=new Go();const {instance}=await WebAssembly.instantiate(fs.readFileSync(path.join(dir,"lib.wasm")),go.importObject);await go.run(instance);throw Error("WASM runtime ended");})().catch(e=>{console.error(e);process.exit(1);});
 }
 if(require.main===module)run();
-module.exports={extractProbe,extractSelfHealResources,selectProbeSpell,parseProbeJson,extractAllyProbe,healthPolicyRotation,extractPolicyProbe,priestGearProbePlan,priestGearProbePlans,runPriestGearAttempts,matchedPriestGear,priestWeaponCombatPlans,matchedPriestWeapons,priestSetCombatPlan,priestSetCombatPlans,matchedPriestSet,priestAccessoryPlan,priestAccessoryPlans,matchedPriestAccessories,healerWorkerBudget,selectActivePriestTrinket,priestTrinketAction,priestTrinketCasts,sameTrinketControl,dualTrinketOrder,verifiedDualTrinketPairs,priestItemAuraEvidence,priestLinkedSpellAuraEvidence,priestAuraTrialIds,priestPressureOutcome,validPressureSamples,priestJointDraft,slimPriestJointDraft,priestJointComparablePlans,verifiedJointTrinketTrial,verifiedJointDualTrial,verifiedJointTimingTrial,priestJointAblations,slimPriestJointAblation,verifiedJointAblation,priestRetainedEnchantPlan,priestReplacementEnchantPlans,verifiedRetainedEnchantTrial,priestEnchantSampleWinner,priestCombinedEnchantPlan,verifiedCombinedEnchantTrial};
+module.exports={extractProbe,extractSelfHealResources,selectProbeSpell,parseProbeJson,extractAllyProbe,healthPolicyRotation,extractPolicyProbe,priestGearProbePlan,priestGearProbePlans,runPriestGearAttempts,matchedPriestGear,priestWeaponCombatPlans,matchedPriestWeapons,priestSetCombatPlan,priestSetCombatPlans,matchedPriestSet,priestAccessoryPlan,priestAccessoryPlans,matchedPriestAccessories,healerWorkerBudget,selectActivePriestTrinket,priestTrinketAction,priestTrinketCasts,sameTrinketControl,dualTrinketOrder,verifiedDualTrinketPairs,priestItemAuraEvidence,priestLinkedSpellAuraEvidence,priestAuraTrialIds,priestPressureOutcome,validPressureSamples,priestJointDraft,slimPriestJointDraft,priestJointComparablePlans,verifiedJointTrinketTrial,verifiedJointDualTrial,verifiedJointTimingTrial,priestJointAblations,slimPriestJointAblation,verifiedJointAblation,priestRetainedEnchantPlan,priestReplacementEnchantPlans,verifiedRetainedEnchantTrial,priestEnchantSampleWinner,priestCombinedEnchantPlan,verifiedCombinedEnchantTrial,verifiedEnchantActivationTrial};
