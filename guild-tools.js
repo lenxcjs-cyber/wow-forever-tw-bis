@@ -2123,17 +2123,25 @@ function healerSetProbeView(parent,id){
  });
 }
 function validatedHealerAccessoryProbe(data,commit,build){
- if(!data||data.format!=="tomb-healer-accessory-probe/1"||data.commit!==commit||data.build!==build||!Array.isArray(data.planning)||data.planning.length!==4||!Array.isArray(data.rows)||!Array.isArray(data.failed))return null;
- const specs=["spec-13","spec-14"],kinds=["Finger","Trinket"],planned=new Map(),seen=new Set(),keys=new Set();
+ if(!data||!["tomb-healer-accessory-probe/1","tomb-healer-accessory-probe/2"].includes(data.format)||data.commit!==commit||data.build!==build||!Array.isArray(data.planning)||data.planning.length!==4||!Array.isArray(data.rows)||!Array.isArray(data.failed))return null;
+ const specs=["spec-13","spec-14"],kinds=["Finger","Trinket"],planned=new Map(),seen=new Set(),keys=new Set(),v2=data.format.endsWith("/2");
  const valid=x=>x&&[x.referenceIds,x.candidateIds].every(a=>Array.isArray(a)&&a.length===2&&a.every(id=>Number.isSafeInteger(id)&&id>0))&&new Set([...x.referenceIds,...x.candidateIds]).size===4;
  const key=x=>x.spec+":"+x.kind;
+ const pairKey=(kind,p)=>(kind==="Finger"?[...p.candidateIds].sort((a,b)=>a-b):p.candidateIds).join(":");
+ const fullKey=(p,x)=>key(p)+":"+pairKey(p.kind,x);
  for(const p of data.planning){
-  if(!p||!specs.includes(p.spec)||!kinds.includes(p.kind)||keys.has(key(p))||typeof p.reason!=="string"||p.planned!==null&&!valid(p.planned)||(p.reason==="sampled")!==(p.planned!==null))return null;
-  keys.add(key(p));if(p.planned)planned.set(key(p),p.planned);
+  if(!p||!specs.includes(p.spec)||!kinds.includes(p.kind)||keys.has(key(p))||typeof p.reason!=="string")return null;
+  const plans=v2?p.planned:p.planned===null?[]:[p.planned];
+  if(!Array.isArray(plans)||plans.length>(v2?3:1)||plans.some(x=>!valid(x))||(p.reason==="sampled")!==(plans.length>0))return null;
+  if(v2){
+   if(!Array.isArray(p.eligible)||p.eligible.length>25||p.eligible.some(x=>!valid(x))||new Set(p.eligible.map(x=>pairKey(p.kind,x))).size!==p.eligible.length||p.eligible.some(x=>JSON.stringify(x.referenceIds)!==JSON.stringify(p.eligible[0].referenceIds)))return null;
+   if(plans.length&&(plans.length!==Math.min(3,p.eligible.length)||plans.some((x,i)=>JSON.stringify(x.referenceIds)!==JSON.stringify(p.eligible[i].referenceIds)||JSON.stringify(x.candidateIds)!==JSON.stringify(p.eligible[i].candidateIds))))return null;
+  }
+  keys.add(key(p));for(const x of plans)planned.set(fullKey(p,x),x);
  }
  for(const [rows,ok] of [[data.rows,true],[data.failed,false]])for(const x of rows){
   if(!x||!valid(x)||x.policy!=="70-90"||x.plannedDuration!==180)return null;
-  const k=key(x),p=planned.get(k);
+  const k=fullKey(x,x),p=planned.get(k);
   if(!p||seen.has(k)||JSON.stringify(x.referenceIds)!==JSON.stringify(p.referenceIds)||JSON.stringify(x.candidateIds)!==JSON.stringify(p.candidateIds)||!Array.isArray(x.candidateNames)||x.candidateNames.length!==2||x.candidateNames.some(n=>typeof n!=="string")||!Array.isArray(x.referenceAcquisitionUnverified)||new Set(x.referenceAcquisitionUnverified).size!==x.referenceAcquisitionUnverified.length||x.referenceAcquisitionUnverified.some(id=>!x.referenceIds.includes(id)))return null;
   seen.add(k);if(!ok){if(typeof x.reason!=="string")return null;continue;}
   const row={spec:x.spec,policy:x.policy,plannedDuration:180,position:0,referenceId:x.referenceIds[0],candidateId:x.candidateIds[0],candidateName:x.candidateNames[0],controlEffectCoverage:x.controlEffectCoverage,candidateEffectCoverage:x.candidateEffectCoverage,pairs:x.pairs};
@@ -2144,14 +2152,18 @@ function validatedHealerAccessoryProbe(data,commit,build){
 }
 let healerAccessoryProbePromise=null;
 function healerAccessoryProbeView(parent,id){
- const c=box(parent,"治療實戰｜雙戒指與雙飾品","各取一組取得初審、原生面板已測候選，同時替換兩欄，與預設裝備比較；180秒、三組配對種子、雙方移除兩欄附魔。不是單件收益相加或全域最佳。");
+ const c=box(parent,"治療實戰｜雙戒指與雙飾品","各取最多三組取得初審、原生面板已測候選，同時替換兩欄，與預設裝備比較；180秒、三組配對種子、雙方移除兩欄附魔。不是單件收益相加或全域最佳。");
  if(!healerAccessoryProbePromise)healerAccessoryProbePromise=fetch("healer-accessory-probe.json",{cache:"no-cache"}).then(r=>{if(!r.ok)throw Error("HTTP "+r.status);return r.json();}).catch(()=>null);
  healerAccessoryProbePromise.then(raw=>{
   if(!c.isConnected)return;
   const data=validatedHealerAccessoryProbe(raw,combatPresetCommit,"1.60.1.71139");
   if(!data){c.append(node("p","尚無可核對的雙欄位實戰結果。","gt-stat-warning"));return;}
   const label=k=>k==="Finger"?"雙戒指":"雙飾品";
-  for(const p of data.planning.filter(x=>x.spec===id&&!x.planned))c.append(node("p",label(p.kind)+"：未安排試驗｜"+p.reason,"gt-stat-warning"));
+  for(const p of data.planning.filter(x=>x.spec===id)){
+   const plans=Array.isArray(p.planned)?p.planned:p.planned?[p.planned]:[];
+   if(!plans.length)c.append(node("p",label(p.kind)+"：未安排試驗｜"+p.reason,"gt-stat-warning"));
+   if(Array.isArray(p.eligible))c.append(node("p",label(p.kind)+"：合法抽樣組合 "+p.eligible.length+"；安排 "+plans.length+"；未安排 "+(p.eligible.length-plans.length)+"。","gt-muted"));
+  }
   for(const x of data.rows.filter(x=>x.spec===id)){
    const d=node("details");d.append(node("summary",label(x.kind)+"｜"+x.candidateNames.map(zhDisplay).join("＋")));
    for(const [i,itemId] of x.candidateIds.entries()){const line=node("p",x.referenceIds[i]+" → ");line.append(link(zhDisplay(x.candidateNames[i]),"https://www.wowhead.com/forever/tw/item="+itemId));d.append(line);}
@@ -2163,6 +2175,15 @@ function healerAccessoryProbeView(parent,id){
    c.append(d);
   }
   for(const x of data.failed.filter(x=>x.spec===id))c.append(node("p",label(x.kind)+"｜"+x.candidateIds.join("＋")+"：試驗失敗｜"+x.reason,"gt-stat-warning"));
+  for(const kind of ["Finger","Trinket"]){
+   const rows=data.rows.filter(x=>x.spec===id&&x.kind===kind);
+   if(rows.length<2)continue;
+   const metrics=["effectiveHealing","overhealing","netManaUsed","secondsOom"],same=rows.every(x=>x.pairs.every((p,i)=>metrics.every(k=>Math.abs(p.control[k]-rows[0].pairs[i].control[k])<=1e-6*Math.max(1,Math.abs(p.control[k])))));
+   if(!same){c.append(node("p",label(kind)+"：共同基準重跑不一致，不進行跨組比較。","gt-stat-warning"));continue;}
+   const wins=rows.filter(x=>rows.every(y=>x===y||x.pairs.every((p,i)=>p.variant.effectiveHealing>y.pairs[i].variant.effectiveHealing)));
+   if(wins.length===1)c.append(node("p",label(kind)+"已成功測量的組合中，三組種子有效治療均高於其他組合："+wins[0].candidateNames.map(zhDisplay).join("＋")+"；仍須核對法力與缺失效果，未測及失敗組合不在比較內。","gt-stat-warning"));
+   else c.append(node("p",label(kind)+"：未出現三組種子均高於其他已測組合的候選。","gt-muted"));
+  }
   c.append(link("原生雙欄位實戰資料","healer-accessory-probe.json"));
   c.append(node("p","未知特殊效果、主動飾品使用與全部合法組合尚未驗證；不作最終BiS判定。","gt-stat-warning"));
  });

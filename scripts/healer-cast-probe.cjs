@@ -244,26 +244,36 @@ function matchedPriestAccessories(original,kind,referenceIds,candidateIds,meta){
  for(let i=0;i<2;i++){control.items[start+i]={id:referenceIds[i]};variant.items[start+i]={id:candidateIds[i]};}
  return {control,variant};
 }
-function priestAccessoryPlan(spec,kind,stat,catalog,meta,gear){
- if(!["Finger","Trinket"].includes(kind)||stat?.format!=="tomb-healer-stat-research/1"||stat.commit!==pin||stat.build!==build||catalog?.format!=="tomb-acquisition-admitted/1"||catalog.build!==build||!Array.isArray(catalog.items)||meta?.metadataVersion!==2||!Array.isArray(stat.rows)||!Array.isArray(gear?.items)||gear.items.length!==17)return null;
+function priestAccessoryPlans(spec,kind,stat,catalog,meta,gear){
+ if(!["Finger","Trinket"].includes(kind)||stat?.format!=="tomb-healer-stat-research/1"||stat.commit!==pin||stat.build!==build||catalog?.format!=="tomb-acquisition-admitted/1"||catalog.build!==build||!Array.isArray(catalog.items)||meta?.metadataVersion!==2||!Array.isArray(stat.rows)||!Array.isArray(gear?.items)||gear.items.length!==17)return [];
  const rows=stat.rows.filter(r=>r?.spec===spec);
- if(rows.length!==1||!Array.isArray(rows[0].slotComparisons))return null;
+ if(rows.length!==1||!Array.isArray(rows[0].slotComparisons))return [];
  const start=kind==="Finger"?10:12,type=kind==="Finger"?11:12,referenceIds=gear.items.slice(start,start+2).map(x=>Number(x?.id)),pools=[];
  const eligible=id=>{const a=meta.items?.[id],items=catalog.items.filter(x=>Number(x.id)===id&&x.allowedSpecs?.includes(spec)&&x.slot===kind&&x.item_class==="Armor"&&x.nativeResearchOnly!==true&&!Number(x.estimated)&&!x.required_skill&&!x.required_profession&&typeof x.name==="string");return Number.isSafeInteger(id)&&id>0&&items.length===1&&meta.setIds?.[id]===0&&meta.baselineItems?.[id]?.[3]===""&&Array.isArray(a)&&a.length>=6&&a.every(Number.isInteger)&&a[0]===type&&[0,1].includes(a[3])&&a[5]>=0&&a[5]<=60&&(a.length===6||a.slice(6).includes(5))?items[0]:null;};
  for(let i=0;i<2;i++){
   const found=rows[0].slotComparisons.filter(x=>x?.position===start+i&&x.referenceId===referenceIds[i]&&x.slot===kind);
-  if(found.length!==1||!Array.isArray(found[0].samples))return null;
+  if(found.length!==1||!Array.isArray(found[0].samples))return [];
   const ids=[...new Set(found[0].samples.slice(0,5).map(x=>x?.id))];
   pools.push(ids.map(eligible).filter(x=>x&&!referenceIds.includes(Number(x.id))));
  }
- // Preserve the deterministic static sample order; no selection by combat outcome.
- for(const a of pools[0])for(const b of pools[1]){
+ // Balance the two static sample ranks; never select using combat outcomes.
+ const combinations=[],seen=new Set();
+ for(const [i,a] of pools[0].entries())for(const [j,b] of pools[1].entries()){
   const candidateIds=[Number(a.id),Number(b.id)];
   try{matchedPriestAccessories(gear,kind,referenceIds,candidateIds,meta);}catch(e){continue;}
-  return {kind,referenceIds,candidateIds,candidateNames:[a.name,b.name],referenceAcquisitionUnverified:referenceIds.filter(id=>!eligible(id)),eligibleCounts:pools.map(p=>p.length)};
+  combinations.push({i,j,kind,referenceIds,candidateIds,candidateNames:[a.name,b.name],referenceAcquisitionUnverified:referenceIds.filter(id=>!eligible(id)),eligibleCounts:pools.map(p=>p.length)});
  }
- return null;
+ combinations.sort((a,b)=>a.i+a.j-b.i-b.j||Math.max(a.i,a.j)-Math.max(b.i,b.j)||a.i-b.i||a.j-b.j);
+ const plans=[];
+ for(const {i,j,...plan} of combinations){
+  // A ring swap alone is not a second configuration; preserve trinket slot ordering.
+  const key=(kind==="Finger"?[...plan.candidateIds].sort((a,b)=>a-b):plan.candidateIds).join(":");
+  if(seen.has(key))continue;
+  seen.add(key);plans.push(plan);
+ }
+ return plans;
 }
+function priestAccessoryPlan(...args){return priestAccessoryPlans(...args)[0]??null;}
 function parseHealerEffectCoverage(raw,pin){
  const validId=n=>Number.isSafeInteger(n)&&n>0&&n<=2147483647;
  const validList=(a,test)=>Array.isArray(a)&&a.length>0&&a.every(test)&&new Set(a).size===a.length;
@@ -411,18 +421,21 @@ function run(){
   let accessoryGear=null;try{accessoryGear=JSON.parse(fs.readFileSync(path.join(presetRoot,"ui/specs/priest/healer/gear_sets/preraid.gear.json"),"utf8"));}catch(e){console.warn("Accessory reference unavailable");}
   for(const [sid,talent] of [["spec-13","DiscTalents"],["spec-14","HolyTalents"]])for(const kind of ["Finger","Trinket"]){
    const key={spec:sid,kind,policy:"70-90",plannedDuration:180};
-   const plan=priestAccessoryPlan(sid,kind,stat,catalog,meta,accessoryGear),verified=policyRows.some(x=>x.spec===sid&&x.policy===key.policy);
-   accessoryPlanning.push({spec:sid,kind,planned:verified&&plan?{referenceIds:plan.referenceIds,candidateIds:plan.candidateIds}:null,reason:!verified?"Fixed policy not verified":!plan?"No legal measured admitted pair":"sampled"});
-   if(!verified||!plan)continue;
-   const result=cp.spawnSync(process.execPath,[__filename,dir,site,root,presetRoot,"accessory-worker",sid,talent,key.policy,"180",kind],{encoding:"utf8",timeout:45000,maxBuffer:2*1024*1024});
+   const all=priestAccessoryPlans(sid,kind,stat,catalog,meta,accessoryGear),verified=policyRows.some(x=>x.spec===sid&&x.policy===key.policy);
+   const planned=verified?all.slice(0,3):[];
+   const slim=({referenceIds,candidateIds})=>({referenceIds,candidateIds});
+   accessoryPlanning.push({spec:sid,kind,eligible:all.map(slim),planned:planned.map(slim),reason:!verified?"Fixed policy not verified":!all.length?"No legal measured admitted pair":"sampled"});
+   for(const plan of planned){
+   const result=cp.spawnSync(process.execPath,[__filename,dir,site,root,presetRoot,"accessory-worker",sid,talent,key.policy,"180",kind,String(plan.candidateIds[0]),String(plan.candidateIds[1])],{encoding:"utf8",timeout:45000,maxBuffer:2*1024*1024});
    try{
     if(result.status!==0)throw Error(result.error?.message||result.stderr||"Native accessory worker failed");
     const data=JSON.parse(result.stdout.split("\n").find(x=>x.startsWith("PROBE_RESULT ")).slice(13));
     if(!Array.isArray(data.pairs)||data.pairs.length!==gearSeeds.length||data.pairs.some((p,i)=>p?.seed!==gearSeeds[i]||!p.control||!p.variant)||JSON.stringify(data.candidateIds)!==JSON.stringify(plan.candidateIds)||JSON.stringify(data.referenceIds)!==JSON.stringify(plan.referenceIds))throw Error("Incomplete or mismatched accessory evidence");
     accessoryRows.push({...key,...plan,pairs:data.pairs,controlEffectCoverage:data.controlEffectCoverage??null,candidateEffectCoverage:data.candidateEffectCoverage??null});
    }catch(e){accessoryFailed.push({...key,...plan,reason:String(e.message||e).slice(0,300)});}
+   }
   }
-  fs.writeFileSync(path.join(site,"healer-accessory-probe.json"),JSON.stringify({format:"tomb-healer-accessory-probe/1",commit:pin,build,scope:"one admitted non-set pair per accessory kind and spec versus preset reference; matched seeds 1/2/3, 180s, both slots unenchanted; no global ranking",planning:accessoryPlanning,rows:accessoryRows,failed:accessoryFailed},null,2)+"\n");
+  fs.writeFileSync(path.join(site,"healer-accessory-probe.json"),JSON.stringify({format:"tomb-healer-accessory-probe/2",commit:pin,build,scope:"up to three admitted non-set pairs per accessory kind and spec versus a common preset reference; matched seeds 1/2/3, 180s, both slots unenchanted; no global ranking",planning:accessoryPlanning,rows:accessoryRows,failed:accessoryFailed},null,2)+"\n");
   console.log("Native healer accessory probe",accessoryRows.length,"success",accessoryFailed.length,"failed");return;
  }
  assert.equal(cp.execFileSync("git",["-C",root,"rev-parse","HEAD"],{encoding:"utf8"}).trim(),pin);
@@ -458,7 +471,7 @@ function run(){
    let arms,accessoryEvidence=null;
    if(accessoryMode){
     const read=p=>JSON.parse(fs.readFileSync(p,"utf8"));
-    const meta=read(path.join(dir,"items.json")),plan=priestAccessoryPlan(spec,positionArg,read(path.join(site,"healer-stat-research.json")),read(path.join(site,"acquisition-admitted.json")),meta,equipment);
+    const meta=read(path.join(dir,"items.json")),plan=priestAccessoryPlans(spec,positionArg,read(path.join(site,"healer-stat-research.json")),read(path.join(site,"acquisition-admitted.json")),meta,equipment).slice(0,3).find(p=>p.candidateIds[0]===Number(referenceArg)&&p.candidateIds[1]===Number(candidateArg));
     if(!plan)throw Error("No admitted accessory plan");
     arms=matchedPriestAccessories(equipment,plan.kind,plan.referenceIds,plan.candidateIds,meta);
     let coverage=null;try{coverage=parseHealerEffectCoverage(read(path.join(site,"engine-effect-coverage.json")),pin);}catch(e){}
@@ -488,4 +501,4 @@ function run(){
  (async()=>{const go=new Go();const {instance}=await WebAssembly.instantiate(fs.readFileSync(path.join(dir,"lib.wasm")),go.importObject);await go.run(instance);throw Error("WASM runtime ended");})().catch(e=>{console.error(e);process.exit(1);});
 }
 if(require.main===module)run();
-module.exports={extractProbe,extractSelfHealResources,selectProbeSpell,parseProbeJson,extractAllyProbe,healthPolicyRotation,extractPolicyProbe,priestGearProbePlan,priestGearProbePlans,runPriestGearAttempts,matchedPriestGear,priestWeaponCombatPlans,matchedPriestWeapons,priestSetCombatPlan,priestSetCombatPlans,matchedPriestSet,priestAccessoryPlan,matchedPriestAccessories};
+module.exports={extractProbe,extractSelfHealResources,selectProbeSpell,parseProbeJson,extractAllyProbe,healthPolicyRotation,extractPolicyProbe,priestGearProbePlan,priestGearProbePlans,runPriestGearAttempts,matchedPriestGear,priestWeaponCombatPlans,matchedPriestWeapons,priestSetCombatPlan,priestSetCombatPlans,matchedPriestSet,priestAccessoryPlan,priestAccessoryPlans,matchedPriestAccessories};

@@ -3432,3 +3432,31 @@ console.log("PASS: observed pinned quest source remains conservative about phase
  assert.equal(validate({...data,failed:[{...row,candidateIds:[13965,13966]}]},commit,build),null);
  console.log("PASS: whole accessory pair native planning, exclusivity and evidence accounting");
 }
+
+{
+ const {priestAccessoryPlans,priestAccessoryPlan}=require("../scripts/healer-cast-probe.cjs");
+ const commit="3b9c125a9b1387cd53ce2bb12969e0c6b54b813e",build="1.60.1.71139",spec="spec-13";
+ const gear={items:Array.from({length:17},(_,i)=>({id:i+1}))};
+ const meta={metadataVersion:2,items:{},setIds:{},baselineItems:{}},catalog={format:"tomb-acquisition-admitted/1",build,items:[]};
+ for(const id of [11,12,100,101,102]){
+  meta.items[id]=[11,0,0,1,0,60,5];meta.setIds[id]=0;meta.baselineItems[id]=["Ring",60,3,""];
+  if(id>17)catalog.items.push({id,name:"Ring "+id,item_class:"Armor",slot:"Finger",allowedSpecs:[spec]});
+ }
+ const slot=position=>({position,slot:"Finger",referenceId:position+1,samples:[100,101,102].map(id=>({id}))});
+ const stat={format:"tomb-healer-stat-research/1",commit,build,rows:[{spec,slotComparisons:[slot(10),slot(11)]}]};
+ const plans=priestAccessoryPlans(spec,"Finger",stat,catalog,meta,gear);
+ assert.deepEqual(plans.map(p=>p.candidateIds),[[100,101],[100,102],[101,102]]);
+ assert.deepEqual(priestAccessoryPlan(spec,"Finger",stat,catalog,meta,gear),plans[0]);
+ assert.deepEqual(priestAccessoryPlans(spec,"Finger",{...stat,commit:"stale"},catalog,meta,gear),[]);
+ const validate=new Function(section("function validatedHealerAccessoryProbe(","let healerAccessoryProbePromise=")+";return validatedHealerAccessoryProbe;")();
+ const eligible=plans.map(({referenceIds,candidateIds})=>({referenceIds,candidateIds}));
+ const planning=[spec,"spec-14"].flatMap(s=>["Finger","Trinket"].map(kind=>({spec:s,kind,eligible:s===spec&&kind==="Finger"?eligible:[],planned:s===spec&&kind==="Finger"?eligible:[],reason:s===spec&&kind==="Finger"?"sampled":"none"})));
+ const failed=plans.map(p=>({...p,spec,policy:"70-90",plannedDuration:180,reason:"fixture"}));
+ const data={format:"tomb-healer-accessory-probe/2",commit,build,planning,rows:[],failed};
+ assert.equal(validate(data,commit,build),data);assert.equal(validate({...data,failed:failed.slice(1)},commit,build),null);
+ assert.equal(validate({...data,failed:[...failed,failed[0]]},commit,build),null);
+ assert.equal(validate({...data,planning:[{...planning[0],eligible:[...eligible,{...eligible[0],candidateIds:[101,100]}]},...planning.slice(1)]},commit,build),null);
+ assert.equal(validate({...data,planning:[{...planning[0],planned:eligible.slice(0,2)},...planning.slice(1)]},commit,build),null);
+ assert.equal(validate({...data,failed:[{...failed[0],candidateIds:[101,100]},...failed.slice(1)]},commit,build),null);
+ console.log("PASS: multiple accessory combinations, shared references and complete evidence accounting");
+}
