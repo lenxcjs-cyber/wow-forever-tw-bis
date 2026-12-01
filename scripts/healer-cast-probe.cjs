@@ -442,7 +442,6 @@ function priestJointDraft(spec,profile,original,catalog,meta,evidence){
  const draft=[...originalIds],occupied=new Set(),components=[];
  if(!compatiblePriestItemIds(draft.filter(Boolean)))return null;
  const ready=(rows,format)=>rows?.format===format&&rows.commit===pin&&rows.build===build&&Array.isArray(rows.rows)?rows.rows.filter(x=>x?.spec===spec&&x.policy==="70-90"&&x.plannedDuration===180&&Array.isArray(x.pairs)&&x.pairs.length===3&&x.pairs.every((p,i)=>p?.seed===gearSeeds[i]&&["control","variant"].every(a=>p[a]&&["duration","effectiveHealing","netManaUsed","secondsOom"].every(k=>Number.isFinite(p[a][k]))&&Math.abs(p[a].duration-180)<=0.1))):[];
- const quality=(row,arm)=>row.pairs.reduce((n,p)=>n+(p[arm].effectiveHealing-p[arm==="control"?"variant":"control"].effectiveHealing),0)/3;
  // For a direct preset replacement, retain trade-offs but do not select a strictly
  // dominated candidate just to fill more slots. Set and weapon arms are alternative
  // layouts rather than comparisons against the preset, so keep both for admission.
@@ -455,10 +454,16 @@ function priestJointDraft(spec,profile,original,catalog,meta,evidence){
   const h=near("effectiveHealing"),m=near("netManaUsed"),o=near("secondsOom");
   return !(healing<=h&&mana>=-m&&oom>=-o&&(healing< -h||mana>m||oom>o));
  };
- const options=(row,kind,arms)=>((kind==="slot"||kind==="Finger"||kind==="Trinket")&&!notDominated(row)?[]:arms).map(([arm,changes])=>({kind,arm,changes,delta:quality(row,arm)}));
+ // Compare all measured arms against the SAME control, never reverse each
+ // individual delta: a staff is one layout, not a different score for each rival.
+ const controlMetrics=["effectiveHealing","netManaUsed","secondsOom"];
+ const options=(row,kind,arms)=>((kind==="slot"||kind==="Finger"||kind==="Trinket")&&!notDominated(row)?[]:arms).map(([arm,changes])=>({kind,arm,changes,healing:row.pairs.reduce((n,p)=>n+p[arm].effectiveHealing,0)/3,oom:row.pairs.reduce((n,p)=>n+p[arm].secondsOom,0)/3,mana:row.pairs.reduce((n,p)=>n+p[arm].netManaUsed,0)/3,baseline:JSON.stringify([kind==="weapon"?[[14,row.staff.mainId],[15,0]]:kind==="set"?row.positions.map(p=>[p.position,p.scatterId]).sort((a,b)=>a[0]-b[0]):kind==="slot"?[[row.position,row.referenceId]]:row.referenceIds,row.pairs.map(p=>controlMetrics.map(k=>p.control[k]))])}));
  const add=(choices)=>{
+  // Incomparable controls (including different removed enchant slots) do not
+  // establish a ranking. Leave this group unresolved rather than invent one.
+  if(new Set(choices.map(x=>x.baseline)).size>1)return;
   // Rank only within a component category. Never add measured gains across components.
-  for(const option of choices.sort((a,b)=>b.delta-a.delta)){
+  for(const option of choices.sort((a,b)=>b.healing-a.healing||a.oom-b.oom||a.mana-b.mana)){
    const changes=option.changes;if(!changes.length||changes.some(([p])=>occupied.has(p)))continue;
    const next=[...draft];
    for(const [pos,id] of changes)next[pos]=id;
