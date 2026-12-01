@@ -443,7 +443,19 @@ function priestJointDraft(spec,profile,original,catalog,meta,evidence){
  if(!compatiblePriestItemIds(draft.filter(Boolean)))return null;
  const ready=(rows,format)=>rows?.format===format&&rows.commit===pin&&rows.build===build&&Array.isArray(rows.rows)?rows.rows.filter(x=>x?.spec===spec&&x.policy==="70-90"&&x.plannedDuration===180&&Array.isArray(x.pairs)&&x.pairs.length===3&&x.pairs.every((p,i)=>p?.seed===gearSeeds[i]&&["control","variant"].every(a=>p[a]&&["duration","effectiveHealing","netManaUsed","secondsOom"].every(k=>Number.isFinite(p[a][k]))&&Math.abs(p[a].duration-180)<=0.1))):[];
  const quality=(row,arm)=>row.pairs.reduce((n,p)=>n+(p[arm].effectiveHealing-p[arm==="control"?"variant":"control"].effectiveHealing),0)/3;
- const options=(row,kind,arms)=>arms.map(([arm,changes])=>({kind,arm,changes,delta:quality(row,arm)}));
+ // For a direct preset replacement, retain trade-offs but do not select a strictly
+ // dominated candidate just to fill more slots. Set and weapon arms are alternative
+ // layouts rather than comparisons against the preset, so keep both for admission.
+ const notDominated=row=>{
+  const sums=(arm,k)=>row.pairs.reduce((n,p)=>n+p[arm][k],0);
+  const healing=sums("variant","effectiveHealing")-sums("control","effectiveHealing");
+  const mana=sums("variant","netManaUsed")-sums("control","netManaUsed");
+  const oom=sums("variant","secondsOom")-sums("control","secondsOom");
+  const near=(k)=>1e-6*Math.max(1,Math.abs(sums("variant",k)),Math.abs(sums("control",k)));
+  const h=near("effectiveHealing"),m=near("netManaUsed"),o=near("secondsOom");
+  return !(healing<=h&&mana>=-m&&oom>=-o&&(healing< -h||mana>m||oom>o));
+ };
+ const options=(row,kind,arms)=>((kind==="slot"||kind==="Finger"||kind==="Trinket")&&!notDominated(row)?[]:arms).map(([arm,changes])=>({kind,arm,changes,delta:quality(row,arm)}));
  const add=(choices)=>{
   // Rank only within a component category. Never add measured gains across components.
   for(const option of choices.sort((a,b)=>b.delta-a.delta)){
