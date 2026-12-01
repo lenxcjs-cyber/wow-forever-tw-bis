@@ -2745,6 +2745,20 @@ function compareHealerJointOptimized(theory,budget,commit,build){
  return {theory:left,budget:right,commonStrategies:common,coverage:{theory:a.options.length,budget:b.options.length},complete:a.complete&&b.complete&&common.length===7,fullyAdmitted:baseline.fullyAdmitted,deltas:Object.fromEntries(keys.map(k=>[k,left[k]-right[k]]))};
 }
 let healerJointProbePromise=null;
+function validatedRetainedEnchantTrial(row,commit,build){
+ const t=row?.retainedEnchantTrial,e=t?.enchant,plan=row?.plan;
+ if(t===undefined)return null;
+ if(t?.status!=="measured"||!e||e.researchOnly!==true||e.acquisitionVerified!==false||!Number.isInteger(e.position)||e.position<0||e.position>=17||!Number.isSafeInteger(e.itemId)||e.itemId<=0||!Number.isSafeInteger(e.enchantId)||e.enchantId<=0||!Array.isArray(plan?.commonStrippedPositions)||plan.commonStrippedPositions.includes(e.position)||plan.candidateIds?.[e.position]!==e.itemId||plan.referenceIds?.[e.position]!==e.itemId)return null;
+ if(!t.controlEffectCoverage||!t.candidateEffectCoverage||!validHealerEffectCoverage(t.controlEffectCoverage,commit)||!validHealerEffectCoverage(t.candidateEffectCoverage,commit)||!Array.isArray(t.controlEffectCoverage.missingEffectEnchantIds)||!Array.isArray(t.candidateEffectCoverage.missingEffectEnchantIds)||t.controlEffectCoverage.missingEffectEnchantIds.includes(e.enchantId)||t.candidateEffectCoverage.missingEffectEnchantIds.includes(e.enchantId)||JSON.stringify(t.controlEffectCoverage)!==JSON.stringify(row.candidateEffectCoverage)||JSON.stringify(t.controlEffectCoverage)!==JSON.stringify(t.candidateEffectCoverage))return null;
+ const metrics=["duration","dtps","effectiveHealing","overhealing","totalManaSpent","actualManaGained","netManaUsed","secondsOom","casts","healing"];
+ const near=(a,b)=>Number.isFinite(a)&&Number.isFinite(b)&&Math.abs(a-b)<=1e-6*Math.max(1,Math.abs(a),Math.abs(b));
+ if(!Array.isArray(row.pairs)||row.pairs.length!==3||!Array.isArray(t.pairs)||t.pairs.length!==3||!t.pairs.every((p,i)=>p?.seed===i+1&&row.pairs[i]?.seed===p.seed&&metrics.every(k=>near(p.control?.[k],row.pairs[i].variant?.[k]))&&["control","variant"].every(arm=>{
+  const r={...p[arm],spec:row.spec,policy:"70-90",plannedDuration:180};
+  const failed=["spec-13","spec-14"].flatMap(spec=>["55-85","70-90"].map(policy=>({spec,policy,plannedDuration:180,reason:"not part of validation"}))).filter(z=>z.spec!==row.spec||z.policy!=="70-90");
+  return !!validatedHealerPolicyProbe({format:"tomb-healer-policy-probe/1",commit,build,rows:[r],failed},commit,build);
+ })))return null;
+ return t;
+}
 function healerJointProbeView(parent,id){
  const c=box(parent,"治療實戰｜聯合配裝草案","依已有原生戰鬥紀錄合併互不重疊的套裝／武器／飾品／防具組件；理論候選與平民候選分開。保留預設未驗證部位，所有參與欄位對照與候選均移除附魔。不代表完整取得或最終BiS。");
  if(!healerJointProbePromise)healerJointProbePromise=fetch("healer-joint-probe.json",{cache:"no-cache"}).then(r=>{if(!r.ok)throw Error("HTTP "+r.status);return r.json();}).catch(()=>null);
@@ -2769,6 +2783,17 @@ function healerJointProbeView(parent,id){
     healerEffectCoverageView(d,{effectCoverage:x.controlEffectCoverage},"基準完整配置");healerEffectCoverageView(d,{effectCoverage:x.candidateEffectCoverage},"候選完整配置");
     for(const [label,k,scale] of [["有效治療／秒","effectiveHealing",180],["溢補","overhealing",1],["法力淨消耗","netManaUsed",1],["缺魔秒數","secondsOom",1]]){
      const a=x.pairs.reduce((n,q)=>n+q.control[k],0)/3/scale,b=x.pairs.reduce((n,q)=>n+q.variant[k],0)/3/scale;d.append(node("p",label+"："+a.toFixed(2)+" → "+b.toFixed(2)+"（差 "+(b-a).toFixed(2)+"）","gt-muted"));
+    }
+    if(x.retainedEnchantTrial!==undefined){
+     const t=validatedRetainedEnchantTrial(x,combatPresetCommit,"1.60.1.71139");
+     if(t){
+      d.append(node("p","附魔獨立研究｜"+names[t.enchant.position]+"｜物品 "+t.enchant.itemId+"｜引擎附魔效果 ID "+t.enchant.enchantId+"（移除 → 保留）","gt-muted"));
+      for(const [label,k,scale] of [["有效治療／秒","effectiveHealing",180],["溢補","overhealing",1],["法力淨消耗","netManaUsed",1],["缺魔秒數","secondsOom",1]]){
+       const a=t.pairs.reduce((n,p)=>n+p.variant[k],0)/3/scale,b=t.pairs.reduce((n,p)=>n+p.control[k],0)/3/scale;d.append(node("p",label+"："+a.toFixed(2)+" → "+b.toFixed(2)+"（差 "+(b-a).toFixed(2)+"）","gt-muted"));
+      }
+      healerEffectCoverageView(d,{effectCoverage:t.controlEffectCoverage},"保留附魔");healerEffectCoverageView(d,{effectCoverage:t.candidateEffectCoverage},"移除附魔");
+      d.append(node("p","固定雙技能、三組配對種子；只測原預設已穿附魔，台服取得及其他附魔候選未核，不能認定最佳附魔或BiS。","gt-stat-warning"));
+     }else d.append(node("p","原預設附魔比較：尚無通過核對的結果"+(x.retainedEnchantTrial?.reason?"｜"+x.retainedEnchantTrial.reason:""),"gt-stat-warning"));
     }
     if(x.activeTrial?.status==="measured"&&validJointTrinketTrial(x,combatPresetCommit,"1.60.1.71139")){
      const trial=x.activeTrial,item=trial.action.id.itemId;
