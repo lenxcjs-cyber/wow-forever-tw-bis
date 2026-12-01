@@ -603,7 +603,7 @@ def admitted_seed(request,sid,formal,metadata,trial_rows=(),research=(),ep=None,
             # Coverage draft only; item level is not a DPS prediction.
             options.append((-sets.ep_score(x,weights),abs(d[1]-base[1]),-sets.num(x.get("quality")),i))
         return [i for _,_,_,i in sorted(options)]
-    statuses={};reasons={};weapon_layout=None;set_layout=None
+    statuses={};reasons={};weapon_layout=None;set_layout=None;normalized_positions=set()
     # Select one unambiguous measured set portfolio before single-slot choices.
     # Keep its exact count and all tested positions fixed for the full sim.
     if not swaps:
@@ -623,6 +623,7 @@ def admitted_seed(request,sid,formal,metadata,trial_rows=(),research=(),ep=None,
         if len(candidates)==1:
             selected=candidates[0];protected_set=selected["setId"]
             set_layout={k:selected[k] for k in ("setId","pieces","positions")}
+            normalized_positions.update(selected["positions"])
             for j,i in selected["winner"]:
                 if i!=original[j]:gear[j]={"id":i}
                 statuses[j]="local-winner"
@@ -654,6 +655,7 @@ def admitted_seed(request,sid,formal,metadata,trial_rows=(),research=(),ep=None,
             weapon_layout={"referenceIds":list(old),"candidateIds":list(win)}
             for j,i in enumerate(win,14):
                 gear[j]={"id":i} if i else {}
+        normalized_positions.update((14,15))
         for j in (14,15):statuses[j]="local-winner"
         return True
     # Prefer a directly measured two-slot layout over independently chosen
@@ -676,7 +678,8 @@ def admitted_seed(request,sid,formal,metadata,trial_rows=(),research=(),ep=None,
             choices.add((win,lose))
         if len(choices)!=1:return False
         win,_=next(iter(choices))
-        if set(win)==set(old):win=old
+        # Slot ordering can affect activation priority. Keep the measured order.
+        normalized_positions.update((pos,pos+1))
         for j,i in enumerate(win,pos):
             if i!=original[j]:gear[j]={"id":i}
             statuses[j]="local-winner"
@@ -714,6 +717,11 @@ def admitted_seed(request,sid,formal,metadata,trial_rows=(),research=(),ep=None,
                 elif any(admitted(pos,i) for i in formal_by_id):reasons[pos]="candidate-conflict-or-restriction"
                 else:reasons[pos]="no-admitted-slot-candidate"
         if chosen!=old:gear[pos]={"id":chosen}
+    # Fail closed if later choices somehow altered the measured set count.
+    if set_layout is not None:
+        setids=metadata.get("setIds",{})
+        occupied_ids=[x["id"] for x in gear if x.get("id")]
+        if any(str(i) not in setids for i in occupied_ids) or sum(setids[str(i)]==set_layout["setId"] for i in occupied_ids)!=set_layout["pieces"]:return None
     # Surface actual research candidates for unresolved slots, without
     # changing the formal draft or increasing its acquisition coverage.
     research_by_id={sets.num(x.get("id")):x for x in research if x.get("nativeResearchOnly") is True and sid in x.get("allowedSpecs",[]) and sets.num(x.get("id")) not in formal_by_id}
@@ -745,7 +753,7 @@ def admitted_seed(request,sid,formal,metadata,trial_rows=(),research=(),ep=None,
     # Swap equipment isn't replaced in this draft; unknown role/position
     # eligibility must not be upgraded just because an ID is globally admitted.
     unresolved_swap=[i for i in swap_ids if i not in formal_by_id]
-    return {"spec":sid,"slots":slots,"occupied":len(slots),"admitted":sum(x["status"]!="unresolved" for x in slots),"unresolvedSwapIds":unresolved_swap,"swapPositionReview":bool(swap_ids),"inactiveSwapReference":not swaps and sets.batch.has_item_swap(p),"researchOnly":True,**({"weaponLayout":weapon_layout} if weapon_layout else {}),**({"setLayout":set_layout} if set_layout else {})}
+    return {"spec":sid,"slots":slots,"occupied":len(slots),"admitted":sum(x["status"]!="unresolved" for x in slots),"unresolvedSwapIds":unresolved_swap,"swapPositionReview":bool(swap_ids),"inactiveSwapReference":not swaps and sets.batch.has_item_swap(p),"researchOnly":True,"normalizedPositions":sorted(normalized_positions),**({"weaponLayout":weapon_layout} if weapon_layout else {}),**({"setLayout":set_layout} if set_layout else {})}
 
 def budget_seed(request,sid,formal,metadata,trial_rows=(),ep=None,accessory_rows=(),set_rows=()):
     """Build a separate affordable-source draft without inheriting theory-only winners."""
@@ -756,11 +764,27 @@ def budget_seed(request,sid,formal,metadata,trial_rows=(),ep=None,accessory_rows
     if draft is not None:draft["profile"]="budget"
     return draft
 
+def draft_normalized_positions(draft):
+    positions=draft.get("normalizedPositions",[])
+    if not isinstance(positions,list) or any(type(i) is not int or not 0<=i<17 for i in positions) or len(set(positions))!=len(positions):return None
+    result=set(positions)
+    # Old drafts may omit the explicit normalization list.
+    if draft.get("weaponLayout"):result.update((14,15))
+    if draft.get("setLayout"):
+        layout=draft["setLayout"]
+        if not isinstance(layout,dict):return None
+        slots=layout.get("positions")
+        if not isinstance(slots,list) or not slots or any(type(i) is not int or not 0<=i<10 for i in slots) or len(set(slots))!=len(slots):return None
+        result.update(slots)
+    return result
+
 def seed_comparison_requests(original,draft,allow_identical=False):
     """Rebuild the exact draft; normalize only changed slots in both arms."""
     a=copy.deepcopy(original);b=copy.deepcopy(original)
     ga=sets.player(a)["equipment"]["items"];gb=sets.player(b)["equipment"]["items"]
     if len(ga)!=17 or len(gb)!=17:return None
+    normalized=draft_normalized_positions(draft)
+    if normalized is None:return None
     seen=set();changes=0
     layout=draft.get("weaponLayout")
     layout_positions=set()
@@ -787,6 +811,10 @@ def seed_comparison_requests(original,draft,allow_identical=False):
             if slot["status"] not in ("local-winner","unmeasured-candidate"):return None
             ga[pos]={"id":old};gb[pos]={"id":i};changes+=1
     if seen!={pos for pos,x in enumerate(gb) if x.get("id")}:return None
+    for pos in normalized:
+        if pos not in layout_positions and (pos not in seen or not ga[pos].get("id")) and not (pos==15 and 14 in normalized and not ga[pos].get("id") and not gb[pos].get("id")):return None
+        ga[pos]={"id":ga[pos]["id"]} if ga[pos].get("id") else {}
+        gb[pos]={"id":gb[pos]["id"]} if gb[pos].get("id") else {}
     if (not changes and not allow_identical) or not all(sets.compatible_gear_ids([x["id"] for x in gear if x.get("id")]) for gear in (ga,gb)):return None
     return a,b
 
@@ -810,9 +838,9 @@ def direct_profile_requests(original,theory,budget):
     if all(x.get("id")==y.get("id") for x,y in zip(ga,gb)):return None
     # Normalize the union of modified positions in both profiles, including
     # the original item when only one profile changed a slot.
-    weapon_union=bool(theory.get("weaponLayout") or budget.get("weaponLayout"))
+    normalized=draft_normalized_positions(theory)|draft_normalized_positions(budget)
     for i,old in enumerate(original_gear):
-        if (weapon_union and i in (14,15)) or ga[i].get("id")!=old.get("id") or gb[i].get("id")!=old.get("id"):
+        if i in normalized or ga[i].get("id")!=old.get("id") or gb[i].get("id")!=old.get("id"):
             ga[i]={"id":ga[i]["id"]} if ga[i].get("id") else {}
             gb[i]={"id":gb[i]["id"]} if gb[i].get("id") else {}
     return a,b
