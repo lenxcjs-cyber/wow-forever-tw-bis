@@ -3716,5 +3716,19 @@ console.log("PASS: observed pinned quest source remains conservative about phase
  assert.equal(tradeoff.find(p=>p.profile==="theory").candidateIds[2],102);
  const manaDominated=priestJointComparablePlans(spec,original,catalog,meta,withShoulder({effectiveHealing:100,netManaUsed:60,secondsOom:0}));
  assert.equal(manaDominated.find(p=>p.profile==="theory").candidateIds[2],3);
+ // Identical staff controls must have one absolute score across all pair rivals.
+ const weaponCatalog={...catalog,items:[...catalog.items,...[[200,"雙手武器"],[201,"主手"],[202,"副手"],[203,"主手"],[204,"副手"]].map(([id,hand])=>({id,item_class:"Weapon",allowedSpecs:[spec],allowedWeaponPositions:{[spec]:[hand]},budgetAdmitted:true}))]};
+ const weaponMeta={...meta,items:{...meta.items,200:[13,4,8,0,0,60,5],201:[13,1,2,0,0,60,5],202:[13,3,5,0,0,60,5],203:[13,1,2,0,0,60,5],204:[13,3,5,0,0,60,5]}};
+ const weaponRow=(mainId,offId,changes)=>({spec,policy:"70-90",plannedDuration:180,staff:{mainId:200},pair:{mainId,offId},pairs:[1,2,3].map(seed=>({seed,control:{...arm},variant:{...arm,...changes}}))});
+ const weaponEvidence={...evidence,weapons:{format:"tomb-healer-weapon-probe/2",commit,build,rows:[weaponRow(201,202,{effectiveHealing:80}),weaponRow(203,204,{effectiveHealing:110})]}};
+ const weaponWinner=priestJointComparablePlans(spec,original,weaponCatalog,weaponMeta,weaponEvidence)[0];
+ assert.deepEqual(weaponWinner.candidateIds.slice(14,16),[203,204]);
+ const mismatched=JSON.parse(JSON.stringify(weaponEvidence));mismatched.weapons.rows[1].pairs[0].control.effectiveHealing=101;
+ assert.deepEqual(priestJointComparablePlans(spec,original,weaponCatalog,weaponMeta,mismatched)[0].candidateIds.slice(14,16),[15,0]);
+ const tied={...weaponEvidence,weapons:{...weaponEvidence.weapons,rows:[weaponRow(201,202,{effectiveHealing:110,secondsOom:2,netManaUsed:30}),weaponRow(203,204,{effectiveHealing:110,secondsOom:0,netManaUsed:40})]}};
+ assert.deepEqual(priestJointComparablePlans(spec,original,weaponCatalog,weaponMeta,tied)[0].candidateIds.slice(14,16),[203,204]);
+ const manaTie={...tied,weapons:{...tied.weapons,rows:[weaponRow(201,202,{effectiveHealing:110,secondsOom:0,netManaUsed:30}),weaponRow(203,204,{effectiveHealing:110,secondsOom:0,netManaUsed:40})]}};
+ assert.deepEqual(priestJointComparablePlans(spec,original,weaponCatalog,weaponMeta,manaTie)[0].candidateIds.slice(14,16),[201,202]);
+ console.log("PASS: absolute weapon ranking, common-control rejection and mana tie-breaks");
  console.log("PASS: joint profile common strip union and matched control comparison");
 }
