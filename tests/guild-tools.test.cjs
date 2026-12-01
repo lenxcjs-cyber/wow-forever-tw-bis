@@ -3901,3 +3901,33 @@ console.log("PASS: observed pinned quest source remains conservative about phase
  assert.equal(winner(marginal,"dps"),null);
  console.log("PASS: independent enchant sample ranking, family-wise uncertainty and tank survival");
 }
+
+{
+ const {priestRetainedEnchantPlan,verifiedRetainedEnchantTrial}=require("../scripts/healer-cast-probe.cjs");
+ const pin="3b9c125a9b1387cd53ce2bb12969e0c6b54b813e";
+ const original={items:Array.from({length:17},(_,i)=>({id:i+1}))};
+ original.items[0].enchant=101;original.items[0].randomSuffix=7;original.items[2].enchant=102;
+ const plan={candidateIds:original.items.map(x=>x.id),commonStrippedPositions:[2],variant:structuredClone(original)};
+ delete plan.variant.items[2].enchant;
+ const meta={enchants:{"101":true,"102":true},setIds:Object.fromEntries(original.items.map(x=>[x.id,0])),baselineItems:Object.fromEntries(original.items.map(x=>[x.id,[0,0,0,""]]))};
+ const coverage={commit:pin,enchants:new Set(),items:new Set(),sets:{}};
+ const expected=priestRetainedEnchantPlan(plan,original,meta,coverage);
+ assert.deepEqual(expected.enchant,{position:0,itemId:1,enchantId:101,researchOnly:true,acquisitionVerified:false});
+ assert.deepEqual(expected.control,plan.variant);
+ assert.deepEqual(expected.variant.items[0],{id:1,randomSuffix:7});
+ assert.deepEqual(expected.variant.items.slice(1),plan.variant.items.slice(1));
+ assert.equal(plan.variant.items[0].enchant,101);
+ assert.equal(priestRetainedEnchantPlan(plan,original,meta,{...coverage,enchants:new Set([101])}),null);
+ assert.equal(priestRetainedEnchantPlan(plan,original,{...meta,enchants:{}},coverage),null);
+ assert.equal(priestRetainedEnchantPlan({...plan,commonStrippedPositions:[0,2]},original,meta,coverage),null);
+ assert.equal(priestRetainedEnchantPlan({...plan,variant:{items:plan.variant.items.map((x,i)=>i===0?{...x,randomSuffix:8}:x)}},original,meta,coverage),null);
+ const arm={duration:180,dtps:20,effectiveHealing:3500,overhealing:100,totalManaSpent:500,actualManaGained:100,netManaUsed:400,secondsOom:0,casts:20,healing:3600};
+ const row={pairs:[1,2,3].map(seed=>({seed,control:{...arm,effectiveHealing:3400},variant:{...arm}}))};
+ const trial={enchant:expected.enchant,controlEffectCoverage:expected.controlEffectCoverage,candidateEffectCoverage:expected.candidateEffectCoverage,pairs:[1,2,3].map(seed=>({seed,control:{...arm},variant:{...arm,netManaUsed:450}}))};
+ assert.equal(verifiedRetainedEnchantTrial(row,trial,expected),true);
+ assert.equal(verifiedRetainedEnchantTrial(row,{...trial,enchant:{...trial.enchant,enchantId:999}},expected),false);
+ assert.equal(verifiedRetainedEnchantTrial(row,{...trial,pairs:trial.pairs.map(p=>({...p,control:{...p.control,netManaUsed:401}}))},expected),false);
+ assert.equal(verifiedRetainedEnchantTrial(row,{...trial,pairs:trial.pairs.slice(0,2)},expected),false);
+ assert.equal(verifiedRetainedEnchantTrial(row,{...trial,pairs:trial.pairs.map(p=>({...p,variant:{...p.variant,secondsOom:181}}))},expected),false);
+ console.log("PASS: exact retained priest enchant identity, no gear mutation and matched full-layout baseline");
+}
