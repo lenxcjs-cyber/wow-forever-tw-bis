@@ -513,6 +513,15 @@ def combination_plans(rows,requests,allowed,metadata):
         if sid not in plans or len(changes)>len(plans[sid][0]["changes"]):plans[sid]=(rec,a,b)
     return list(plans.values())
 
+def measured_weapon_layout(row,sid):
+    if sid not in CROSS_FAMILY_SPECS or row.get("spec")!=sid or row.get("layoutTrial") is not True or row.get("weaponTrial") is not True or row.get("researchCandidate") is not False or row.get("position")!=14:return None
+    ids=[row.get(k) for k in ("baseId","itemId","offhandId")]
+    if any(type(i) is not int or i<=0 for i in ids) or len(set(ids))!=3:return None
+    verdict=measured_winner({**row,"admittedPair":True})
+    if verdict is None:return None
+    a=(ids[0],0);b=(ids[1],ids[2])
+    return (b,a) if verdict[0]==ids[1] else (a,b)
+
 def measured_accessory_layout(row,sid,pos):
     """Return the winning ordered pair, only for matched admitted-layout trials."""
     slot="Finger" if pos==10 else "Trinket" if pos==12 else None
@@ -544,11 +553,11 @@ def admitted_seed(request,sid,formal,metadata,trial_rows=(),research=(),ep=None,
         if pos==15:return "副手"
         a=index.get(str(i),[])
         return "雙手武器" if len(a)>1 and a[1]==4 else "主手"
-    def admitted(pos,i):
+    def admitted(pos,i,layout=None):
         x=formal_by_id.get(i);a=index.get(str(i))
         if not x or sets.num(x.get("estimated")) or x.get("required_skill") or x.get("required_profession") or not isinstance(a,list) or len(a)<6 or any(type(v) is not int for v in a) or not 0<=a[5]<=60 or (a[6:] and clsid not in a[6:]):return False
         if pos<14:return a[0]==SLOT_TYPES[pos] and 0<=a[3]<=sets.ARMOR[cls]+1 and sets.slot_matches(x,sets.SLOTS[pos]) and sets.eligible(x,cls,allow_reputation=True)
-        native_label=native_weapon_slot(cls,a,pos,gear,index)
+        native_label=native_weapon_slot(cls,a,pos,gear if layout is None else layout,index)
         return native_label is not None and native_label in x.get("allowedWeaponPositions",{}).get(sid,[])
     def compatible(pos,i):
         other={x["id"] for j,x in enumerate(gear) if j!=pos and x.get("id")}|{x["id"] for x in swaps}
@@ -567,7 +576,37 @@ def admitted_seed(request,sid,formal,metadata,trial_rows=(),research=(),ep=None,
             # Coverage draft only; item level is not a DPS prediction.
             options.append((-sets.ep_score(x,weights),abs(d[1]-base[1]),-sets.num(x.get("quality")),i))
         return [i for _,_,_,i in sorted(options)]
-    statuses={};reasons={}
+    statuses={};reasons={};weapon_layout=None
+    def apply_weapon_layout():
+        nonlocal weapon_layout
+        if sid not in CROSS_FAMILY_SPECS or swaps or not original[14]:return False
+        old=tuple(original[14:16])
+        if any(i and metadata.get("setIds",{}).get(str(i))!=0 for i in old):return False
+        outside=[x["id"] for j,x in enumerate(gear) if j not in (14,15) and x.get("id")]
+        def legal(pair):
+            trial=copy.deepcopy(gear)
+            trial[14:16]=[{"id":i} if i else {} for i in pair]
+            if not pair[0] or not sets.compatible_gear_ids(outside+[i for i in pair if i]):return False
+            main=index.get(str(pair[0]),[])
+            if len(main)<3 or (main[1]==4)!=(pair[1]==0):return False
+            return all(not i or (admitted(j,i,trial) and metadata.get("setIds",{}).get(str(i))==0) for j,i in enumerate(pair,14))
+        choices=set()
+        old_ok=legal(old)
+        for row in all_trial_rows:
+            result=measured_weapon_layout(row,sid)
+            if not result:continue
+            win,lose=result
+            if not legal(win) or not legal(lose):continue
+            if old_ok and old not in (win,lose):continue
+            choices.add((win,lose))
+        if len(choices)!=1:return False
+        win,_=next(iter(choices))
+        if win!=old:
+            weapon_layout={"referenceIds":list(old),"candidateIds":list(win)}
+            for j,i in enumerate(win,14):
+                gear[j]={"id":i} if i else {}
+        for j in (14,15):statuses[j]="local-winner"
+        return True
     # Prefer a directly measured two-slot layout over independently chosen
     # pieces. Recheck both positions against the current full equipment.
     def apply_accessory(pos):
@@ -593,8 +632,10 @@ def admitted_seed(request,sid,formal,metadata,trial_rows=(),research=(),ep=None,
             if i!=original[j]:gear[j]={"id":i}
             statuses[j]="local-winner"
         return True
+    all_trial_rows=trial_rows
     trial_rows=resolved_pair_rows(trial_rows,pair_allowed)
     for pos,old in enumerate(original):
+        if pos==14 and apply_weapon_layout():continue
         if not old:continue # empty offhand with two-hander is not a missing item
         if pos in statuses:continue
         if pos in (10,12) and apply_accessory(pos):continue
@@ -655,7 +696,7 @@ def admitted_seed(request,sid,formal,metadata,trial_rows=(),research=(),ep=None,
     # Swap equipment isn't replaced in this draft; unknown role/position
     # eligibility must not be upgraded just because an ID is globally admitted.
     unresolved_swap=[i for i in swap_ids if i not in formal_by_id]
-    return {"spec":sid,"slots":slots,"occupied":len(slots),"admitted":sum(x["status"]!="unresolved" for x in slots),"unresolvedSwapIds":unresolved_swap,"swapPositionReview":bool(swap_ids),"inactiveSwapReference":not swaps and sets.batch.has_item_swap(p),"researchOnly":True}
+    return {"spec":sid,"slots":slots,"occupied":len(slots),"admitted":sum(x["status"]!="unresolved" for x in slots),"unresolvedSwapIds":unresolved_swap,"swapPositionReview":bool(swap_ids),"inactiveSwapReference":not swaps and sets.batch.has_item_swap(p),"researchOnly":True,**({"weaponLayout":weapon_layout} if weapon_layout else {})}
 
 def budget_seed(request,sid,formal,metadata,trial_rows=(),ep=None,accessory_rows=()):
     """Build a separate affordable-source draft without inheriting theory-only winners."""
@@ -672,16 +713,31 @@ def seed_comparison_requests(original,draft,allow_identical=False):
     ga=sets.player(a)["equipment"]["items"];gb=sets.player(b)["equipment"]["items"]
     if len(ga)!=17 or len(gb)!=17:return None
     seen=set();changes=0
+    layout=draft.get("weaponLayout")
+    layout_positions=set()
+    if layout is not None:
+        if not isinstance(layout,dict):return None
+        old=layout.get("referenceIds");new=layout.get("candidateIds")
+        if not all(isinstance(ids,list) and len(ids)==2 and all(type(i) is int and i>=0 for i in ids) and ids[0]>0 and ids[0]!=ids[1] for ids in (old,new)):return None
+        if old==new or old!=[x.get("id",0) for x in ga[14:16]]:return None
+        layout_positions={14,15}
+        for j,i in enumerate(new,14):
+            ga[j]={"id":old[j-14]} if old[j-14] else {}
+            gb[j]={"id":i} if i else {}
+            changes+=int(old[j-14]!=i)
     for slot in draft["slots"]:
         pos=slot["position"];i=slot["id"]
         if type(pos) is not int or not 0<=pos<17 or pos in seen or type(i) is not int or i<=0:return None
         seen.add(pos)
         old=ga[pos].get("id",0)
         if old!=slot["originalId"]:return None
+        if pos in layout_positions:
+            if i!=gb[pos].get("id",0) or slot["status"]!="local-winner":return None
+            continue
         if old!=i:
             if slot["status"] not in ("local-winner","unmeasured-candidate"):return None
             ga[pos]={"id":old};gb[pos]={"id":i};changes+=1
-    if seen!={pos for pos,x in enumerate(ga) if x.get("id")}:return None
+    if seen!={pos for pos,x in enumerate(gb) if x.get("id")}:return None
     if (not changes and not allow_identical) or not all(sets.compatible_gear_ids([x["id"] for x in gear if x.get("id")]) for gear in (ga,gb)):return None
     return a,b
 
@@ -705,9 +761,11 @@ def direct_profile_requests(original,theory,budget):
     if all(x.get("id")==y.get("id") for x,y in zip(ga,gb)):return None
     # Normalize the union of modified positions in both profiles, including
     # the original item when only one profile changed a slot.
+    weapon_union=bool(theory.get("weaponLayout") or budget.get("weaponLayout"))
     for i,old in enumerate(original_gear):
-        if ga[i].get("id")!=old.get("id") or gb[i].get("id")!=old.get("id"):
-            ga[i]={"id":ga[i]["id"]};gb[i]={"id":gb[i]["id"]}
+        if (weapon_union and i in (14,15)) or ga[i].get("id")!=old.get("id") or gb[i].get("id")!=old.get("id"):
+            ga[i]={"id":ga[i]["id"]} if ga[i].get("id") else {}
+            gb[i]={"id":gb[i]["id"]} if gb[i].get("id") else {}
     return a,b
 
 def run(cli,root,site):
