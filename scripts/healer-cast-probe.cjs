@@ -778,6 +778,9 @@ function run(){
     jointRows.push({...key,...data});
    }catch(e){jointFailed.push({...key,reason:String(e.message||e).slice(0,300)||"Unknown error"});}
   }
+  // Publish core joint results immediately, before optional activation workers.
+  const publishJoint=()=>writeHealerEvidence(path.join(site,"healer-joint-probe.json"),JSON.stringify({format:"tomb-healer-joint-probe/2",commit:pin,build,scope:"bounded joint profiles; separately measured no-use, activation and local alternatives; 180s, matched seeds; not final BiS",planning:jointPlanning,rows:jointRows,failed:jointFailed},null,2)+"\n");
+  publishJoint();
   // Keep activation results separate from the no-use comparison; a failed
   // activation must never discard otherwise valid joint evidence.
   for(const row of jointRows){
@@ -792,7 +795,8 @@ function run(){
     row.activeTrial={status:"measured",action:data.action,pairs:data.pairs};
    }catch(e){row.activeTrial={status:"failed",reason:String(e.message||e).slice(0,300)||"Unknown error"};}
   }
-  writeHealerEvidence(path.join(site,"healer-joint-probe.json"),JSON.stringify({format:"tomb-healer-joint-probe/2",commit:pin,build,scope:"shared union of stripped positions, two bounded replacement profiles with native measured components, fixed no-use two-spell policy, 180s, matched seeds; retained preset pieces may be unverified; not final BiS",planning:jointPlanning,rows:jointRows,failed:jointFailed},null,2)+"\n");
+  publishJoint();
+
   // Publish baseline and first-item evidence before optional dual trials.
   // Both priority orders require the independently measured second-item arm.
   for(const row of jointRows){
@@ -812,7 +816,8 @@ function run(){
     }catch(e){row.dualTrials.push({strategy,status:"failed",reason:String(e.message||e).slice(0,300)||"Unknown error"});}
    }
   }
-  writeHealerEvidence(path.join(site,"healer-joint-probe.json"),JSON.stringify({format:"tomb-healer-joint-probe/2",commit:pin,build,scope:"shared stripped positions, bounded profiles; fixed no-use baseline with separate full-layout single and dual native activation trials, 180s, three matched seeds; not final BiS",planning:jointPlanning,rows:jointRows,failed:jointFailed},null,2)+"\n");
+  publishJoint();
+
   // Optional timing trials use the same candidate equipment and no-use control.
   // A threshold not reached is a valid zero-cast observation, not a failed run.
   for(const row of jointRows){
@@ -829,24 +834,8 @@ function run(){
     }catch(e){row.timingTrials.push({timing,status:"failed",reason:String(e.message||e).slice(0,300)||"Unknown error"});}
    }
   }
-  writeHealerEvidence(path.join(site,"healer-joint-probe.json"),JSON.stringify({format:"tomb-healer-joint-probe/2",commit:pin,build,scope:"bounded joint profiles; separate no-use, single, dual and conditional activation trials, 180s, matched seeds; not final BiS",planning:jointPlanning,rows:jointRows,failed:jointFailed},null,2)+"\n");
-  // Optional local search after publishing the main joint strategy evidence.
-  for(const row of jointRows){
-   const plan=priestJointComparablePlans(row.spec,accessoryGear,catalog,meta,jointEvidence).find(x=>x.profile===row.profile);
-   row.ablationTrials=[];
-   const talent=row.spec==="spec-13"?"DiscTalents":"HolyTalents";
-   for(const alternative of priestJointAblations(plan,row.spec,catalog,meta)){
-    const ablation=slimPriestJointAblation(alternative);
-    const result=budget.run(process.execPath,[__filename,dir,site,root,presetRoot,"joint-worker",row.spec,talent,row.policy,"180",row.profile,"ablation",String(alternative.index)],{encoding:"utf8",timeout:45000,maxBuffer:2*1024*1024});
-    try{
-     if(result.status!==0)throw Error(result.error?.message||result.stderr||"Native joint ablation worker failed");
-     const data=JSON.parse(result.stdout.split("\n").find(x=>x.startsWith("PROBE_RESULT ")).slice(13));
-     if(JSON.stringify(data.plan)!==JSON.stringify(row.plan)||!verifiedJointAblation(row,data,alternative))throw Error("Joint ablation layout or shared control mismatch");
-     row.ablationTrials.push({ablation,status:"measured",pairs:data.pairs});
-    }catch(e){row.ablationTrials.push({ablation,status:"failed",reason:String(e.message||e).slice(0,300)||"Unknown error"});}
-   }
-  }
-  writeHealerEvidence(path.join(site,"healer-joint-probe.json"),JSON.stringify({format:"tomb-healer-joint-probe/2",commit:pin,build,scope:"bounded joint profiles; separate activation and one-group reversion research, 180s, matched seeds; not final BiS",planning:jointPlanning,rows:jointRows,failed:jointFailed},null,2)+"\n");
+  publishJoint();
+
   // Keep the multi-pressure study separate from the fixed gear-admission baseline.
   const pressureRows=[],pressureFailed=[];
   for(const [sid,talent] of [["spec-13","DiscTalents"],["spec-14","HolyTalents"]])for(const baseDamage of priestPressureBands)for(const policy of Object.keys(healthPolicies)){
@@ -917,6 +906,24 @@ function run(){
    }
   }
   writeHealerEvidence(path.join(site,"healer-dual-trinket-probe.json"),JSON.stringify({format:"tomb-healer-dual-trinket-probe/1",commit:pin,build,scope:"same admitted equipment, no use, first-only, second-only, both priority orders; native shared cooldowns, three matched seeds; no assumed additive benefit or best timing",planning:dualPlanning,rows:dualRows,failed:dualFailed},null,2)+"\n");
+  // Optional local search after publishing the main joint strategy evidence.
+  for(const row of jointRows){
+   const plan=priestJointComparablePlans(row.spec,accessoryGear,catalog,meta,jointEvidence).find(x=>x.profile===row.profile);
+   row.ablationTrials=[];
+   const talent=row.spec==="spec-13"?"DiscTalents":"HolyTalents";
+   for(const alternative of priestJointAblations(plan,row.spec,catalog,meta)){
+    const ablation=slimPriestJointAblation(alternative);
+    const result=budget.run(process.execPath,[__filename,dir,site,root,presetRoot,"joint-worker",row.spec,talent,row.policy,"180",row.profile,"ablation",String(alternative.index)],{encoding:"utf8",timeout:45000,maxBuffer:2*1024*1024});
+    try{
+     if(result.status!==0)throw Error(result.error?.message||result.stderr||"Native joint ablation worker failed");
+     const data=JSON.parse(result.stdout.split("\n").find(x=>x.startsWith("PROBE_RESULT ")).slice(13));
+     if(JSON.stringify(data.plan)!==JSON.stringify(row.plan)||!verifiedJointAblation(row,data,alternative))throw Error("Joint ablation layout or shared control mismatch");
+     row.ablationTrials.push({ablation,status:"measured",pairs:data.pairs});
+    }catch(e){row.ablationTrials.push({ablation,status:"failed",reason:String(e.message||e).slice(0,300)||"Unknown error"});}
+   }
+  }
+  publishJoint();
+
   runGearResearch(true);
   if(budget.limited){console.warn("Healer research time budget exhausted; all scheduled rows accounted for, some workers not completed.");process.exitCode=1;}
   return;
