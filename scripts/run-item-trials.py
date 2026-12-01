@@ -373,38 +373,48 @@ def measured_winner(row):
         if any(win[k]>lose[k]+1e-8 for k in ("dtps","death")):return None
     return (row["itemId"],row["baseId"]) if delta>0 else (row["baseId"],row["itemId"])
 
-def resolved_pair_rows(rows):
-    """Resolve common-control multi-candidate samples only when every arm is measured.
+def resolved_pair_rows(rows, allowed=None):
+    """Resolve directly measured candidates within the requested admission pool.
 
-    The same native request, normalized slot and random seed are shared.
-    No inferred transitive win: compare the measured best directly with all
-    other sampled arms using the existing uncertainty and survival gates.
+    A budget subset may reuse eligible measured arms from a theory sample,
+    even when its original common control was theory-only. Never infer a win
+    across different controls or promote an unmeasured eligible arm.
     """
     singles=[];groups={}
     for row in rows:
         if row.get("admittedPair") is not True:continue
-        if "sampledIds" not in row:singles.append(row);continue
+        if "sampledIds" not in row:
+            if allowed is None or all(row.get(k) in allowed for k in ("baseId","itemId")):singles.append(row)
+            continue
         key=(row.get("spec"),row.get("sourceRequestFile"),row.get("position"),row.get("referenceItemId"))
         groups.setdefault(key,[]).append(row)
     for (_,_,_,old),group in groups.items():
         first=group[0];expected=first.get("sampledIds");base=first.get("baseId")
         if not isinstance(expected,list) or len(expected)<3 or any(type(i) is not int or i<=0 for i in expected) or len(set(expected))!=len(expected) or base not in expected:continue
-        if any(r.get("error") or r.get("sampledIds")!=expected or r.get("baseId")!=base or r.get("control")!=first.get("control") for r in group):continue
-        arms={base:first.get("control")}
+        if any(r.get("sampledIds")!=expected or r.get("baseId")!=base or r.get("itemId") not in expected or r.get("itemId")==base for r in group):continue
+        eligible=[i for i in expected if allowed is None or i in allowed]
+        if len(eligible)<2:continue
+        relevant=[r for r in group if r.get("itemId") in eligible]
+        if not relevant:continue
+        first=relevant[0]
+        if any(r.get("error") or r.get("control")!=first.get("control") for r in relevant):continue
+        if not isinstance(first.get("control"),dict):continue
+        arms={base:first["control"]} if base in eligible else {}
         valid=True
-        for r in group:
-            i=r.get("itemId")
-            if i==base or i not in expected or i in arms and arms[i]!=r.get("variant"):valid=False;break
+        for r in relevant:
+            i=r["itemId"]
+            if i in arms and arms[i]!=r.get("variant"):valid=False;break
             arms[i]=r.get("variant")
-        if not valid or set(arms)!=set(expected) or any(not isinstance(a,dict) for a in arms.values()):continue
+        if not valid or set(arms)!=set(eligible) or any(not isinstance(a,dict) for a in arms.values()):continue
         def duel(a,b):
             return {**first,"baseId":a,"itemId":b,"control":arms[a],"variant":arms[b]}
-        winners=[i for i in expected if all(measured_winner(duel(j,i))==(i,j) for j in expected if j!=i)]
+        winners=[i for i in eligible if all(measured_winner(duel(j,i))==(i,j) for j in eligible if j!=i)]
         if len(winners)!=1:continue
         winner=winners[0]
-        loser=old if old in arms and old!=winner else next(i for i in expected if i!=winner)
-        singles.append({**duel(loser,winner),"sampleResolved":True})
+        loser=old if old in arms and old!=winner else next(i for i in eligible if i!=winner)
+        singles.append({**duel(loser,winner),"sampleResolved":True,"resolvedEligibleIds":eligible})
     return singles
+
 
 def accessory_pair_plans(request,sid,formal,metadata,ep=None):
     """Compare two complete admitted accessory layouts, not summed slot deltas."""
@@ -503,7 +513,7 @@ def combination_plans(rows,requests,allowed,metadata):
         if sid not in plans or len(changes)>len(plans[sid][0]["changes"]):plans[sid]=(rec,a,b)
     return list(plans.values())
 
-def admitted_seed(request,sid,formal,metadata,trial_rows=(),research=(),ep=None):
+def admitted_seed(request,sid,formal,metadata,trial_rows=(),research=(),ep=None,pair_allowed=None):
     """A positional draft, not a simulated optimum. Keep unresolved slots visible."""
     req=copy.deepcopy(request);p=sets.player(req);gear=p.get("equipment",{}).get("items",[])
     if len(gear)!=17 or any(not isinstance(x,dict) for x in gear):return None
@@ -544,7 +554,7 @@ def admitted_seed(request,sid,formal,metadata,trial_rows=(),research=(),ep=None)
             options.append((-sets.ep_score(x,weights),abs(d[1]-base[1]),-sets.num(x.get("quality")),i))
         return [i for _,_,_,i in sorted(options)]
     statuses={};reasons={}
-    trial_rows=resolved_pair_rows(trial_rows)
+    trial_rows=resolved_pair_rows(trial_rows,pair_allowed)
     for pos,old in enumerate(original):
         if not old:continue # empty offhand with two-hander is not a missing item
         current_ok=admitted(pos,old)
@@ -611,9 +621,7 @@ def budget_seed(request,sid,formal,metadata,trial_rows=(),ep=None):
     pool=[x for x in formal if x.get("budgetAdmitted") is True and x.get("nativeResearchOnly") is not True]
     allowed={sets.num(x.get("id")) for x in pool if sid in x.get("allowedSpecs",[])}
     if not allowed:return None # original gear alone is not a budget candidate
-    pairs=[r for r in trial_rows if r.get("baseId") in allowed and r.get("itemId") in allowed
-           and ("sampledIds" not in r or isinstance(r["sampledIds"],list) and all(i in allowed for i in r["sampledIds"]))]
-    draft=admitted_seed(request,sid,pool,metadata,pairs,(),ep=ep)
+    draft=admitted_seed(request,sid,pool,metadata,trial_rows,(),ep=ep,pair_allowed=allowed)
     if draft is not None:draft["profile"]="budget"
     return draft
 
