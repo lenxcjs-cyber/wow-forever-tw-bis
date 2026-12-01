@@ -343,11 +343,15 @@ function sameTrinketControl(a,b){
 }
 // A same-layout activation trial must reproduce the full joint candidate's
 // no-use combat metrics before any effect is attributed to the active item.
-function verifiedJointTrinketTrial(row,trial){
+function verifiedJointTrinketTrial(row,trial,allowZero=false){
  const ids=row?.plan?.candidateIds?.slice(12,14);
  if(!Array.isArray(ids)||ids.length!==2||!ids.includes(trial?.action?.id?.itemId)||!Number.isSafeInteger(trial.action.id.tag)||typeof trial.action.friendly!=="boolean"||!Array.isArray(row.pairs)||row.pairs.length!==3||!Array.isArray(trial.pairs)||trial.pairs.length!==3)return false;
  const control=row.pairs.map(p=>({seed:p.seed,control:{...p.variant,itemCasts:0}}));
- return sameTrinketControl(control,trial.pairs)&&trial.pairs.every((p,i)=>p.seed===gearSeeds[i]&&Number.isSafeInteger(p.variant?.itemCasts)&&p.variant.itemCasts>0&&Math.abs(p.variant.duration-180)<=0.1&&["effectiveHealing","netManaUsed","secondsOom","overhealing"].every(k=>Number.isFinite(p.variant[k])));
+ return sameTrinketControl(control,trial.pairs)&&trial.pairs.every((p,i)=>p.seed===gearSeeds[i]&&Number.isSafeInteger(p.variant?.itemCasts)&&p.variant.itemCasts>=(allowZero?0:1)&&Math.abs(p.variant.duration-180)<=0.1&&["effectiveHealing","netManaUsed","secondsOom","overhealing"].every(k=>Number.isFinite(p.variant[k])));
+}
+function verifiedJointTimingTrial(row,trial,timing){
+ const first=row?.activeTrial;
+ return ["mana-70","health-70"].includes(timing)&&first?.status==="measured"&&verifiedJointTrinketTrial(row,first)&&trial?.timing===timing&&JSON.stringify(trial.action)===JSON.stringify(first.action)&&verifiedJointTrinketTrial(row,trial,true)&&sameTrinketControl(first.pairs,trial.pairs);
 }
 function verifiedJointDualTrial(row,trial,strategy){
  const first=row?.activeTrial;
@@ -772,6 +776,23 @@ function run(){
    }
   }
   writeHealerEvidence(path.join(site,"healer-joint-probe.json"),JSON.stringify({format:"tomb-healer-joint-probe/2",commit:pin,build,scope:"shared stripped positions, bounded profiles; fixed no-use baseline with separate full-layout single and dual native activation trials, 180s, three matched seeds; not final BiS",planning:jointPlanning,rows:jointRows,failed:jointFailed},null,2)+"\n");
+  // Optional timing trials use the same candidate equipment and no-use control.
+  // A threshold not reached is a valid zero-cast observation, not a failed run.
+  for(const row of jointRows){
+   if(row.activeTrial?.status!=="measured")continue;
+   row.timingTrials=[];
+   const talent=row.spec==="spec-13"?"DiscTalents":"HolyTalents";
+   for(const timing of trinketTimings){
+    const result=budget.run(process.execPath,[__filename,dir,site,root,presetRoot,"joint-worker",row.spec,talent,row.policy,"180",row.profile,"active","",timing],{encoding:"utf8",timeout:45000,maxBuffer:2*1024*1024});
+    try{
+     if(result.status!==0)throw Error(result.error?.message||result.stderr||"Native joint timing worker failed");
+     const data=JSON.parse(result.stdout.split("\n").find(x=>x.startsWith("PROBE_RESULT ")).slice(13));
+     if(JSON.stringify(data.plan)!==JSON.stringify(row.plan)||!verifiedJointTimingTrial(row,data,timing))throw Error("Joint timing identity, shared control or cast mismatch");
+     row.timingTrials.push({timing,status:"measured",action:data.action,pairs:data.pairs});
+    }catch(e){row.timingTrials.push({timing,status:"failed",reason:String(e.message||e).slice(0,300)||"Unknown error"});}
+   }
+  }
+  writeHealerEvidence(path.join(site,"healer-joint-probe.json"),JSON.stringify({format:"tomb-healer-joint-probe/2",commit:pin,build,scope:"bounded joint profiles; separate no-use, single, dual and conditional activation trials, 180s, matched seeds; not final BiS",planning:jointPlanning,rows:jointRows,failed:jointFailed},null,2)+"\n");
   // Keep the multi-pressure study separate from the fixed gear-admission baseline.
   const pressureRows=[],pressureFailed=[];
   for(const [sid,talent] of [["spec-13","DiscTalents"],["spec-14","HolyTalents"]])for(const baseDamage of priestPressureBands)for(const policy of Object.keys(healthPolicies)){
@@ -950,4 +971,4 @@ function run(){
  (async()=>{const go=new Go();const {instance}=await WebAssembly.instantiate(fs.readFileSync(path.join(dir,"lib.wasm")),go.importObject);await go.run(instance);throw Error("WASM runtime ended");})().catch(e=>{console.error(e);process.exit(1);});
 }
 if(require.main===module)run();
-module.exports={extractProbe,extractSelfHealResources,selectProbeSpell,parseProbeJson,extractAllyProbe,healthPolicyRotation,extractPolicyProbe,priestGearProbePlan,priestGearProbePlans,runPriestGearAttempts,matchedPriestGear,priestWeaponCombatPlans,matchedPriestWeapons,priestSetCombatPlan,priestSetCombatPlans,matchedPriestSet,priestAccessoryPlan,priestAccessoryPlans,matchedPriestAccessories,healerWorkerBudget,selectActivePriestTrinket,priestTrinketAction,priestTrinketCasts,sameTrinketControl,dualTrinketOrder,verifiedDualTrinketPairs,priestItemAuraEvidence,priestLinkedSpellAuraEvidence,priestAuraTrialIds,priestPressureOutcome,validPressureSamples,priestJointDraft,slimPriestJointDraft,priestJointComparablePlans,verifiedJointTrinketTrial,verifiedJointDualTrial};
+module.exports={extractProbe,extractSelfHealResources,selectProbeSpell,parseProbeJson,extractAllyProbe,healthPolicyRotation,extractPolicyProbe,priestGearProbePlan,priestGearProbePlans,runPriestGearAttempts,matchedPriestGear,priestWeaponCombatPlans,matchedPriestWeapons,priestSetCombatPlan,priestSetCombatPlans,matchedPriestSet,priestAccessoryPlan,priestAccessoryPlans,matchedPriestAccessories,healerWorkerBudget,selectActivePriestTrinket,priestTrinketAction,priestTrinketCasts,sameTrinketControl,dualTrinketOrder,verifiedDualTrinketPairs,priestItemAuraEvidence,priestLinkedSpellAuraEvidence,priestAuraTrialIds,priestPressureOutcome,validPressureSamples,priestJointDraft,slimPriestJointDraft,priestJointComparablePlans,verifiedJointTrinketTrial,verifiedJointDualTrial,verifiedJointTimingTrial};
