@@ -55,9 +55,28 @@ function extractProbe(result,spellId){
  if(!Number.isSafeInteger(casts)||casts<=0||healing<=0||castTimeMs<=0||manaSpent<=0||!Number.isFinite(dtps)||dtps<=0||death!==0)throw Error("Native evidence gate: "+JSON.stringify({casts,healing,castTimeMs,manaSpent,dtps,death,actionIds:(p.actions||[]).map(a=>a.id?.spellId).filter(Boolean).slice(0,12)}));
  return {casts,healing,castTimeMs,manaSpent,dtps,duration:result.avgIterationDuration,...extractSelfHealResources(p,spellId,healing,result.avgIterationDuration)};
 }
+// For a separate receiver, only its health resource entries can establish effective healing.
+function extractAllyProbe(result,spellId){
+ if(!result||result.error||result.iterationsDone!==1||!Number.isFinite(result.avgIterationDuration)||result.avgIterationDuration<=0)throw Error("Incomplete native ally result");
+ const players=result.raidMetrics?.parties?.flatMap(p=>p.players||[])||[];
+ const healer=players.find(p=>p.name==="Priest native probe"),receiver=players.find(p=>p.name==="Priest controlled receiver");
+ if(players.length!==2||!healer||!receiver)throw Error("Unexpected ally player identities");
+ const receiverIndex=receiver.unitIndex??0,healerIndex=healer.unitIndex??0;
+ if(!Number.isSafeInteger(receiverIndex)||!Number.isSafeInteger(healerIndex)||receiverIndex===healerIndex)throw Error("Ambiguous native unit indices");
+ const actions=(healer.actions||[]).filter(a=>a.id?.spellId===spellId&&!a.isPassive).flatMap(a=>a.targets||[]);
+ if(actions.some(a=>(a.healing??0)>0&&(a.unitIndex??0)!==receiverIndex))throw Error("Requested spell healed another target");
+ if((receiver.actions||[]).some(a=>a.id?.spellId===spellId&&(a.targets||[]).some(x=>(x.healing??0)>0)))throw Error("Receiver also cast the measured spell");
+ if((healer.dtps?.avg??0)>1e-6||(healer.chanceOfDeath??0)!==0)throw Error("Healer unexpectedly took damage or died");
+ const receiverHealth=(receiver.resources||[]).filter(x=>x.type==="ResourceTypeHealth"||x.type===6);
+ const healerMana=(healer.resources||[]).filter(x=>x.type==="ResourceTypeMana"||x.type===1);
+ const proxy={...healer,dtps:receiver.dtps,chanceOfDeath:receiver.chanceOfDeath,resources:[...receiverHealth,...healerMana]};
+ const row=extractProbe({...result,raidMetrics:{parties:[{players:[proxy]}]}},spellId);
+ if(row.effectiveHealing===null||row.totalManaSpent===null||row.secondsOom===null)throw Error("Unreconciled ally healing or mana evidence");
+ return row;
+}
 function run(){
  const [dir,site,root,presetRoot,mode,spec,decl,spell,seconds]=process.argv.slice(2);
- if(mode!=="worker"){
+ if(mode!=="worker"&&mode!=="ally-worker"){
   const rows=[],failed=[];
   for(const [sid,talent,id] of cases){
    for(const plannedDuration of [30,180]){
@@ -76,7 +95,24 @@ function run(){
    }
   }
   fs.writeFileSync(path.join(site,"healer-cast-probe.json"),JSON.stringify({format:"tomb-healer-cast-probe/2",commit:pin,build,scope:"one iteration, 30s or 180s, self-target repeated single spell, no buffs or consumes; not raid HPS benchmark",rows,failed},null,2)+"\n");
-  console.log("Native healer cast probe",rows.length,"success",failed.length,"failed");return;
+  console.log("Native healer cast probe",rows.length,"success",failed.length,"failed");
+  const allyRows=[],allyFailed=[];
+  for(const [sid,talent,id] of cases){
+   const key={spec:sid,spellId:id,plannedDuration:180};
+   if(!rows.some(x=>x.spec===sid&&x.spellId===id&&x.plannedDuration===180&&x.effectiveHealing!==null&&x.totalManaSpent!==null)){
+    allyFailed.push({...key,reason:"Self probe evidence incomplete; ally test skipped"});continue;
+   }
+   const result=cp.spawnSync(process.execPath,[__filename,dir,site,root,presetRoot,"ally-worker",sid,talent,String(id),"180"],{encoding:"utf8",timeout:45000,maxBuffer:2*1024*1024});
+   try{
+    if(result.status!==0)throw Error(result.error?.message||result.stderr||"Native ally worker failed");
+    const line=result.stdout.split("\n").find(x=>x.startsWith("PROBE_RESULT "));
+    const data=JSON.parse(line.slice(13));
+    if(Math.abs(data.duration-180)>0.1)throw Error("Unexpected native ally duration");
+    allyRows.push({...key,...data});console.log("Native healer ally evidence:",JSON.stringify({...key,...data}));
+   }catch(e){const reason=String(e.message||e).replace(/\x1b\[[0-9;]*m/g,"").split("\n").filter(Boolean).find(l=>/Error:|Native evidence gate|ComputeStats|RaidSim/.test(l))||String(e.message||e).slice(0,300);allyFailed.push({...key,reason:reason.slice(0,300)});console.warn("Native healer ally failure:",sid,id,reason.slice(0,300));}
+  }
+  fs.writeFileSync(path.join(site,"healer-ally-probe.json"),JSON.stringify({format:"tomb-healer-ally-probe/1",commit:pin,build,scope:"one iteration, 180s, fixed separate Holy priest receiver, no buffs or consumes, one repeated healing spell; not raid HPS benchmark",rows:allyRows,failed:allyFailed},null,2)+"\n");
+  console.log("Native healer ally probe",allyRows.length,"success",allyFailed.length,"failed");return;
  }
  assert.equal(cp.execFileSync("git",["-C",root,"rev-parse","HEAD"],{encoding:"utf8"}).trim(),pin);
  assert.equal(cp.execFileSync("git",["-C",presetRoot,"rev-parse","HEAD"],{encoding:"utf8"}).trim(),pin);
@@ -86,19 +122,24 @@ function run(){
  const equipment=JSON.parse(fs.readFileSync(path.join(source,"gear_sets/preraid.gear.json"),"utf8"));assert.equal(equipment.items.length,17);
  const spellId=Number(spell),plannedDuration=Number(seconds);assert.ok([10917,25314].includes(spellId));assert.ok([30,180].includes(plannedDuration));
  const player={name:"Priest native probe",class:"ClassPriest",race:"RaceDwarf",talentsString:talents,equipment,healerPriest:{options:{classOptions:{armor:"NoArmor"},prayerOfMendingJumps:5,prayerOfMendingDelay:2.5,holyNovaHealTargets:5}},rotation:{type:"TypeAPL"}};
+ const ally=mode==="ally-worker";
+ const receiverTalents=preset.split("\n").find(x=>x.startsWith("export const HolyTalents ="))?.match(/talentsString: '([0-5-]+)'/)?.[1];
+ if(ally)assert.ok(receiverTalents);
+ const receiver=ally?{...structuredClone(player),name:"Priest controlled receiver",talentsString:receiverTalents,rotation:{type:"TypeAPL"}}:null;
+ if(ally)player.distanceFromTarget=20;
  const stats=Array(39).fill(0);stats[29]=50000;
- const req={raid:{parties:[{players:[player]}],tanks:[{type:"Player",index:0}]},encounter:{duration:plannedDuration,durationVariation:0,targets:[{name:"Controlled incoming damage",level:60,mobType:"MobTypeUnknown",stats,minBaseDamage:200,damageSpread:0,swingSpeed:2,tankIndex:0,canCrush:false,parryHaste:false}]},simOptions:{iterations:1,randomSeed:"1"},type:"SimTypeIndividual"};
+ const req={raid:{parties:[{players:ally?[player,receiver]:[player]}],tanks:[{type:"Player",index:ally?1:0}]},encounter:{duration:plannedDuration,durationVariation:0,targets:[{name:"Controlled incoming damage",level:60,mobType:"MobTypeUnknown",stats,minBaseDamage:200,damageSpread:0,swingSpeed:2,tankIndex:0,canCrush:false,parryHaste:false}]},simOptions:{iterations:1,randomSeed:"1"},type:"SimTypeIndividual"};
  globalThis.crypto ||= require("node:crypto").webcrypto;globalThis.performance ||= require("node:perf_hooks").performance;
  require(path.join(dir,"wasm_exec.js"));
  const timeout=setTimeout(()=>process.exit(1),35000);
  globalThis.wasmready=()=>setTimeout(()=>{try{
   const preflight=parseProbeJson(globalThis.computeStatsJson(JSON.stringify({raid:req.raid,encounter:req.encounter,skipRotation:true})),"ComputeStats");
   const actionId=selectProbeSpell(preflight,spellId);
-  player.rotation.priorityList=[{action:{castFriendlySpell:{spellId:actionId,target:{type:"Self"}}}}];
+  player.rotation.priorityList=[{action:{castFriendlySpell:{spellId:actionId,target:ally?{type:"Player",index:1}:{type:"Self"}}}}];
   const result=parseProbeJson(globalThis.raidSimJson(JSON.stringify(req)),"RaidSim");
-  console.log("PROBE_RESULT "+JSON.stringify(extractProbe(result,spellId)));clearTimeout(timeout);process.exit(0);
+  console.log("PROBE_RESULT "+JSON.stringify(ally?extractAllyProbe(result,spellId):extractProbe(result,spellId)));clearTimeout(timeout);process.exit(0);
  }catch(e){console.error(e);process.exit(1);}},0);
  (async()=>{const go=new Go();const {instance}=await WebAssembly.instantiate(fs.readFileSync(path.join(dir,"lib.wasm")),go.importObject);await go.run(instance);throw Error("WASM runtime ended");})().catch(e=>{console.error(e);process.exit(1);});
 }
 if(require.main===module)run();
-module.exports={extractProbe,extractSelfHealResources,selectProbeSpell,parseProbeJson};
+module.exports={extractProbe,extractSelfHealResources,selectProbeSpell,parseProbeJson,extractAllyProbe};

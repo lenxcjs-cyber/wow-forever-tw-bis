@@ -1911,9 +1911,39 @@ function healerCastProbeView(parent,id){
   c.append(node("p","有效治療由自身生命資源紀錄與名義治療交叉核對；未核對時不推算。法力紀錄依行動聚合可能抵銷同來源收支。未估算團隊HPS、吸收、完整優先級或BiS。","gt-stat-warning"));
  });
 }
+function validatedHealerAllyProbe(data,commit,build){
+ if(!data||data.format!=="tomb-healer-ally-probe/1"||data.commit!==commit||data.build!==build||!Array.isArray(data.rows)||!Array.isArray(data.failed))return null;
+ const seen=new Set();
+ for(const [rows,ok] of [[data.rows,true],[data.failed,false]])for(const x of rows){
+  if(!x||!["spec-13","spec-14"].includes(x.spec)||![10917,25314].includes(x.spellId)||x.plannedDuration!==180)return null;
+  const key=x.spec+":"+x.spellId;if(seen.has(key))return null;seen.add(key);
+  if(ok?(!Number.isSafeInteger(x.casts)||x.casts<=0||!["healing","castTimeMs","manaSpent","dtps","duration"].every(k=>Number.isFinite(x[k])&&x[k]>0)||Math.abs(x.duration-180)>0.1||!validHealerProbeResources(x)||[x.effectiveHealing,x.totalManaSpent,x.secondsOom].some(v=>v===null)):typeof x.reason!=="string")return null;
+ }
+ return seen.size===4?data:null;
+}
+let healerAllyProbePromise=null;
+function healerAllyProbeView(parent,id){
+ const c=box(parent,"友方單體治療原生試驗","固定180秒、單次迭代、另一位神聖牧師承傷、無外部治療或增益；重複單一技能，不是完整循環或BiS。");
+ if(!healerAllyProbePromise)healerAllyProbePromise=fetch("healer-ally-probe.json",{cache:"no-cache"}).then(r=>{if(!r.ok)throw Error("HTTP "+r.status);return r.json();}).catch(()=>null);
+ healerAllyProbePromise.then(raw=>{
+  if(!c.isConnected)return;
+  const data=validatedHealerAllyProbe(raw,combatPresetCommit,"1.60.1.71139");
+  if(!data){c.append(node("p","尚無可核對的友方試驗資料。","gt-stat-warning"));return;}
+  const names={10917:"快速治療",25314:"強效治療術"};
+  for(const x of data.rows.filter(x=>x.spec===id)){
+   const d=node("details");d.append(node("summary",names[x.spellId]+"｜友方有效治療／秒 "+(x.effectiveHealing/x.duration).toFixed(2)));
+   for(const [label,val] of [["施法次數",x.casts],["名義治療量",x.healing],["友方實際恢復生命",x.effectiveHealing],["溢補",x.overhealing],["友方每秒承傷",x.dtps],["法力淨消耗",x.netManaUsed],["缺魔時間（秒）",x.secondsOom]])d.append(node("p",label+"："+val.toFixed(2),"gt-muted"));
+   c.append(d);
+  }
+  for(const x of data.failed.filter(x=>x.spec===id)){const d=node("details");d.append(node("summary",names[x.spellId]+"：未取得有效友方試驗"));d.append(node("p",x.reason,"gt-stat-warning"));c.append(d);}
+  c.append(link("原生友方治療試驗資料","healer-ally-probe.json"));
+  c.append(node("p","只核對指定技能在固定受治療者的生命回復；不計全部被動治療、吸收、完整團隊治療或正式BiS。","gt-stat-warning"));
+ });
+}
 function healerNativeStatView(parent,id){
  if(!["spec-13","spec-14"].includes(id))return;
  healerCastProbeView(parent,id);
+ healerAllyProbeView(parent,id);
  const c=box(parent,"固定永恆引擎｜治療角色原生面板","無團隊增益、消耗品或戰鬥循環的靜態角色屬性對照；不代表有效治療、HPS、溢補或最終BiS。");
  if(!healerNativeStatsPromise)healerNativeStatsPromise=fetch("healer-stat-research.json",{cache:"no-cache"}).then(r=>{if(!r.ok)throw Error("HTTP "+r.status);return r.json();}).catch(()=>null);
  healerNativeStatsPromise.then(data=>{

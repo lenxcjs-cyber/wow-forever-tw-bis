@@ -3209,3 +3209,20 @@ console.log("PASS: observed pinned quest source remains conservative about phase
  assert.ok(probe.includes('["-C",presetRoot,"rev-parse","HEAD"]'));
  console.log("PASS: sparse native healer probe checkout wiring");
 }
+
+{
+ const {extractAllyProbe}=require("../scripts/healer-cast-probe.cjs");
+ const healer={name:"Priest native probe",unitIndex:0,actions:[{id:{spellId:10917},targets:[{unitIndex:1,manualCasts:3,healing:900,castTimeMs:4500}]}],resources:[{id:{spellId:10917},type:"ResourceTypeMana",gain:-600,actualGain:-600}]};
+ const receiver={name:"Priest controlled receiver",unitIndex:1,dtps:{avg:100},resources:[{id:{spellId:10917},type:"ResourceTypeHealth",gain:900,actualGain:300}]};
+ const result={iterationsDone:1,avgIterationDuration:180,raidMetrics:{parties:[{players:[healer,receiver]}]}};
+ const x=extractAllyProbe(result,10917);assert.equal(x.effectiveHealing,300);assert.equal(x.overhealing,600);assert.equal(x.manaSpent,600);
+ assert.throws(()=>extractAllyProbe({...result,raidMetrics:{parties:[{players:[healer,{...receiver,unitIndex:0}]}]}},10917));
+ assert.throws(()=>extractAllyProbe({...result,raidMetrics:{parties:[{players:[{...healer,dtps:{avg:1}},receiver]}]}},10917));
+ assert.throws(()=>extractAllyProbe({...result,raidMetrics:{parties:[{players:[healer,{...receiver,resources:[]}]}]}},10917));
+ const validate=new Function(section("function validHealerProbeResources(","function validatedHealerCastProbe(")+section("function validatedHealerAllyProbe(","let healerAllyProbePromise=")+";return validatedHealerAllyProbe;")();
+ const row={...x,spec:"spec-13",spellId:10917,plannedDuration:180};
+ const failed=[{spec:"spec-13",spellId:25314},{spec:"spec-14",spellId:10917},{spec:"spec-14",spellId:25314}].map(y=>({...y,plannedDuration:180,reason:"missing"}));
+ const data={format:"tomb-healer-ally-probe/1",commit:"p",build:"b",rows:[row],failed};
+ assert.equal(validate(data,"p","b"),data);assert.equal(validate({...data,rows:[{...row,effectiveHealing:null}]},"p","b"),null);
+ console.log("PASS: native ally healing target attribution and resource validation");
+}
