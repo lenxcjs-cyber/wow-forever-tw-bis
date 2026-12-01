@@ -3537,3 +3537,37 @@ console.log("PASS: observed pinned quest source remains conservative about phase
  assert.equal(validate({...data,failed:[data.failed[0],{...data.failed[1],action:{...action,id:{itemId:101,tag:0}}}]},"pin","build"),null);
  console.log("PASS: native trinket conditional timing and common control verification");
 }
+
+{
+ const {dualTrinketOrder,verifiedDualTrinketPairs}=require("../scripts/healer-cast-probe.cjs");
+ const actions=[100,101].map(itemId=>({id:{itemId,tag:0},friendly:true}));
+ assert.deepEqual(dualTrinketOrder(actions,"second-only"),[actions[1]]);
+ assert.deepEqual(dualTrinketOrder(actions,"first-then-second"),actions);
+ assert.deepEqual(dualTrinketOrder(actions,"second-then-first"),[actions[1],actions[0]]);
+ assert.throws(()=>dualTrinketOrder([actions[0],actions[0]],"second-only"));
+ const arm={duration:180,dtps:100,casts:2,healing:100,effectiveHealing:80,overhealing:20,totalManaSpent:50,actualManaGained:10,netManaUsed:40,secondsOom:0,skills:[{spellId:10917,casts:2,healing:100,effectiveHealing:80,overhealing:20,manaSpent:50},{spellId:25314,casts:0,healing:0,effectiveHealing:0,overhealing:0,manaSpent:0}]};
+ const count=(a,b)=>({...arm,itemCastsBySlot:[a,b],itemCasts:a+b});
+ const pairs=(a,b)=>[1,2,3].map(seed=>({seed,control:count(0,0),variant:count(a,b)}));
+ const second=pairs(0,2),dual=pairs(1,0);
+ assert.equal(verifiedDualTrinketPairs(second,"second-only"),true);
+ assert.equal(verifiedDualTrinketPairs(dual,"first-then-second"),true);
+ assert.equal(verifiedDualTrinketPairs(dual,"second-only"),false);
+ assert.equal(verifiedDualTrinketPairs(pairs(0,0),"first-then-second"),false);
+ assert.equal(verifiedDualTrinketPairs(pairs(1,2).map(p=>({...p,control:count(0,1)})),"first-then-second"),false);
+ assert.equal(verifiedDualTrinketPairs(dual.map(p=>({...p,variant:{...p.variant,itemCasts:4}})),"first-then-second"),false);
+ const firstPairs=pairs(2,0).map(p=>({seed:p.seed,control:{...arm,itemCasts:0},variant:{...arm,itemCasts:2}}));
+ const base={spec:"spec-13",candidateIds:[100,101],candidateNames:["A","B"],firstAction:actions[0],policy:"70-90",plannedDuration:180,effectCoverage:null};
+ const policies=["second-only","first-then-second","second-then-first"];
+ const single={...base,strategy:"second-only",actions,pairs:second,firstPairs};
+ const both={...base,strategy:"first-then-second",actions,pairs:dual,firstPairs,secondPairs:second};
+ const failure={...base,strategy:"second-then-first",reason:"fixture"};
+ const data={format:"tomb-healer-dual-trinket-probe/1",commit:"pin",build:"build",planning:[{spec:"spec-13",candidateIds:[100,101],firstAction:actions[0],policies,reason:"sampled"},{spec:"spec-14",candidateIds:null,firstAction:null,policies:[],reason:"none"}],rows:[single,both],failed:[failure]};
+ const validate=new Function("function validHealerEffectCoverage(){return true;}"+section("function validHealerProbeResources(","function validatedHealerCastProbe(")+section("function validatedHealerPolicyProbe(","let healerPolicyProbePromise=")+section("function validatedHealerDualTrinketProbe(","let healerDualTrinketProbePromise=")+";return validatedHealerDualTrinketProbe;")();
+ assert.equal(validate(data,"pin","build"),data);
+ assert.equal(validate({...data,rows:[single,{...both,secondPairs:pairs(0,3)}]},"pin","build"),null);
+ assert.equal(validate({...data,rows:[single,{...both,pairs:pairs(0,0)}]},"pin","build"),null);
+ assert.equal(validate({...data,rows:[single,{...both,pairs:dual.map(p=>({...p,control:{...p.control,dtps:101}}))}]},"pin","build"),null);
+ assert.equal(validate({...data,rows:[both],failed:[{...base,strategy:"second-only",reason:"missing"},failure]},"pin","build"),null);
+ assert.equal(validate({...data,failed:[]},"pin","build"),null);
+ console.log("PASS: dual native item activation order, independently verified second item, nonadditive comparison");
+}

@@ -332,6 +332,19 @@ function priestTrinketCasts(result,action){
  if(counts.some(n=>!Number.isSafeInteger(n)||n<0))throw Error("Invalid native item cast count");
  return counts.reduce((a,b)=>a+b,0);
 }
+const dualTrinketPolicies=["second-only","first-then-second","second-then-first"];
+function dualTrinketOrder(actions,policy){
+ if(!Array.isArray(actions)||actions.length!==2||actions[0]?.id?.itemId===actions[1]?.id?.itemId)throw Error("Two distinct native item actions required");
+ if(policy==="second-only")return [actions[1]];
+ if(policy==="first-then-second")return actions;
+ if(policy==="second-then-first")return [actions[1],actions[0]];
+ throw Error("Unknown dual trinket policy");
+}
+function verifiedDualTrinketPairs(pairs,policy){
+ if(!dualTrinketPolicies.includes(policy)||!Array.isArray(pairs)||pairs.length!==3)return false;
+ const counts=x=>Array.isArray(x?.itemCastsBySlot)&&x.itemCastsBySlot.length===2&&x.itemCastsBySlot.every(n=>Number.isSafeInteger(n)&&n>=0)&&x.itemCasts===x.itemCastsBySlot[0]+x.itemCastsBySlot[1];
+ return pairs.every((p,i)=>p?.seed===gearSeeds[i]&&counts(p.control)&&counts(p.variant)&&p.control.itemCasts===0&&(policy==="second-only"?p.variant.itemCastsBySlot[0]===0&&p.variant.itemCastsBySlot[1]>0:p.variant.itemCasts>0));
+}
 function healerWorkerBudget(totalMs,now=Date.now,spawn=cp.spawnSync){
  if(!Number.isSafeInteger(totalMs)||totalMs<=0)throw Error("Invalid healer worker budget");
  const deadline=now()+totalMs;
@@ -530,6 +543,27 @@ function run(){
    }
   }
   writeHealerEvidence(path.join(site,"healer-trinket-timing-probe.json"),JSON.stringify({format:"tomb-healer-trinket-timing-probe/1",commit:pin,build,scope:"same verified active item and equipment, ready-first versus mana<=70% or receiver health<=70%, matched no-use controls and seeds; zero conditional casts allowed; two-spell healing only; not optimal timing or BiS",planning:timingPlanning,rows:timingRows,failed:timingFailed},null,2)+"\n");
+  const dualRows=[],dualFailed=[],dualPlanning=[];
+  for(const [sid,talent] of [["spec-13","DiscTalents"],["spec-14","HolyTalents"]]){
+   const ready=activeRows.find(x=>x.spec===sid);
+   dualPlanning.push({spec:sid,candidateIds:ready?ready.candidateIds:null,firstAction:ready?ready.action:null,policies:ready?[...dualTrinketPolicies]:[],reason:ready?"sampled":"No verified first item activation"});
+   if(!ready)continue;
+   let second=null;
+   for(const strategy of dualTrinketPolicies){
+    const entry={spec:sid,strategy,policy:ready.policy,plannedDuration:180,candidateIds:ready.candidateIds,candidateNames:ready.candidateNames,firstAction:ready.action,effectCoverage:ready.effectCoverage};
+    if(strategy!=="second-only"&&!second){dualFailed.push({...entry,reason:"Second item has no verified independent cast evidence"});continue;}
+    const result=budget.run(process.execPath,[__filename,dir,site,root,presetRoot,"active-trinket-worker",sid,talent,ready.policy,"180","Trinket",String(ready.candidateIds[0]),String(ready.candidateIds[1]),strategy],{encoding:"utf8",timeout:45000,maxBuffer:2*1024*1024});
+    try{
+     if(result.status!==0)throw Error(result.error?.message||result.stderr||"Native dual trinket worker failed");
+     const data=JSON.parse(result.stdout.split("\n").find(x=>x.startsWith("PROBE_RESULT ")).slice(13));
+     if(JSON.stringify(data.candidateIds)!==JSON.stringify(ready.candidateIds)||data.timing!==strategy||JSON.stringify(data.action)!==JSON.stringify(ready.action)||!Array.isArray(data.actions)||data.actions.length!==2||JSON.stringify(data.actions[0])!==JSON.stringify(ready.action)||data.actions[1]?.id?.itemId!==ready.candidateIds.find(id=>id!==ready.action.id.itemId)||!verifiedDualTrinketPairs(data.pairs,strategy)||!sameTrinketControl(ready.pairs,data.pairs))throw Error("Unverified dual item identity, casts or shared control");
+     if(second&&JSON.stringify(second.actions)!==JSON.stringify(data.actions))throw Error("Second item action identity changed");
+     const row={...entry,actions:data.actions,pairs:data.pairs,firstPairs:ready.pairs,...(second?{secondPairs:second.pairs}:{})};
+     dualRows.push(row);if(strategy==="second-only")second=row;
+    }catch(e){dualFailed.push({...entry,reason:String(e.message||e).slice(0,300)});}
+   }
+  }
+  writeHealerEvidence(path.join(site,"healer-dual-trinket-probe.json"),JSON.stringify({format:"tomb-healer-dual-trinket-probe/1",commit:pin,build,scope:"same admitted equipment, no use, first-only, second-only, both priority orders; native shared cooldowns, three matched seeds; no assumed additive benefit or best timing",planning:dualPlanning,rows:dualRows,failed:dualFailed},null,2)+"\n");
   runGearResearch(true);
   if(budget.limited){console.warn("Healer research time budget exhausted; all scheduled rows accounted for, some workers not completed.");process.exitCode=1;}
   return;
@@ -554,14 +588,17 @@ function run(){
  require(path.join(dir,"wasm_exec.js"));
  const timeout=setTimeout(()=>process.exit(1),35000);
  globalThis.wasmready=()=>setTimeout(()=>{try{
-  const measure=(request,activeAction=null,enable=false)=>{
+  const dualMode=activeMode&&dualTrinketPolicies.includes(timingArg);
+  const measure=(request,activeAction=null,enable=false,dualActions=null)=>{
    const actor=request.raid.parties[0].players[0];
    actor.rotation={type:"TypeAPL"};
    const preflight=parseProbeJson(globalThis.computeStatsJson(JSON.stringify({raid:request.raid,encounter:request.encounter,skipRotation:true})),"ComputeStats");
    actor.rotation.priorityList=policyMode?healthPolicyRotation(preflight,spell):[{action:{castFriendlySpell:{spellId:selectProbeSpell(preflight,spellId),target:ally?{type:"Player",index:1}:{type:"Self"}}}}];
-   if(activeAction&&enable)actor.rotation.priorityList.unshift(priestTrinketAction(activeAction,timingArg??"ready"));
+   if(dualActions&&enable)actor.rotation.priorityList.unshift(...dualTrinketOrder(dualActions,timingArg).map(x=>priestTrinketAction(x)));
+   else if(activeAction&&enable)actor.rotation.priorityList.unshift(priestTrinketAction(activeAction,timingArg??"ready"));
    const result=parseProbeJson(globalThis.raidSimJson(JSON.stringify(request)),"RaidSim");
    const row=policyMode?extractPolicyProbe(result):ally?extractAllyProbe(result,spellId):extractProbe(result,spellId);
+   if(dualActions){const itemCastsBySlot=dualActions.map(x=>priestTrinketCasts(result,x));return {...row,itemCastsBySlot,itemCasts:itemCastsBySlot.reduce((a,b)=>a+b,0)};}
    return activeAction?{...row,itemCasts:priestTrinketCasts(result,activeAction)}:row;
   };
   let output;
@@ -580,13 +617,14 @@ function run(){
     if(!plan||plan.setId!==Number(positionArg)||plan.count!==Number(referenceArg))throw Error("Set plan does not match pinned evidence");
     arms=matchedPriestSet(equipment,plan.positions,plan.count,plan.setId,meta);
    }else arms=weaponMode?matchedPriestWeapons(equipment,Number(positionArg),Number(referenceArg),Number(candidateArg)):matchedPriestGear(equipment,Number(positionArg),Number(referenceArg),Number(candidateArg));
-   let activeAction=null;
+   let activeAction=null,dualActions=null;
    if(activeMode){
     // Use the identical candidate equipment on both arms; only APL item activation changes.
     arms.control=structuredClone(arms.variant);
     const request=structuredClone(req);request.raid.parties[0].players[0].equipment=structuredClone(arms.variant);
     const preflight=parseProbeJson(globalThis.computeStatsJson(JSON.stringify({raid:request.raid,encounter:request.encounter,skipRotation:true})),"ComputeStats");
     activeAction=selectActivePriestTrinket(preflight,accessoryEvidence.candidateIds);
+    if(dualMode){const other=accessoryEvidence.candidateIds.find(id=>id!==activeAction.id.itemId);dualActions=[activeAction,selectActivePriestTrinket(preflight,[other])];}
    }
    const pairs=[];
    for(const seed of gearSeeds){
@@ -595,17 +633,18 @@ function run(){
      const request=structuredClone(req);
      request.raid.parties[0].players[0].equipment=structuredClone(arms[arm]);
      request.simOptions.randomSeed=String(seed);
-     pair[arm]=measure(request,activeAction,arm==="variant");
+     pair[arm]=measure(request,activeAction,arm==="variant",dualActions);
      if(activeMode&&(arm==="control"?pair[arm].itemCasts!==0:(timingArg===undefined||timingArg==="ready")&&pair[arm].itemCasts<=0))throw Error("Native item cast evidence missing or unexpected");
      if(Math.abs(pair[arm].duration-180)>0.1)throw Error("Unexpected matched duration");
     }
     pairs.push(pair);
    }
-   output={pairs,...(accessoryEvidence||{}),...(activeAction?{action:activeAction,timing:timingArg??"ready"}:{})};
+   if(dualMode&&!verifiedDualTrinketPairs(pairs,timingArg))throw Error("Native dual trinket cast evidence missing or unexpected");
+   output={pairs,...(accessoryEvidence||{}),...(activeAction?{action:activeAction,timing:timingArg??"ready"}:{}),...(dualActions?{actions:dualActions}:{})};
   }else output=measure(req);
   console.log("PROBE_RESULT "+JSON.stringify(output));clearTimeout(timeout);process.exit(0);
  }catch(e){console.error(e);process.exit(1);}},0);
  (async()=>{const go=new Go();const {instance}=await WebAssembly.instantiate(fs.readFileSync(path.join(dir,"lib.wasm")),go.importObject);await go.run(instance);throw Error("WASM runtime ended");})().catch(e=>{console.error(e);process.exit(1);});
 }
 if(require.main===module)run();
-module.exports={extractProbe,extractSelfHealResources,selectProbeSpell,parseProbeJson,extractAllyProbe,healthPolicyRotation,extractPolicyProbe,priestGearProbePlan,priestGearProbePlans,runPriestGearAttempts,matchedPriestGear,priestWeaponCombatPlans,matchedPriestWeapons,priestSetCombatPlan,priestSetCombatPlans,matchedPriestSet,priestAccessoryPlan,priestAccessoryPlans,matchedPriestAccessories,healerWorkerBudget,selectActivePriestTrinket,priestTrinketAction,priestTrinketCasts,sameTrinketControl};
+module.exports={extractProbe,extractSelfHealResources,selectProbeSpell,parseProbeJson,extractAllyProbe,healthPolicyRotation,extractPolicyProbe,priestGearProbePlan,priestGearProbePlans,runPriestGearAttempts,matchedPriestGear,priestWeaponCombatPlans,matchedPriestWeapons,priestSetCombatPlan,priestSetCombatPlans,matchedPriestSet,priestAccessoryPlan,priestAccessoryPlans,matchedPriestAccessories,healerWorkerBudget,selectActivePriestTrinket,priestTrinketAction,priestTrinketCasts,sameTrinketControl,dualTrinketOrder,verifiedDualTrinketPairs};
