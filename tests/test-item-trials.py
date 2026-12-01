@@ -131,6 +131,44 @@ class Trials(unittest.TestCase):
         meta["setIds"]["1"]=99
         self.assertIsNone(m.caster_layout_plan(req,"spec-19",pool,meta))
 
+    def test_measured_weapon_layout_rebuilds_offhand_occupancy_and_budget(self):
+        gear=[{} for _ in range(17)];gear[14]={"id":1,"enchant":7}
+        req={"raid":{"parties":[{"players":[{"equipment":{"items":gear},"rotation":{"type":"TypeAPL"}}]}]}}
+        index={"1":[13,4,8,0,0,60],"2":[13,2,2,0,0,60],"3":[13,3,5,0,0,60]}
+        meta={"items":index,"setIds":{i:0 for i in index},"baselineItems":{i:["Item "+i,60,3,""] for i in index}}
+        def item(i,label,slot,budget=True,kind="Weapon"):
+            return {"id":i,"item_class":kind,"slot":slot,"allowedSpecs":["spec-19"],"allowedWeaponPositions":{"spec-19":[label]},"budgetAdmitted":budget}
+        pool=[item(1,"雙手武器","Two-Hand"),item(2,"主手","One-Hand"),item(3,"副手","Held In Off-hand",False,"Armor")]
+        def arm(v):
+            return {"duration":180,"iterations":1000,"metrics":{"dps":v,"dpsStdev":1},"missingEffectItemIds":[],"missingEffectEnchantIds":[],"missingSetThresholds":[]}
+        row={"spec":"spec-19","position":14,"layoutTrial":True,"weaponTrial":True,"researchCandidate":False,
+             "baseId":1,"itemId":2,"offhandId":3,"control":arm(100),"variant":arm(120)}
+        self.assertEqual(m.measured_weapon_layout(row,"spec-19"),((2,3),(1,0)))
+        self.assertIsNone(m.measured_weapon_layout(row,"spec-10"))
+        draft=m.admitted_seed(req,"spec-19",pool,meta,[row])
+        self.assertEqual(draft["weaponLayout"],{"referenceIds":[1,0],"candidateIds":[2,3]})
+        self.assertEqual((draft["admitted"],draft["occupied"]),(2,2))
+        self.assertEqual([(x["position"],x["id"],x["originalId"]) for x in draft["slots"]],[(14,2,1),(15,3,0)])
+        a,b=m.seed_comparison_requests(req,draft)
+        self.assertEqual(m.sets.player(a)["equipment"]["items"][14:16],[{"id":1},{}])
+        self.assertEqual(m.sets.player(b)["equipment"]["items"][14:16],[{"id":2},{"id":3}])
+        budget=m.budget_seed(req,"spec-19",pool,meta,[row])
+        self.assertNotIn("weaponLayout",budget)
+        a,b=m.direct_profile_requests(req,draft,budget)
+        self.assertEqual(m.sets.player(a)["equipment"]["items"][14:16],[{"id":2},{"id":3}])
+        self.assertEqual(m.sets.player(b)["equipment"]["items"][14:16],[{"id":1},{}])
+        self.assertEqual(gear[14:16],[{"id":1,"enchant":7},{}])
+        self.assertIsNone(m.seed_comparison_requests(req,{**draft,"slots":draft["slots"][:1]}))
+        bad={**row,"variant":{**arm(120),"missingEffectItemIds":[3]}}
+        self.assertNotIn("weaponLayout",m.admitted_seed(req,"spec-19",pool,meta,[bad]))
+        gear[14:16]=[{"id":2,"enchant":7},{"id":3,"enchant":8}]
+        reverse=m.admitted_seed(req,"spec-19",pool,meta,[{**row,"variant":arm(80)}])
+        self.assertEqual(reverse["weaponLayout"],{"referenceIds":[2,3],"candidateIds":[1,0]})
+        self.assertEqual((reverse["admitted"],reverse["occupied"]),(1,1))
+        a,b=m.seed_comparison_requests(req,reverse)
+        self.assertEqual(m.sets.player(a)["equipment"]["items"][14:16],[{"id":2},{"id":3}])
+        self.assertEqual(m.sets.player(b)["equipment"]["items"][14:16],[{"id":1},{}])
+
     def test_weapon_alternate_keeps_slot_and_separates_research(self):
         gear=[{} for _ in range(17)];gear[14]={"id":1};gear[15]={"id":2}
         req={"raid":{"parties":[{"players":[{"equipment":{"items":gear},"rotation":{"type":"TypeAPL"}}]}]}}
