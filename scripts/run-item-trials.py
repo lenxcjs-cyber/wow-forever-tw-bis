@@ -845,6 +845,24 @@ def direct_profile_requests(original,theory,budget):
             gb[i]={"id":gb[i]["id"]} if gb[i].get("id") else {}
     return a,b
 
+def enchant_subtype_matches(record,pos,item_metadata):
+    """Conservative pinned enum gate; exact observation remains mandatory.
+    Unknown types and incomplete weapon metadata do not authorize an enchant.
+    """
+    kind=record.get("enchantType")
+    if type(kind) is not int or kind not in range(6):return False
+    if pos not in (14,15):
+        return kind in (0,3) and (kind!=3 or pos<14)
+    if not isinstance(item_metadata,list) or len(item_metadata)<3 or any(type(v) is not int for v in item_metadata[:3]):return False
+    item_type,hand,weapon=item_metadata[:3]
+    if item_type!=13:return False
+    if kind==1:return pos==14 and hand==4 and weapon not in (5,7)
+    if kind==2:return pos==15 and weapon==7 and hand in (2,3)
+    if kind==4:return pos==14 and hand==4 and weapon==8
+    if kind==5:return pos==15 and weapon==5 and hand in (2,3)
+    if kind==3:return False
+    return weapon not in (5,7) and (hand in (1,2,4) if pos==14 else hand in (2,3))
+
 def observed_enchant_plans(request,sid,sources,metadata,coverage,limit=3):
     """Sample up to three observed effects on ONE item and physical slot.
     All candidates share the exact unenchanted control. Never infer universal
@@ -869,6 +887,7 @@ def observed_enchant_plans(request,sid,sources,metadata,coverage,limit=3):
         for r in found:
             if not isinstance(r,dict) or type(r.get("type")) is not int or not isinstance(r.get("extraTypes"),list) or not isinstance(r.get("classes"),list):continue
             if slot_type not in [r["type"],*r["extraTypes"]] or r["classes"] and clsid not in r["classes"]:continue
+            if not enchant_subtype_matches(r,pos,metadata.get("items",{}).get(str(gear[pos].get("id")))):continue
             profession=r.get("requiredProfession")
             if type(profession) is not int or profession<0:continue
             if profession and (profession not in sets.PROFESSIONS or not sets.profession_allowed({"requiredProfession":sets.PROFESSIONS[profession]},p)):continue
@@ -903,10 +922,12 @@ def observed_enchant_plan(request,sid,sources,metadata,coverage):
 
 def resolve_observed_enchants(rows):
     """Only rank a complete same-control sample, including no enchant."""
-    if not rows:return None
+    if not isinstance(rows,list) or not rows or any(not isinstance(r,dict) for r in rows):return None
     first=rows[0];ids=first.get("sampledEnchantIds");sid=first.get("spec")
-    if not isinstance(ids,list) or not ids or ids!=sorted(set(ids)) or any(type(i) is not int or i<=0 for i in ids):return None
-    if len(rows)!=len(ids) or {r.get("enchantId") for r in rows}!=set(ids):return None
+    if not isinstance(ids,list) or not 1<=len(ids)<=3 or any(type(i) is not int or i<=0 for i in ids) or ids!=sorted(set(ids)):return None
+    if not isinstance(sid,str) or sid not in {"spec-"+str(i) for i in range(1,29)} or sid in mod.HEALERS:return None
+    if len(rows)!=len(ids) or any(type(r.get("enchantId")) is not int for r in rows) or {r["enchantId"] for r in rows}!=set(ids):return None
+    if any(not isinstance(r.get(k),dict) or not isinstance(r[k].get("metrics"),dict) for r in rows for k in ("control","variant")):return None
     keys=("spec","profile","position","itemId","sourceRequestFile","sampledEnchantIds")
     if any(r.get("status")!="measured" or r.get("error") or r.get("control")!=first.get("control") or any(r.get(k)!=first.get(k) for k in keys) for r in rows):return None
     arms={0:first["control"],**{r["enchantId"]:r["variant"] for r in rows}}
