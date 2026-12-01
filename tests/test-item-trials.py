@@ -297,6 +297,42 @@ class Trials(unittest.TestCase):
         self.assertEqual(m.resolved_pair_rows([row(2,110),bad]),[])
         self.assertEqual(m.measured_winner(m.resolved_pair_rows([row(2,90),row(3,80)])[0]),(1,2))
 
+    def test_budget_subset_reuses_only_directly_measured_eligible_arms(self):
+        gear=[{} for _ in range(17)];gear[0]={"id":1}
+        req={"raid":{"parties":[{"players":[{"equipment":{"items":gear},"rotation":{"type":"TypeAPL"}}]}]}}
+        meta={"items":{str(i):[1,0,0,2,0,60] for i in range(1,5)},
+              "setIds":{str(i):0 for i in range(1,5)},
+              "baselineItems":{str(i):["Item "+str(i),60,3,""] for i in range(1,5)}}
+        def item(i,budget):
+            return {"id":i,"item_class":"Armor","slot":"Head","subclass":"Leather",
+                    "source_summary":"fixture","allowedSpecs":["spec-1"],"budgetAdmitted":budget}
+        formal=[item(1,False),item(2,True),item(3,True),item(4,False)]
+        def arm(v):
+            return {"duration":180,"iterations":1000,"metrics":{"dps":v,"dpsStdev":1},
+                    "missingEffectItemIds":[],"missingEffectEnchantIds":[],"missingSetThresholds":[]}
+        def row(i,v):
+            return {"spec":"spec-1","sourceRequestFile":"same","position":0,"referenceItemId":1,
+                    "admittedPair":True,"baseId":1,"itemId":i,"sampledIds":[1,2,3,4],
+                    "control":arm(100),"variant":arm(v)}
+        rows=[row(2,110),row(3,120),row(4,140)]
+        self.assertEqual(m.measured_winner(m.resolved_pair_rows(rows)[0]),(4,1))
+        for sample in (rows,list(reversed(rows)),rows[:2],[*rows[:2],{**rows[2],"error":"timeout"}]):
+            result=m.resolved_pair_rows(sample,{2,3})
+            self.assertEqual(len(result),1)
+            self.assertEqual(result[0]["resolvedEligibleIds"],[2,3])
+            self.assertEqual(m.measured_winner(result[0]),(3,2))
+            draft=m.budget_seed(req,"spec-1",formal,meta,sample)
+            self.assertEqual((draft["slots"][0]["id"],draft["slots"][0]["status"]),(3,"local-winner"))
+        self.assertEqual(m.resolved_pair_rows(rows[:1],{2,3}),[])
+        self.assertEqual(m.resolved_pair_rows(rows,{3}),[])
+        self.assertEqual(m.resolved_pair_rows([rows[0],{**rows[1],"control":arm(101)}],{2,3}),[])
+        missing=arm(120);missing["missingEffectItemIds"]=[3]
+        self.assertEqual(m.resolved_pair_rows([rows[0],{**rows[1],"variant":missing}],{2,3}),[])
+        self.assertEqual(m.resolved_pair_rows([rows[0],row(3,110)],{2,3}),[])
+        self.assertEqual(m.resolved_pair_rows(rows[:2]),[])
+        self.assertEqual(m.measured_winner(m.resolved_pair_rows([rows[0]],{1,2})[0]),(2,1))
+        self.assertEqual(m.resolved_pair_rows([{**rows[0],"sampledIds":[1,2,3,4,4]},rows[1]],{2,3}),[])
+
     def test_accessory_pair_research_normalizes_both_slots_and_excludes_duplicates(self):
         gear=[{} for _ in range(17)];gear[10]={"id":1,"enchant":7};gear[11]={"id":2,"enchant":8};gear[12]={"id":9}
         req={"raid":{"parties":[{"players":[{"equipment":{"items":gear},"rotation":{"type":"TypeAPL"}}]}]}}
