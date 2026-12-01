@@ -3821,6 +3821,26 @@ console.log("PASS: observed pinned quest source remains conservative about phase
  assert.equal(compareOptimized(optTheory,profileRow("budget",{policy:"55-85"}),commit,build),null);
  assert.equal(compareOptimized(optTheory,{...optBudget,pairs:optBudget.pairs.map(p=>({...p,control:{...p.control,dtps:999}}))},commit,build),null);
  assert.equal(compareOptimized(optTheory,{...optBudget,plan:{...optBudget.plan,allOccupiedSlotsAdmitted:false}},commit,build).fullyAdmitted,false);
+ // Revert a single measured group while preserving the shared control and strip union.
+ const {priestJointAblations,slimPriestJointAblation,verifiedJointAblation}=require("../scripts/healer-cast-probe.cjs");
+ const ablations=priestJointAblations(weaponWinner);
+ assert.equal(ablations.length,3);assert.equal(ablations[0].kind,"weapon");
+ assert.deepEqual(ablations[0].candidateIds.slice(14,16),[15,0]);
+ assert.deepEqual(ablations[0].control,weaponWinner.control);
+ assert.deepEqual(ablations[0].variant.items[14],{id:15});
+ assert.deepEqual(ablations[0].variant.items[15],{});
+ assert.deepEqual(weaponWinner.candidateIds.slice(14,16),[203,204]);
+ const aRow={...make(weaponWinner,120),policy:"70-90",plannedDuration:180};
+ const abTrial={ablation:slimPriestJointAblation(ablations[0]),status:"measured",pairs:aRow.pairs.map(p=>({...p,variant:{...p.variant,effectiveHealing:125}}))};
+ assert.equal(verifiedJointAblation(aRow,abTrial,ablations[0]),true);
+ assert.equal(verifiedJointAblation(aRow,{...abTrial,pairs:abTrial.pairs.map(p=>({...p,control:{...p.control,netManaUsed:51}}))},ablations[0]),false);
+ const abValidate=new Function("validatedHealerPolicyProbe",section("function validatedJointAblations(","function compareHealerJointOptimized(")+";return validatedJointAblations;")(()=>true);
+ assert.deepEqual(abValidate({...aRow,ablationTrials:[abTrial]},commit,build),[abTrial]);
+ assert.equal(abValidate({...aRow,ablationTrials:[abTrial,abTrial]},commit,build),null);
+ assert.equal(abValidate({...aRow,ablationTrials:[{...abTrial,ablation:{...abTrial.ablation,candidateIds:weaponWinner.candidateIds}}]},commit,build),null);
+ assert.equal(abValidate({...aRow,ablationTrials:[{...abTrial,pairs:abTrial.pairs.map(p=>({...p,control:{...p.control,dtps:101}}))}]},commit,build),null);
+ assert.deepEqual(abValidate(aRow,commit,build),[]);
+ console.log("PASS: bounded full joint reversion preserves control, identity and evidence isolation");
  console.log("PASS: common verified strategies and fair optimised theory-budget comparison");
  console.log("PASS: full joint timing zero-cast, coverage and validated strategy ranking");
  console.log("PASS: full joint dual trinket strategy, identity, count and dependency gates");
