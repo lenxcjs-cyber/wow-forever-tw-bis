@@ -697,6 +697,14 @@ function verifiedEnchantActivationTrial(row,trial,expected){
   const x=p[a];return ["effectiveHealing","overhealing","secondsOom","dtps"].every(k=>Number.isFinite(x[k])&&x[k]>=0)&&x.secondsOom<=180&&Number.isFinite(x.netManaUsed);
  })));
 }
+function verifiedEnchantDualTrial(row,trial,expected,strategy){
+ const single=row?.enchantActivationTrial,base=row?.dualTrials?.find(t=>t.strategy===strategy);
+ const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+ if(!dualTrinketPolicies.includes(strategy)||base?.status!=="measured"||!verifiedJointDualTrial(row,base,strategy)||single?.status!=="measured"||!verifiedEnchantActivationTrial(row,single,expected)||trial?.timing!==strategy||!same(trial.enchants,expected.enchants)||!same(trial.actions,base.actions)||!same(trial.action,base.action)||!same(trial.controlEffectCoverage,expected.candidateEffectCoverage)||!same(trial.candidateEffectCoverage,expected.candidateEffectCoverage))return false;
+ return verifiedJointDualTrial({...row,pairs:row.combinedEnchantTrial.pairs,activeTrial:single},trial,strategy)&&trial.pairs.every(p=>["control","variant"].every(a=>{
+  const x=p[a];return ["effectiveHealing","overhealing","secondsOom","dtps"].every(k=>Number.isFinite(x[k])&&x[k]>=0)&&x.secondsOom<=180&&Number.isFinite(x.netManaUsed);
+ }));
+}
 function slimPriestJointAblation(a){const {control,variant,...out}=a;return out;}
 function verifiedJointAblation(row,trial,expected){
  if(!trial||!expected||JSON.stringify(trial.ablation)!==JSON.stringify(slimPriestJointAblation(expected))||!Array.isArray(row?.pairs)||row.pairs.length!==3||!Array.isArray(trial.pairs)||trial.pairs.length!==3)return false;
@@ -734,7 +742,7 @@ function healerWorkerBudget(totalMs,now=Date.now,spawn=cp.spawnSync){
  };
 }
 function run(){
- const [dir,site,root,presetRoot,mode,spec,decl,spell,seconds,positionArg,referenceArg,candidateArg,timingArg]=process.argv.slice(2);
+ const [dir,site,root,presetRoot,mode,spec,decl,spell,seconds,positionArg,referenceArg,candidateArg,timingArg,enchantedPolicy]=process.argv.slice(2);
  if(!["worker","ally-worker","policy-worker","pressure-worker","gear-worker","weapon-worker","set-worker","accessory-worker","active-trinket-worker","joint-worker"].includes(mode)){
   const budget=healerWorkerBudget(38*60*1000);
   const rows=[],failed=[];
@@ -1115,6 +1123,33 @@ function run(){
    publishJoint();
   }
   publishJoint();
+  // Compare the same three native dual-item policies on the enchanted draft.
+  // Preserve the independent second-item prerequisite in both layouts.
+  for(const row of jointRows){
+   row.enchantDualTrials=[];
+   const combined=row.combinedEnchantTrial,single=row.enchantActivationTrial;
+   if(combined?.status!=="measured"||single?.status!=="measured")continue;
+   const plan=priestJointComparablePlans(row.spec,accessoryGear,catalog,meta,jointEvidence).find(x=>x.profile===row.profile);
+   const [armor,weapon]=combined.enchants.map(e=>e.enchantId);
+   const expected=priestCombinedEnchantPlan(plan,accessoryGear,meta,enchantCoverage,armor,weapon);
+   if(!expected||!verifiedEnchantActivationTrial(row,single,expected))continue;
+   const talent=row.spec==="spec-13"?"DiscTalents":"HolyTalents";
+   let second=null;
+   for(const strategy of dualTrinketPolicies){
+    const base=row.dualTrials?.find(t=>t.strategy===strategy);
+    if(base?.status!=="measured"||!verifiedJointDualTrial(row,base,strategy)||strategy!=="second-only"&&!second){row.enchantDualTrials.push({strategy,status:"not-run",reason:"Matching unenchanted policy or enchanted second-item control unavailable"});continue;}
+    const result=budget.run(process.execPath,[__filename,dir,site,root,presetRoot,"joint-worker",row.spec,talent,row.policy,"180",row.profile,"combined-enchant-active",String(armor),String(weapon),strategy],{encoding:"utf8",timeout:45000,maxBuffer:2*1024*1024});
+    try{
+     if(result.status!==0)throw Error(result.error?.message||result.stderr||"Native enchanted dual worker failed");
+     const data=JSON.parse(result.stdout.split("\n").find(x=>x.startsWith("PROBE_RESULT ")).slice(13));
+     if(JSON.stringify(data.plan)!==JSON.stringify(row.plan)||!verifiedEnchantDualTrial(row,data,expected,strategy)||second&&JSON.stringify(data.actions)!==JSON.stringify(second.actions))throw Error("Enchanted dual identity, coverage, casts or no-use control mismatch");
+     const trial={strategy,status:"measured",enchants:data.enchants,action:data.action,actions:data.actions,timing:data.timing,pairs:data.pairs,controlEffectCoverage:data.controlEffectCoverage,candidateEffectCoverage:data.candidateEffectCoverage};
+     row.enchantDualTrials.push(trial);if(strategy==="second-only")second=trial;
+    }catch(e){row.enchantDualTrials.push({strategy,status:"failed",reason:String(e.message||e).slice(0,300)||"Unknown error"});}
+    publishJoint();
+   }
+  }
+  publishJoint();
   runGearResearch(true);
   if(budget.limited){console.warn("Healer research time budget exhausted; all scheduled rows accounted for, some workers not completed.");process.exitCode=1;}
   return;
@@ -1141,7 +1176,8 @@ function run(){
  require(path.join(dir,"wasm_exec.js"));
  const timeout=setTimeout(()=>process.exit(1),35000);
  globalThis.wasmready=()=>setTimeout(()=>{try{
-  const activationTiming=combinedActive?"ready":timingArg;
+  if(combinedActive&&enchantedPolicy!==undefined&&!dualTrinketPolicies.includes(enchantedPolicy))throw Error("Unknown enchanted dual policy");
+  const activationTiming=combinedActive?(enchantedPolicy??"ready"):timingArg;
   const dualMode=(activeMode||jointActive)&&dualTrinketPolicies.includes(activationTiming);
   let auraLinks=null,auraPositions=[];if(gearMode&&!activeMode){try{auraLinks=JSON.parse(fs.readFileSync(path.join(dir,"items.json"),"utf8")).itemAuraLinks??null;}catch(e){}}
   const measure=(request,activeAction=null,enable=false,dualActions=null)=>{
@@ -1149,7 +1185,7 @@ function run(){
    actor.rotation={type:"TypeAPL"};
    const preflight=parseProbeJson(globalThis.computeStatsJson(JSON.stringify({raid:request.raid,encounter:request.encounter,skipRotation:true})),"ComputeStats");
    actor.rotation.priorityList=policyMode?healthPolicyRotation(preflight,spell):[{action:{castFriendlySpell:{spellId:selectProbeSpell(preflight,spellId),target:ally?{type:"Player",index:1}:{type:"Self"}}}}];
-   if(dualActions&&enable)actor.rotation.priorityList.unshift(...dualTrinketOrder(dualActions,timingArg).map(x=>priestTrinketAction(x)));
+   if(dualActions&&enable)actor.rotation.priorityList.unshift(...dualTrinketOrder(dualActions,activationTiming).map(x=>priestTrinketAction(x)));
    else if(activeAction&&enable)actor.rotation.priorityList.unshift(priestTrinketAction(activeAction,activationTiming??"ready"));
    const result=parseProbeJson(globalThis.raidSimJson(JSON.stringify(request)),"RaidSim");
    if(pressureMode)return priestPressureOutcome(result);
@@ -1221,7 +1257,7 @@ function run(){
     }
     pairs.push(pair);
    }
-   if(dualMode&&!verifiedDualTrinketPairs(pairs,timingArg))throw Error("Native dual trinket cast evidence missing or unexpected");
+   if(dualMode&&!verifiedDualTrinketPairs(pairs,activationTiming))throw Error("Native dual trinket cast evidence missing or unexpected");
    output={pairs,...(jointResult||{}),...(accessoryEvidence||{}),...(activeAction?{action:activeAction,timing:activationTiming??"ready"}:{}),...(dualActions?{actions:dualActions}:{})};
   }else if(pressureMode){
    const samples=[];
@@ -1236,4 +1272,4 @@ function run(){
  (async()=>{const go=new Go();const {instance}=await WebAssembly.instantiate(fs.readFileSync(path.join(dir,"lib.wasm")),go.importObject);await go.run(instance);throw Error("WASM runtime ended");})().catch(e=>{console.error(e);process.exit(1);});
 }
 if(require.main===module)run();
-module.exports={extractProbe,extractSelfHealResources,selectProbeSpell,parseProbeJson,extractAllyProbe,healthPolicyRotation,extractPolicyProbe,priestGearProbePlan,priestGearProbePlans,runPriestGearAttempts,matchedPriestGear,priestWeaponCombatPlans,matchedPriestWeapons,priestSetCombatPlan,priestSetCombatPlans,matchedPriestSet,priestAccessoryPlan,priestAccessoryPlans,matchedPriestAccessories,healerWorkerBudget,selectActivePriestTrinket,priestTrinketAction,priestTrinketCasts,sameTrinketControl,dualTrinketOrder,verifiedDualTrinketPairs,priestItemAuraEvidence,priestLinkedSpellAuraEvidence,priestAuraTrialIds,priestPressureOutcome,validPressureSamples,priestJointDraft,slimPriestJointDraft,priestJointComparablePlans,verifiedJointTrinketTrial,verifiedJointDualTrial,verifiedJointTimingTrial,priestJointAblations,slimPriestJointAblation,verifiedJointAblation,priestRetainedEnchantPlan,priestReplacementEnchantPlans,verifiedRetainedEnchantTrial,priestEnchantSampleWinner,priestCombinedEnchantPlan,verifiedCombinedEnchantTrial,verifiedEnchantActivationTrial};
+module.exports={extractProbe,extractSelfHealResources,selectProbeSpell,parseProbeJson,extractAllyProbe,healthPolicyRotation,extractPolicyProbe,priestGearProbePlan,priestGearProbePlans,runPriestGearAttempts,matchedPriestGear,priestWeaponCombatPlans,matchedPriestWeapons,priestSetCombatPlan,priestSetCombatPlans,matchedPriestSet,priestAccessoryPlan,priestAccessoryPlans,matchedPriestAccessories,healerWorkerBudget,selectActivePriestTrinket,priestTrinketAction,priestTrinketCasts,sameTrinketControl,dualTrinketOrder,verifiedDualTrinketPairs,priestItemAuraEvidence,priestLinkedSpellAuraEvidence,priestAuraTrialIds,priestPressureOutcome,validPressureSamples,priestJointDraft,slimPriestJointDraft,priestJointComparablePlans,verifiedJointTrinketTrial,verifiedJointDualTrial,verifiedJointTimingTrial,priestJointAblations,slimPriestJointAblation,verifiedJointAblation,priestRetainedEnchantPlan,priestReplacementEnchantPlans,verifiedRetainedEnchantTrial,priestEnchantSampleWinner,priestCombinedEnchantPlan,verifiedCombinedEnchantTrial,verifiedEnchantActivationTrial,verifiedEnchantDualTrial};
