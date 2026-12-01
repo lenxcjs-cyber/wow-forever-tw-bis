@@ -3765,6 +3765,26 @@ console.log("PASS: observed pinned quest source remains conservative about phase
  assert.equal(validActive({...jointRow,activeTrial:{status:"failed",reason:"fixture"}},commit,build),true);
  assert.equal(validActive({...jointRow,plan:{...jointRow.plan,retainedUnverified:[12]},activeTrial:trial},commit,build),false);
  assert.equal(validActive({...jointRow,activeTrial:{...trial,pairs:trial.pairs.map(p=>({...p,control:{...p.control,itemCasts:1}}))}},commit,build),false);
+ // Dual trials reuse the independently measured first and second item identities.
+ const {verifiedJointDualTrial}=require("../scripts/healer-cast-probe.cjs");
+ const dualRow={...jointRow,activeTrial:trial};
+ const secondAction={id:{itemId:14,tag:0},friendly:false};
+ const dual=(strategy,counts)=>({strategy,timing:strategy,status:"measured",action:trial.action,actions:[trial.action,secondAction],pairs:trial.pairs.map(p=>({...p,control:{...p.control,itemCastsBySlot:[0,0]},variant:{...p.variant,itemCastsBySlot:counts,itemCasts:counts[0]+counts[1]}}))});
+ const second=dual("second-only",[0,1]),firstPriority=dual("first-then-second",[1,1]),secondPriority=dual("second-then-first",[0,2]);
+ assert.equal(verifiedJointDualTrial(dualRow,second,"second-only"),true);
+ assert.equal(verifiedJointDualTrial(dualRow,firstPriority,"first-then-second"),true);
+ assert.equal(verifiedJointDualTrial(dualRow,dual("second-only",[1,1]),"second-only"),false);
+ assert.equal(verifiedJointDualTrial(dualRow,{...second,actions:[trial.action,trial.action]},"second-only"),false);
+ assert.equal(verifiedJointDualTrial(dualRow,{...second,pairs:second.pairs.map(p=>({...p,control:{...p.control,netManaUsed:51}}))},"second-only"),false);
+ const validDual=new Function("validatedHealerPolicyProbe",section("function validJointTrinketTrial(","function validatedHealerJointProbe(")+";return validJointDualTrials;")(()=>true);
+ const dualTrials=[second,firstPriority,secondPriority];
+ assert.equal(validDual({...dualRow,dualTrials},commit,build),true);
+ assert.equal(validDual({...dualRow,dualTrials:[firstPriority,second,secondPriority]},commit,build),false);
+ assert.equal(validDual({...dualRow,dualTrials:[{strategy:"second-only",status:"failed",reason:"fixture"},firstPriority,secondPriority]},commit,build),false);
+ assert.equal(validDual({...dualRow,dualTrials:[{strategy:"second-only",status:"failed",reason:"fixture"},{strategy:"first-then-second",status:"not-run",reason:"fixture"},{strategy:"second-then-first",status:"not-run",reason:"fixture"}]},commit,build),true);
+ assert.equal(validDual({...dualRow,dualTrials:[second,{...firstPriority,actions:[trial.action,{...secondAction,id:{itemId:14,tag:1}}]},secondPriority]},commit,build),false);
+ assert.equal(validDual({...dualRow,dualTrials:[second,firstPriority,{...secondPriority,pairs:secondPriority.pairs.map(p=>({...p,variant:{...p.variant,itemCasts:99}}))}]},commit,build),false);
+ console.log("PASS: full joint dual trinket strategy, identity, count and dependency gates");
  console.log("PASS: full joint trinket activation identity, control and cast gates");
  console.log("PASS: joint profile common strip union and matched control comparison");
 }
