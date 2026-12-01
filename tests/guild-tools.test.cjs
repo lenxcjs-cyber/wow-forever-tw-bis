@@ -3931,3 +3931,40 @@ console.log("PASS: observed pinned quest source remains conservative about phase
  assert.equal(verifiedRetainedEnchantTrial(row,{...trial,pairs:trial.pairs.map(p=>({...p,variant:{...p.variant,secondsOom:181}}))},expected),false);
  console.log("PASS: exact retained priest enchant identity, no gear mutation and matched full-layout baseline");
 }
+
+{
+ const {priestReplacementEnchantPlans,verifiedRetainedEnchantTrial}=require("../scripts/healer-cast-probe.cjs");
+ const pin="3b9c125a9b1387cd53ce2bb12969e0c6b54b813e";
+ const original={items:Array.from({length:17},(_,i)=>({id:i+1}))};
+ original.items[0].enchant=103;
+ const plan={candidateIds:original.items.map(x=>x.id),commonStrippedPositions:[0,2,14],variant:structuredClone(original)};
+ plan.candidateIds[0]=101;plan.variant.items[0]={id:101};
+ plan.candidateIds[2]=102;plan.variant.items[2]={id:102};
+ plan.candidateIds[14]=115;plan.variant.items[14]={id:115};
+ const rec=(patch={})=>({name:"Healing Power",type:1,extraTypes:[],classes:[5],enchantType:0,requiredProfession:0,phase:1,sourceCount:1,...patch});
+ const items=Object.fromEntries([...original.items,...plan.variant.items].map(x=>[x.id,[x.id===101?1:x.id===102?3:13,0,0,""]]));
+ const meta={metadataVersion:2,items,enchants:Object.fromEntries([101,102,103,104,105,106,107,108,109,110,111].map(x=>[x,true])),enchantRecords:{
+  "101":[rec()],"102":[rec({name:"Intellect"})],"103":[rec({name:"Other observed"})],"104":[rec({requiredProfession:1})],"105":[rec({classes:[8]})],"106":[rec({type:3})],"107":[rec(),rec({name:"Ambiguous"})],"108":[rec({sourceCount:0})],"109":[rec({enchantType:1})],"110":[rec({name:"Stamina"})],"111":[rec({type:13})]
+ },setIds:Object.fromEntries(Object.keys(items).map(x=>[x,0])),baselineItems:items};
+ const coverage={commit:pin,enchants:new Set(),items:new Set(),sets:{}};
+ const plans=priestReplacementEnchantPlans(plan,original,meta,coverage);
+ assert.deepEqual(plans.map(x=>x.enchant.enchantId),[103,101]);
+ assert.equal(plans[0].enchant.observed,true);
+ assert.equal(plans[1].enchant.observed,false);
+ assert.deepEqual(plans[0].control,plan.variant);
+ assert.deepEqual(plans[0].variant.items[0],{id:101,enchant:103});
+ assert.deepEqual(plans[0].variant.items.slice(1),plan.variant.items.slice(1));
+ assert.deepEqual(plan.variant.items[0],{id:101});
+ const missing={...coverage,enchants:new Set([101,102,103,106])};
+ assert.deepEqual(priestReplacementEnchantPlans(plan,original,meta,missing),[]);
+ assert.deepEqual(priestReplacementEnchantPlans(plan,original,{...meta,metadataVersion:1},coverage),[]);
+ assert.deepEqual(priestReplacementEnchantPlans({...plan,commonStrippedPositions:[14]},original,meta,coverage),[]);
+ assert.deepEqual(priestReplacementEnchantPlans({...plan,commonStrippedPositions:[0],variant:{items:plan.variant.items.map((x,i)=>i===0?{...x,enchant:999}:x)}},original,meta,coverage),[]);
+ assert.deepEqual(priestReplacementEnchantPlans(plan,original,{...meta,enchantRecords:{"107":[rec(),rec({requiredProfession:1})]}},coverage),[]);
+ const arm={duration:180,dtps:20,effectiveHealing:3500,overhealing:100,totalManaSpent:500,actualManaGained:100,netManaUsed:400,secondsOom:0,casts:20,healing:3600};
+ const row={pairs:[1,2,3].map(seed=>({seed,variant:{...arm}}))};
+ const t={enchant:plans[0].enchant,controlEffectCoverage:plans[0].controlEffectCoverage,candidateEffectCoverage:plans[0].candidateEffectCoverage,pairs:[1,2,3].map(seed=>({seed,control:{...arm},variant:{...arm,netManaUsed:380}}))};
+ assert.equal(verifiedRetainedEnchantTrial(row,t,plans[0]),true);
+ assert.equal(verifiedRetainedEnchantTrial(row,t,plans[1]),false);
+ console.log("PASS: priest replacement enchant samples, native compatibility, bounded candidates and exact baseline");
+}
