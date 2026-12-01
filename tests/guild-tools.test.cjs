@@ -4075,3 +4075,38 @@ console.log("PASS: observed pinned quest source remains conservative about phase
  assert.equal(verifiedEnchantActivationTrial(row,{...trial,pairs:trial.pairs.map(p=>({...p,variant:{...p.variant,secondsOom:181}}))},expected),false);
  console.log("PASS: priest enchant and trinket four-cell controls reject mismatched actions, seeds, casts and coverage");
 }
+
+{
+ const {verifiedEnchantDualTrial}=require("../scripts/healer-cast-probe.cjs");
+ const pin="3b9c125a9b1387cd53ce2bb12969e0c6b54b813e";
+ const coverage={commit:pin,missingEffectItemIds:[],missingEffectEnchantIds:[],missingSetThresholds:[]};
+ const enchants=[{position:0,enchantId:101,itemId:1001},{position:14,enchantId:201,itemId:1002}];
+ const expected={enchants,controlEffectCoverage:coverage,candidateEffectCoverage:coverage};
+ const action={id:{itemId:301,tag:0},friendly:true},actions=[action,{id:{itemId:302,tag:0},friendly:false}];
+ const arm={duration:180,dtps:20,effectiveHealing:3500,overhealing:100,totalManaSpent:500,actualManaGained:100,netManaUsed:400,secondsOom:0,casts:20,healing:3600};
+ const pairs=(a,b)=>[1,2,3].map(seed=>({seed,control:{...arm,...a},variant:{...arm,...b}}));
+ const e={effectiveHealing:3600,netManaUsed:380,healing:3700},off={itemCasts:0},on={itemCasts:2};
+ const combined={status:"measured",enchants,controlEffectCoverage:coverage,candidateEffectCoverage:coverage,pairs:pairs({},e)};
+ const base={status:"measured",action,pairs:pairs(off,on)};
+ const single={status:"measured",action,timing:"ready",enchants,controlEffectCoverage:coverage,candidateEffectCoverage:coverage,pairs:pairs({...e,...off},{...e,...on})};
+ const ids=Array(17).fill(1);ids[12]=301;ids[13]=302;
+ const strategy="second-only",zero={itemCasts:0,itemCastsBySlot:[0,0]},second={itemCasts:2,itemCastsBySlot:[0,2]};
+ const baseline={status:"measured",strategy,timing:strategy,action,actions,pairs:pairs(zero,second)};
+ const row={plan:{candidateIds:ids},pairs:pairs({},{}),combinedEnchantTrial:combined,activeTrial:base,enchantActivationTrial:single,dualTrials:[baseline]};
+ const trial={status:"measured",strategy,timing:strategy,action,actions,enchants,controlEffectCoverage:coverage,candidateEffectCoverage:coverage,pairs:pairs({...e,...zero},{...e,...second})};
+ assert.equal(verifiedEnchantDualTrial(row,trial,expected,strategy),true);
+ assert.equal(verifiedEnchantDualTrial(row,{...trial,actions:[...actions].reverse()},expected,strategy),false);
+ assert.equal(verifiedEnchantDualTrial(row,{...trial,timing:"first-then-second"},expected,strategy),false);
+ assert.equal(verifiedEnchantDualTrial(row,{...trial,pairs:trial.pairs.map(p=>({...p,variant:{...p.variant,itemCastsBySlot:[1,1]}}))},expected,strategy),false);
+ assert.equal(verifiedEnchantDualTrial(row,{...trial,pairs:trial.pairs.map(p=>({...p,variant:{...p.variant,itemCasts:3}}))},expected,strategy),false);
+ assert.equal(verifiedEnchantDualTrial(row,{...trial,pairs:trial.pairs.map(p=>({...p,control:{...p.control,netManaUsed:381}}))},expected,strategy),false);
+ assert.equal(verifiedEnchantDualTrial(row,{...trial,enchants:[]},expected,strategy),false);
+ assert.equal(verifiedEnchantDualTrial(row,{...trial,candidateEffectCoverage:null},expected,strategy),false);
+ assert.equal(verifiedEnchantDualTrial({...row,dualTrials:[]},trial,expected,strategy),false);
+ assert.equal(verifiedEnchantDualTrial({...row,enchantActivationTrial:{status:"failed"}},trial,expected,strategy),false);
+ assert.equal(verifiedEnchantDualTrial(row,{...trial,pairs:trial.pairs.slice(1)},expected,strategy),false);
+ const priority="first-then-second",pbase={...baseline,strategy:priority,timing:priority,pairs:pairs(zero,{itemCasts:2,itemCastsBySlot:[2,0]})};
+ const pTrial={...trial,strategy:priority,timing:priority,pairs:pairs({...e,...zero},{...e,itemCasts:2,itemCastsBySlot:[2,0]})};
+ assert.equal(verifiedEnchantDualTrial({...row,dualTrials:[baseline,pbase]},pTrial,expected,priority),true);
+ console.log("PASS: enchanted dual trinket exact policies and native per-item cast accounting");
+}
