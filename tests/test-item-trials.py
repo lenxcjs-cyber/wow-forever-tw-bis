@@ -223,8 +223,10 @@ class Trials(unittest.TestCase):
         self.assertEqual(m.sets.player(req)["equipment"]["items"],gear)
 
     def test_item_phase_budgets_preserve_followup_reserves(self):
-        self.assertEqual(m.PHASE_DEADLINES["single"],540)
-        self.assertEqual(list(m.PHASE_DEADLINES.values()),[540,600,660,720,780])
+        self.assertEqual(m.PHASE_DEADLINES["single"],360)
+        self.assertEqual(list(m.PHASE_DEADLINES.values()),[360,420,540,660,780])
+        self.assertEqual(sum(m.PHASE_SECONDS.values()),780)
+        self.assertEqual([m.PHASE_SECONDS[k] for k in ("theory","budget","direct")],[120,120,120])
         self.assertGreaterEqual(17*60-m.PHASE_DEADLINES["direct"],120)
 
     def test_round_robin_keeps_all_planned_jobs(self):
