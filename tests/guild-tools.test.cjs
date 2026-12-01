@@ -3264,3 +3264,13 @@ console.log("PASS: observed pinned quest source remains conservative about phase
  assert.equal(priestGearProbePlan("spec-13",stat,{...catalog,items:[{...catalog.items[0],nativeResearchOnly:true}]}),null);
  console.log("PASS: priest matched gear enchant isolation and acquisition tier gate");
 }
+
+{
+ const {priestGearProbePlans}=require("../scripts/healer-cast-probe.cjs");
+ const commit="3b9c125a9b1387cd53ce2bb12969e0c6b54b813e",build="1.60.1.71139";
+ const stat={format:"tomb-healer-stat-research/1",commit,build,rows:[{spec:"spec-13",slotComparisons:[3,1,1].map(position=>({position,referenceId:position+10,samples:[{id:position+100,stats:{}}]}))}]};
+ const catalog={format:"tomb-acquisition-admitted/1",build,items:[101,103].map(id=>({id,name:"Candidate",allowedSpecs:["spec-13"]}))};
+ assert.deepEqual(priestGearProbePlans("spec-13",stat,catalog).map(x=>x.position),[1,3]);
+ assert.deepEqual(priestGearProbePlans("spec-14",stat,catalog),[]);
+ console.log("PASS: all measured admitted positions with duplicate slot guard");
+}

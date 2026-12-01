@@ -99,26 +99,35 @@ function extractPolicyProbe(result){
  }
  if(!common)throw Error("No verified healing casts in policy");
  const sum=k=>skills.reduce((n,x)=>n+x[k],0);
- return {...Object.fromEntries(["duration","dtps","totalManaSpent","actualManaGained","netManaUsed","secondsOom"].map(k=>[k,common[k]])),skills,casts:sum("casts"),healing:sum("healing"),effectiveHealing:sum("effectiveHealing"),overhealing:sum("overhealing")};
+ const receiver=players.find(p=>p.name==="Priest controlled receiver");
+ const hp=receiver?.resources?.filter(x=>x.type==="ResourceTypeHealth"||x.type===6)||[];
+ let receiverHealth=null;
+ if(hp.length&&hp.every(x=>Number.isFinite(x.gain)&&Number.isFinite(x.actualGain??0)&&(x.gain>=0?(x.actualGain??0)>=0&&(x.actualGain??0)<=x.gain+1e-6:(x.actualGain??0)<=0&&(x.actualGain??0)>=x.gain-1e-6))){
+  const gained=hp.reduce((n,x)=>n+Math.max(0,x.actualGain??0),0),lost=hp.reduce((n,x)=>n+Math.max(0,-(x.actualGain??0)),0);
+  if(lost>0&&gained+1e-6>=sum("effectiveHealing"))receiverHealth={gained,lost,netChange:gained-lost};
+ }
+ return {receiverHealth,...Object.fromEntries(["duration","dtps","totalManaSpent","actualManaGained","netManaUsed","secondsOom"].map(k=>[k,common[k]])),skills,casts:sum("casts"),healing:sum("healing"),effectiveHealing:sum("effectiveHealing"),overhealing:sum("overhealing")};
 }
 const gearSeeds=[1,2,3];
 // Deterministic initial sample: earliest admitted non-set armor/accessory position, then first measured ID.
 // No selection by favorable combat outcomes. Both arms remove the changed slot's enchant.
-function priestGearProbePlan(spec,stat,catalog){
- if(stat?.format!=="tomb-healer-stat-research/1"||stat.commit!==pin||stat.build!==build||catalog?.format!=="tomb-acquisition-admitted/1"||catalog.build!==build||!Array.isArray(stat.rows)||!Array.isArray(catalog.items))return null;
+function priestGearProbePlans(spec,stat,catalog){
+ if(stat?.format!=="tomb-healer-stat-research/1"||stat.commit!==pin||stat.build!==build||catalog?.format!=="tomb-acquisition-admitted/1"||catalog.build!==build||!Array.isArray(stat.rows)||!Array.isArray(catalog.items))return [];
  const rows=stat.rows.filter(x=>x.spec===spec);
- if(rows.length!==1||!Array.isArray(rows[0].slotComparisons))return null;
+ if(rows.length!==1||!Array.isArray(rows[0].slotComparisons))return [];
+ const plans=[],seen=new Set();
  for(const x of [...rows[0].slotComparisons].sort((a,b)=>a.position-b.position)){
-  if(!Number.isInteger(x.position)||x.position<0||x.position>=14||!Number.isSafeInteger(x.referenceId)||x.referenceId<=0)continue;
+  if(!Number.isInteger(x.position)||x.position<0||x.position>=14||seen.has(x.position)||!Number.isSafeInteger(x.referenceId)||x.referenceId<=0)continue;
   for(const y of x.samples||[]){
    if(!Number.isSafeInteger(y.id)||y.id<=0||y.id===x.referenceId)continue;
    const item=catalog.items.filter(i=>Number(i.id)===y.id&&i.allowedSpecs?.includes(spec)&&i.nativeResearchOnly!==true);
    if(item.length!==1)continue;
-   return {position:x.position,referenceId:x.referenceId,candidateId:y.id,candidateName:String(item[0].name||y.id),controlEffectCoverage:x.reference?.effectCoverage??null,candidateEffectCoverage:y.stats?.effectCoverage??null};
+   plans.push({position:x.position,referenceId:x.referenceId,candidateId:y.id,candidateName:String(item[0].name||y.id),controlEffectCoverage:x.reference?.effectCoverage??null,candidateEffectCoverage:y.stats?.effectCoverage??null});seen.add(x.position);break;
   }
  }
- return null;
+ return plans;
 }
+function priestGearProbePlan(spec,stat,catalog){return priestGearProbePlans(spec,stat,catalog)[0]??null;}
 function matchedPriestGear(original,position,referenceId,candidateId){
  if(!Array.isArray(original?.items)||original.items.length!==17||!Number.isInteger(position)||position<0||position>=14||Number(original.items[position]?.id)!==referenceId||!Number.isSafeInteger(candidateId)||candidateId<=0||candidateId===referenceId||original.items.some((x,i)=>i!==position&&Number(x.id)===candidateId))throw Error("Invalid matched gear change");
  const control=JSON.parse(JSON.stringify(original)),variant=JSON.parse(JSON.stringify(original));
@@ -181,21 +190,23 @@ function run(){
   fs.writeFileSync(path.join(site,"healer-policy-probe.json"),JSON.stringify({format:"tomb-healer-policy-probe/1",commit:pin,build,scope:"one seed, 180s, fixed ally, 200 base damage per 2s swing, no buffs/consumes; experimental two-spell thresholds, not optimal rotation",rows:policyRows,failed:policyFailed},null,2)+"\n");
   console.log("Native healer policy probe",policyRows.length,"success",policyFailed.length,"failed");
   let stat=null,catalog=null;try{stat=JSON.parse(fs.readFileSync(path.join(site,"healer-stat-research.json"),"utf8"));catalog=JSON.parse(fs.readFileSync(path.join(site,"acquisition-admitted.json"),"utf8"));}catch(e){console.warn("Priest gear trial inputs unavailable",String(e.message).slice(0,180));}
-  const gearRows=[],gearFailed=[];
+  const gearRows=[],gearFailed=[],gearPlanning=[];
   for(const [sid,talent] of [["spec-13","DiscTalents"],["spec-14","HolyTalents"]]){
    const key={spec:sid,policy:"70-90",plannedDuration:180};
-   if(!policyRows.some(x=>x.spec===sid&&x.policy===key.policy)){gearFailed.push({...key,reason:"Fixed policy not verified"});continue;}
-   const plan=priestGearProbePlan(sid,stat,catalog);
-   if(!plan){gearFailed.push({...key,reason:"No admitted measured slot candidate"});continue;}
+   const all=priestGearProbePlans(sid,stat,catalog),verified=policyRows.some(x=>x.spec===sid&&x.policy===key.policy);
+   const plans=verified?all.slice(0,4):[];
+   gearPlanning.push({spec:sid,eligiblePositions:all.map(x=>x.position),plannedPositions:plans.map(x=>x.position),reason:!verified?"Fixed policy not verified":!all.length?"No admitted measured slot candidate":"sampled"});
+   for(const plan of plans){
    const result=cp.spawnSync(process.execPath,[__filename,dir,site,root,presetRoot,"gear-worker",sid,talent,key.policy,"180",String(plan.position),String(plan.referenceId),String(plan.candidateId)],{encoding:"utf8",timeout:45000,maxBuffer:2*1024*1024});
    try{
     if(result.status!==0)throw Error(result.error?.message||result.stderr||"Native gear worker failed");
     const line=result.stdout.split("\n").find(x=>x.startsWith("PROBE_RESULT "));
     const data=JSON.parse(line.slice(13));if(!Array.isArray(data.pairs)||data.pairs.length!==gearSeeds.length)throw Error("Incomplete matched seed pairs");
     gearRows.push({...key,...plan,pairs:data.pairs});console.log("Native healer gear evidence:",JSON.stringify({...key,...plan,pairs:data.pairs}));
-   }catch(e){const reason=String(e.message||e).split("\n").filter(Boolean).find(l=>/Error:|Native evidence gate|ComputeStats|RaidSim/.test(l))||String(e.message||e).slice(0,300);gearFailed.push({...key,...plan,reason:reason.slice(0,300)});console.warn("Native healer gear failure:",sid,reason.slice(0,300));}
+   }catch(e){const reason=String(e.message||e).split("\n").filter(Boolean).find(l=>/Error:|Native evidence gate|ComputeStats|RaidSim/.test(l))||String(e.message||e).slice(0,300);gearFailed.push({...key,...plan,reason:reason.slice(0,300)});console.warn("Native healer gear failure:",sid,plan.position,reason.slice(0,300));}
+   }
   }
-  fs.writeFileSync(path.join(site,"healer-gear-probe.json"),JSON.stringify({format:"tomb-healer-gear-probe/1",commit:pin,build,scope:"matched single-slot research, fixed policy 70-90, 180s, seeds 1/2/3, fixed receiver, both slot enchants removed; not BiS",rows:gearRows,failed:gearFailed},null,2)+"\n");
+  fs.writeFileSync(path.join(site,"healer-gear-probe.json"),JSON.stringify({format:"tomb-healer-gear-probe/2",commit:pin,build,scope:"up to four admitted measured slots per spec, matched single-slot research, fixed policy 70-90, 180s, seeds 1/2/3, fixed receiver, both slot enchants removed; not BiS",planning:gearPlanning,rows:gearRows,failed:gearFailed},null,2)+"\n");
   console.log("Native healer gear probe",gearRows.length,"success",gearFailed.length,"failed");return;
  }
  assert.equal(cp.execFileSync("git",["-C",root,"rev-parse","HEAD"],{encoding:"utf8"}).trim(),pin);
@@ -248,4 +259,4 @@ function run(){
  (async()=>{const go=new Go();const {instance}=await WebAssembly.instantiate(fs.readFileSync(path.join(dir,"lib.wasm")),go.importObject);await go.run(instance);throw Error("WASM runtime ended");})().catch(e=>{console.error(e);process.exit(1);});
 }
 if(require.main===module)run();
-module.exports={extractProbe,extractSelfHealResources,selectProbeSpell,parseProbeJson,extractAllyProbe,healthPolicyRotation,extractPolicyProbe,priestGearProbePlan,matchedPriestGear};
+module.exports={extractProbe,extractSelfHealResources,selectProbeSpell,parseProbeJson,extractAllyProbe,healthPolicyRotation,extractPolicyProbe,priestGearProbePlan,priestGearProbePlans,matchedPriestGear};

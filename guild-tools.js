@@ -1974,11 +1974,23 @@ function healerPolicyProbeView(parent,id){
  });
 }
 function validatedHealerGearProbe(data,commit,build){
- if(!data||data.format!=="tomb-healer-gear-probe/1"||data.commit!==commit||data.build!==build||!Array.isArray(data.rows)||!Array.isArray(data.failed))return null;
- const seen=new Set();
+ if(!data||!["tomb-healer-gear-probe/1","tomb-healer-gear-probe/2"].includes(data.format)||data.commit!==commit||data.build!==build||!Array.isArray(data.rows)||!Array.isArray(data.failed))return null;
+ const seen=new Set(),v2=data.format.endsWith("/2"),expected=new Set();
+ if(v2){
+  if(!Array.isArray(data.planning)||data.planning.length!==2)return null;
+  const specs=new Set();
+  for(const x of data.planning){
+   if(!x||!["spec-13","spec-14"].includes(x.spec)||specs.has(x.spec)||!Array.isArray(x.eligiblePositions)||!Array.isArray(x.plannedPositions)||x.plannedPositions.length>4||typeof x.reason!=="string")return null;
+   for(const p of [x.eligiblePositions,x.plannedPositions])if(p.some(n=>!Number.isInteger(n)||n<0||n>=14)||new Set(p).size!==p.length)return null;
+   if(x.plannedPositions.some(n=>!x.eligiblePositions.includes(n)))return null;
+   specs.add(x.spec);for(const n of x.plannedPositions)expected.add(x.spec+":"+n);
+  }
+ }
  for(const [rows,ok] of [[data.rows,true],[data.failed,false]])for(const x of rows){
-  if(!x||!["spec-13","spec-14"].includes(x.spec)||seen.has(x.spec)||x.policy!=="70-90"||x.plannedDuration!==180)return null;
-  seen.add(x.spec);
+  if(!x||!["spec-13","spec-14"].includes(x.spec)||x.policy!=="70-90"||x.plannedDuration!==180)return null;
+  const key=v2?x.spec+":"+x.position:x.spec;
+  if(seen.has(key)||v2&&!expected.has(key))return null;
+  seen.add(key);
   if(!ok){if(typeof x.reason!=="string")return null;continue;}
   if(!Number.isInteger(x.position)||x.position<0||x.position>=14||![x.referenceId,x.candidateId].every(n=>Number.isSafeInteger(n)&&n>0)||x.referenceId===x.candidateId||typeof x.candidateName!=="string"||!validHealerEffectCoverage(x.controlEffectCoverage,commit)||!validHealerEffectCoverage(x.candidateEffectCoverage,commit)||!Array.isArray(x.pairs)||x.pairs.length!==3)return null;
   for(const [i,pair] of x.pairs.entries()){
@@ -1988,26 +2000,37 @@ function validatedHealerGearProbe(data,commit,build){
     const row={...y,spec:x.spec,policy:x.policy,plannedDuration:180};
     const failed=["spec-13","spec-14"].flatMap(spec=>["55-85","70-90"].map(policy=>({spec,policy,plannedDuration:180,reason:"not part of this validation"}))).filter(z=>z.spec!==x.spec||z.policy!==x.policy);
     if(!validatedHealerPolicyProbe({format:"tomb-healer-policy-probe/1",commit,build,rows:[row],failed},commit,build))return null;
+    if(v2&&y.receiverHealth!==null){
+     const h=y.receiverHealth;
+     if(!h||![h.gained,h.lost,h.netChange].every(Number.isFinite)||h.gained<0||h.lost<=0||h.gained+1e-6<y.effectiveHealing||Math.abs(h.gained-h.lost-h.netChange)>1e-6)return null;
+    }
    }
   }
  }
- return seen.size===2?data:null;
+ return seen.size===(v2?expected.size:2)?data:null;
 }
 let healerGearProbePromise=null;
 function healerGearProbeView(parent,id){
- const c=box(parent,"治療實戰｜單欄配裝受控比較","只在固定雙技能策略成功後，抽取首個通過取得初審且有原生面板的防具／飾品候選。180秒、3組配對種子、相同承傷者，雙方移除該欄附魔。不代表最優BiS。");
+ const c=box(parent,"治療實戰｜單欄配裝受控比較","只在固定雙技能策略成功後，每專精最多四個已有原生面板的取得初審欄位，各取首件候選。180秒、3組配對種子、相同承傷者，雙方移除該欄附魔。不代表最優BiS。");
  if(!healerGearProbePromise)healerGearProbePromise=fetch("healer-gear-probe.json",{cache:"no-cache"}).then(r=>{if(!r.ok)throw Error("HTTP "+r.status);return r.json();}).catch(()=>null);
  healerGearProbePromise.then(raw=>{
   if(!c.isConnected)return;
   const data=validatedHealerGearProbe(raw,combatPresetCommit,"1.60.1.71139");
   if(!data){c.append(node("p","尚無可核對的裝備實戰比較。","gt-stat-warning"));return;}
+  const names=["頭部","頸部","肩部","背部","胸部","手腕","手部","腰部","腿部","腳部","戒指1","戒指2","飾品1","飾品2"];
+  const planning=data.planning?.find(x=>x.spec===id);
+  if(planning)c.append(node("p","合資格欄位 "+planning.eligiblePositions.length+"；本次安排 "+planning.plannedPositions.length+"；"+(planning.reason==="sampled"?"有候選":planning.reason),"gt-muted"));
   for(const x of data.rows.filter(x=>x.spec===id)){
-   const p=node("p","參考裝備："+x.referenceId+" → ");p.append(link(zhDisplay(x.candidateName),"https://www.wowhead.com/forever/tw/item="+x.candidateId));c.append(p);
+   const p=node("p",names[x.position]+"｜參考裝備："+x.referenceId+" → ");p.append(link(zhDisplay(x.candidateName),"https://www.wowhead.com/forever/tw/item="+x.candidateId));c.append(p);
    healerEffectCoverageView(c,{effectCoverage:x.controlEffectCoverage},"對照配置");
    healerEffectCoverageView(c,{effectCoverage:x.candidateEffectCoverage},"候選配置");
    for(const [label,key,scale] of [["有效治療／秒","effectiveHealing",180],["溢補量","overhealing",1],["法力淨消耗","netManaUsed",1],["缺魔秒數","secondsOom",1],["承傷／秒","dtps",1]]){
     const a=x.pairs.reduce((n,p)=>n+p.control[key],0)/3/scale,b=x.pairs.reduce((n,p)=>n+p.variant[key],0)/3/scale;
     c.append(node("p",label+"："+a.toFixed(2)+" → "+b.toFixed(2)+"（差 "+(b-a).toFixed(2)+"）","gt-muted"));
+   }
+   if(x.pairs.every(p=>p.control.receiverHealth&&p.variant.receiverHealth)){
+    const a=x.pairs.reduce((n,p)=>n+p.control.receiverHealth.netChange,0)/3,b=x.pairs.reduce((n,p)=>n+p.variant.receiverHealth.netChange,0)/3;
+    c.append(node("p","友方生命資源淨變化："+a.toFixed(2)+" → "+b.toFixed(2)+"（非最大生命或最低血量）","gt-muted"));
    }
    for(const pair of x.pairs)c.append(node("p","種子 "+pair.seed+"：有效治療 "+pair.control.effectiveHealing.toFixed(2)+" → "+pair.variant.effectiveHealing.toFixed(2),"gt-muted"));
   }
