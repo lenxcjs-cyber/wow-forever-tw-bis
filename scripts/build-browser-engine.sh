@@ -41,7 +41,7 @@ if ! node "$site/scripts/healer-stat-research.cjs" "$tmp" "$site" "$preset_root"
   echo "::warning::Healer native stat evidence unavailable."
 fi
 # Experimental self-heal diagnostics are isolated from static and DPS verification.
-rm -f "$site/healer-cast-probe.json" "$site/healer-ally-probe.json" "$site/healer-policy-probe.json" "$site/healer-gear-probe.json" "$site/healer-research-gear-probe.json" "$site/healer-weapon-probe.json" "$site/healer-set-probe.json"
+rm -f "$site/healer-cast-probe.json" "$site/healer-ally-probe.json" "$site/healer-policy-probe.json" "$site/healer-gear-probe.json" "$site/healer-research-gear-probe.json" "$site/healer-weapon-probe.json" "$site/healer-set-probe.json" "$site/healer-accessory-probe.json"
 if ! node "$site/scripts/healer-cast-probe.cjs" "$tmp" "$site" "$root" "$preset_root"; then
   rm -f "$site/healer-cast-probe.json"
   echo "::warning::Healer native cast probe unavailable."
