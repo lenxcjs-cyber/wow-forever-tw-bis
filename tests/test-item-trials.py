@@ -565,6 +565,42 @@ class Trials(unittest.TestCase):
         draft["slots"][0]["originalId"]=1;draft["slots"][0]["status"]="unresolved"
         self.assertIsNone(m.seed_comparison_requests(req,draft))
 
+    def test_measured_set_threshold_preserves_exact_count_and_profile(self):
+        gear=[{} for _ in range(17)];gear[0]={"id":1,"enchant":7};gear[2]={"id":2};gear[4]={"id":5}
+        req={"raid":{"parties":[{"players":[{"equipment":{"items":gear},"rotation":{"type":"TypeAPL"}}]}]}}
+        index={str(i):[1 if i in (1,3) else 3 if i in (2,4) else 5,0,0,2,0,60] for i in range(1,8)}
+        setids={str(i):42 if i in (3,4,6) else 0 for i in range(1,8)}
+        meta={"items":index,"setIds":setids,"baselineItems":{str(i):["Item "+str(i),60,3,"Fixture" if setids[str(i)] else ""] for i in range(1,8)}}
+        def item(i,budget=True):
+            return {"id":i,"item_class":"Armor","slot":"Head" if i in (1,3) else "Shoulder" if i in (2,4) else "Chest","subclass":"Leather","source_summary":"fixture","allowedSpecs":["spec-1"],"budgetAdmitted":budget}
+        pool=[item(1),item(2),item(3),item(4,False),item(6),item(7)]
+        def arm(n,v):
+            return {"pieces":n,"duration":180,"iterations":1000,"metrics":{"dps":v,"dpsStdev":1},"missingEffectItemIds":[],"missingEffectEnchantIds":[],"missingSetThresholds":[]}
+        row={"spec":"spec-1","scenario":"guild-boss","setId":42,"researchOnly":False,"researchPool":False,
+             "positions":[0,2],"thresholds":[2],"adjacentCounts":[1],
+             "items":[{"position":0,"setId":3,"scatterId":1},{"position":2,"setId":4,"scatterId":2}],
+             "cases":[arm(0,100),arm(2,120),arm(1,110)]}
+        self.assertEqual(m.measured_set_layout(row,"spec-1",meta)["pieces"],2)
+        draft=m.admitted_seed(req,"spec-1",pool,meta,set_rows=[row])
+        self.assertEqual(draft["setLayout"],{"setId":42,"pieces":2,"positions":[0,2]})
+        self.assertEqual([x["id"] for x in draft["slots"]],[3,4,7])
+        self.assertEqual([x["status"] for x in draft["slots"]],["local-winner","local-winner","unmeasured-candidate"])
+        self.assertEqual(sum(meta["setIds"][str(x["id"])]==42 for x in draft["slots"]),2)
+        budget=m.budget_seed(req,"spec-1",pool,meta,set_rows=[row])
+        self.assertNotIn("setLayout",budget)
+        self.assertEqual([x["id"] for x in budget["slots"]][:2],[1,2])
+        self.assertIsNone(m.measured_set_layout({**row,"cases":row["cases"][:2]},"spec-1",meta))
+        self.assertIsNone(m.measured_set_layout({**row,"cases":[arm(0,100),arm(2,120),arm(1,120)]},"spec-1",meta))
+        self.assertIsNone(m.measured_set_layout({**row,"researchOnly":True},"spec-1",meta))
+        self.assertIsNone(m.measured_set_layout({**row,"cases":[arm(0,100),{**arm(2,120),"missingEffectItemIds":[3]},arm(1,110)]},"spec-1",meta))
+        zero={**row,"cases":[arm(0,130),arm(2,120),arm(1,110)]}
+        scatter=m.admitted_seed(req,"spec-1",pool,meta,set_rows=[zero])
+        self.assertEqual(scatter["setLayout"]["pieces"],0)
+        self.assertEqual([x["id"] for x in scatter["slots"]],[1,2,7])
+        a,b=m.seed_comparison_requests(req,draft)
+        self.assertEqual(m.sets.player(b)["equipment"]["items"][0],{"id":3})
+        self.assertEqual(gear[0],{"id":1,"enchant":7})
+
     def test_draft_can_use_verified_set_pieces_but_not_in_single_scatter_trial(self):
         gear=[{} for _ in range(17)];gear[0]={"id":1};gear[2]={"id":2};gear[4]={"id":5}
         req={"raid":{"parties":[{"players":[{"equipment":{"items":gear},"rotation":{"type":"TypeAPL"}}]}]}}
