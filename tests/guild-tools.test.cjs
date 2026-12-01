@@ -4110,3 +4110,42 @@ console.log("PASS: observed pinned quest source remains conservative about phase
  assert.equal(verifiedEnchantDualTrial({...row,dualTrials:[baseline,pbase]},pTrial,expected,priority),true);
  console.log("PASS: enchanted dual trinket exact policies and native per-item cast accounting");
 }
+
+{
+ const {priestSetEnchantPlan,verifiedSetEnchantTrial}=require("../scripts/healer-cast-probe.cjs");
+ const pin="3b9c125a9b1387cd53ce2bb12969e0c6b54b813e";
+ const original={items:Array.from({length:17},(_,i)=>({id:i+1}))};
+ const plan={profile:"theory",referenceIds:original.items.map(x=>x.id),candidateIds:original.items.map(x=>x.id),commonStrippedPositions:[0,2,4,14,15],components:[{kind:"set",arm:"variant",positions:[2,4]},{kind:"slot",arm:"variant",positions:[0]},{kind:"weapon",arm:"control",positions:[14,15]}],control:structuredClone(original),variant:structuredClone(original)};
+ for(const [pos,id] of [[0,101],[2,103],[4,105],[14,115],[15,0]]){plan.candidateIds[pos]=id;plan.variant.items[pos]=id?{id}:{};}
+ const rec=(type,name)=>({type,name,extraTypes:[],classes:[5],enchantType:0,requiredProfession:0,phase:1,sourceCount:1});
+ const items=Object.fromEntries([...original.items,...plan.variant.items].filter(x=>x.id).map(x=>[x.id,[1,0,0,0,0,60]]));items[115]=[13,4,8,0,0,60];
+ const setIds=Object.fromEntries(Object.keys(items).map(x=>[x,0]));setIds[103]=7;setIds[105]=7;
+ const meta={metadataVersion:2,items,enchants:{"101":true,"201":true},enchantRecords:{"101":[rec(1,"Healing Power")],"201":[rec(13,"Healing Power")]},setIds,baselineItems:Object.fromEntries(Object.keys(items).map(x=>[x,[0,0,0,setIds[x]?"Set":""]]))};
+ const coverage={commit:pin,enchants:new Set(),items:new Set(),sets:{}};
+ const catalog={format:"tomb-acquisition-admitted/1",build:"1.60.1.71139",items:[]};
+ const sample=(p=plan,m=meta,c=coverage)=>priestSetEnchantPlan(p,original,m,c,101,201,"spec-13",catalog);
+ const e=sample();
+ assert.deepEqual(e.setCounts,[{setId:7,candidateCount:2,revertedCount:0}]);
+ assert.deepEqual(e.ablation.revertedPositions,[2,4]);
+ assert.deepEqual(e.control.items[2],{id:3});
+ assert.deepEqual(e.variant.items[4],{id:5});
+ assert.deepEqual(e.variant.items[0],{id:101,enchant:101});
+ assert.deepEqual(e.variant.items[14],{id:115,enchant:201});
+ assert.deepEqual(plan.variant.items[0],{id:101});
+ assert.equal(sample({...plan,components:[{kind:"set",arm:"variant",positions:[0,2,4]},...plan.components.slice(1)]}),null);
+ assert.equal(sample({...plan,components:[{...plan.components[0],arm:"control"},...plan.components.slice(1)]}),null);
+ assert.equal(sample(plan,{...meta,setIds:{...setIds,3:7,5:7},baselineItems:{...meta.baselineItems,3:[0,0,0,"Set"],5:[0,0,0,"Set"]}}),null);
+ assert.equal(sample(plan,meta,{...coverage,items:new Set([3])}),null);
+ const arm={duration:180,dtps:20,effectiveHealing:3500,overhealing:100,totalManaSpent:500,actualManaGained:100,netManaUsed:400,secondsOom:0,casts:20,healing:3600};
+ const pairs=(a,b)=>[1,2,3].map(seed=>({seed,control:{...arm,...a},variant:{...arm,...b}}));
+ const combined={status:"measured",enchants:e.enchants,pairs:pairs({}, {})};
+ const baseline={status:"measured",ablation:e.ablation,pairs:pairs({}, {netManaUsed:420})};
+ const row={pairs:pairs({},{}),combinedEnchantTrial:combined,ablationTrials:[baseline]};
+ const t={status:"measured",enchants:e.enchants,ablation:e.ablation,setCounts:e.setCounts,controlEffectCoverage:e.controlEffectCoverage,candidateEffectCoverage:e.candidateEffectCoverage,pairs:pairs({netManaUsed:420},{netManaUsed:400})};
+ assert.equal(verifiedSetEnchantTrial(row,t,e),true);
+ assert.equal(verifiedSetEnchantTrial(row,{...t,setCounts:[]},e),false);
+ assert.equal(verifiedSetEnchantTrial(row,{...t,pairs:pairs({netManaUsed:421},{netManaUsed:400})},e),false);
+ assert.equal(verifiedSetEnchantTrial(row,{...t,enchants:[...e.enchants].reverse()},e),false);
+ assert.equal(verifiedSetEnchantTrial({...row,ablationTrials:[]},t,e),false);
+ console.log("PASS: set-component enchant interaction preserves exact enchanted items and matched reversion controls");
+}
