@@ -458,17 +458,28 @@ function priestJointDraft(spec,profile,original,catalog,meta,evidence){
  // individual delta: a staff is one layout, not a different score for each rival.
  const controlMetrics=["effectiveHealing","netManaUsed","secondsOom"];
  const options=(row,kind,arms)=>((kind==="slot"||kind==="Finger"||kind==="Trinket")&&!notDominated(row)?[]:arms).map(([arm,changes])=>({kind,arm,changes,healing:row.pairs.reduce((n,p)=>n+p[arm].effectiveHealing,0)/3,oom:row.pairs.reduce((n,p)=>n+p[arm].secondsOom,0)/3,mana:row.pairs.reduce((n,p)=>n+p[arm].netManaUsed,0)/3,baseline:JSON.stringify([kind==="weapon"?[[14,row.staff.mainId],[15,0]]:kind==="set"?row.positions.map(p=>[p.position,p.scatterId]).sort((a,b)=>a[0]-b[0]):kind==="slot"?[[row.position,row.referenceId]]:row.referenceIds,row.pairs.map(p=>controlMetrics.map(k=>p.control[k]))])}));
+ let measuredSet=null;
+ const countSet=(layout,id)=>layout.filter(item=>item&&meta.setIds?.[item]===id).length;
  const add=(choices)=>{
-  // Incomparable controls (including different removed enchant slots) do not
-  // establish a ranking. Leave this group unresolved rather than invent one.
-  if(new Set(choices.map(x=>x.baseline)).size>1)return;
-  // Rank only within a component category. Never add measured gains across components.
-  for(const option of choices.sort((a,b)=>b.healing-a.healing||a.oom-b.oom||a.mana-b.mana)){
-   const changes=option.changes;if(!changes.length||changes.some(([p])=>occupied.has(p)))continue;
+  // Only legal alternatives for this profile and current layout may block ranking.
+  // Ineligible theory-only arms must not invalidate an otherwise comparable budget group.
+  const admissible=choices.filter(option=>{
+   const changes=option.changes;if(!changes.length||changes.some(([p])=>occupied.has(p)))return false;
    const next=[...draft];
    for(const [pos,id] of changes)next[pos]=id;
-   if(changes.some(([pos,id])=>!eligible(id,pos,next))||!compatiblePriestItemIds(next.filter(Boolean))||!changes.some(([pos,id])=>draft[pos]!==id))continue;
+   if(changes.some(([pos,id])=>!eligible(id,pos,next))||!compatiblePriestItemIds(next.filter(Boolean)))return false;
+   const set=option.measuredSet??measuredSet;
+   return !set||countSet(next,set.id)===set.count;
+  });
+  // Incomparable controls (including different removed enchant slots) do not
+  // establish a ranking. Leave this group unresolved rather than invent one.
+  if(new Set(admissible.map(x=>x.baseline)).size>1)return;
+  // Rank only within a component category. Never add measured gains across components.
+  for(const option of admissible.sort((a,b)=>b.healing-a.healing||a.oom-b.oom||a.mana-b.mana)){
+   const changes=option.changes;
+   if(!changes.some(([pos,id])=>draft[pos]!==id))continue;
    for(const [pos,id] of changes){draft[pos]=id;occupied.add(pos);}
+   if(option.measuredSet)measuredSet=option.measuredSet;
    components.push({kind:option.kind,arm:option.arm,positions:changes.map(([p])=>p)});
    return;
   }
@@ -478,7 +489,7 @@ function priestJointDraft(spec,profile,original,catalog,meta,evidence){
   if(!Array.isArray(row.positions)||!Number.isInteger(row.count)||row.count<1||row.count>row.positions.length)continue;
   try{matchedPriestSet(original,row.positions,row.count,row.setId,meta);}catch(e){continue;}
   // Both the scatter baseline and threshold layout have native combat evidence.
-  setOptions.push(...options(row,"set",[["variant",row.positions.map((p,i)=>[p.position,i<row.count?p.setId:p.scatterId])],["control",row.positions.map(p=>[p.position,p.scatterId])]]));
+  setOptions.push(...options(row,"set",[["variant",row.positions.map((p,i)=>[p.position,i<row.count?p.setId:p.scatterId])],["control",row.positions.map(p=>[p.position,p.scatterId])]]).map(option=>({...option,measuredSet:{id:row.setId,count:option.arm==="variant"?row.count:0}})));
  }
  add(setOptions);
  const weaponOptions=[];
