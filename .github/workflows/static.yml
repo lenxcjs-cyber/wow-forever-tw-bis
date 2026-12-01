@@ -215,16 +215,6 @@ jobs:
             sudo apt-get install -y protobuf-compiler
           fi
           bash scripts/build-browser-engine.sh . "$root"
-      - name: Run optional native healer research independently
-        id: healer_research
-        if: steps.native_wasm.outcome == 'success' && steps.native_presets.outcome == 'success'
-        continue-on-error: true
-        timeout-minutes: 46
-        run: |
-          rc=0
-          bash scripts/run-healer-research.sh . "$RUNNER_TEMP/tomb-wasm-source" || rc=$?
-          rm -f healer-*-probe.json.partial
-          exit "$rc"
       - name: Run native guild set-versus-scatter threshold trials
         id: set_trials
         continue-on-error: true
@@ -250,6 +240,16 @@ jobs:
             echo "::warning::Missing native item trial inputs."
             exit 1
           fi
+      - name: Run optional native healer research independently
+        id: healer_research
+        if: steps.native_wasm.outcome == 'success' && steps.native_presets.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 46
+        run: |
+          rc=0
+          bash scripts/run-healer-research.sh . "$RUNNER_TEMP/tomb-wasm-source" || rc=$?
+          rm -f healer-*-probe.json.partial
+          exit "$rc"
       - name: Stamp homepage asset versions
         run: python3 scripts/stamp-assets.py
       - name: Install browser test dependency
