@@ -602,26 +602,35 @@ function priestRetainedEnchantPlan(plan,original,meta,coverage){
 }
 // Bounded native research on a stripped replacement armor slot. Never infer
 // a Taiwan acquisition route from a pinned engine enchant record.
-function priestReplacementEnchantPlans(plan,original,meta,coverage){
- if(!plan||!Array.isArray(plan.commonStrippedPositions)||!Array.isArray(plan.candidateIds)||plan.candidateIds.length!==17||!Array.isArray(original?.items)||original.items.length!==17||!Array.isArray(plan.variant?.items)||plan.variant.items.length!==17||!coverage||coverage.commit!==pin||!(coverage.enchants instanceof Set)||meta?.metadataVersion!==2||!meta.enchantRecords||!meta.enchants)return [];
+function priestReplacementEnchantPlans(plan,original,meta,coverage,kind="armor"){
+ if(!["armor","weapon"].includes(kind)||!plan||!Array.isArray(plan.commonStrippedPositions)||!Array.isArray(plan.candidateIds)||plan.candidateIds.length!==17||!Array.isArray(original?.items)||original.items.length!==17||!Array.isArray(plan.variant?.items)||plan.variant.items.length!==17||!coverage||coverage.commit!==pin||!(coverage.enchants instanceof Set)||meta?.metadataVersion!==2||!meta.enchantRecords||!meta.enchants)return [];
  const types=[1,2,3,4,5,6,7,8,9,10,11,11,12,12];
  const groups=[];
  for(const position of plan.commonStrippedPositions){
-  // Restrict to ordinary armor, not weapons, jewelry or trinkets.
-  if(![0,2,3,4,5,6,8,9].includes(position))continue;
+  // Separate armor and main-hand samples. Held offhands and wands are not
+  // melee weapons, and must not inherit generic weapon enchant effects.
+  if(kind==="weapon"?position!==14:![0,2,3,4,5,6,8,9].includes(position))continue;
   const item=plan.variant.items[position],source=original.items[position],itemId=item?.id,sourceItemId=source?.id;
-  if(!Number.isSafeInteger(itemId)||itemId<=0||!Number.isSafeInteger(sourceItemId)||sourceItemId<=0||itemId===sourceItemId||plan.candidateIds[position]!==itemId||item.enchant!==undefined||item.randomSuffix!==undefined||meta.items?.[itemId]?.[0]!==types[position])continue;
+  if(!Number.isSafeInteger(itemId)||itemId<=0||!Number.isSafeInteger(sourceItemId)||sourceItemId<=0||itemId===sourceItemId||plan.candidateIds[position]!==itemId||item.enchant!==undefined||item.randomSuffix!==undefined)continue;
+  const weapon=kind==="weapon",type=weapon?13:types[position],m=meta.items?.[itemId];
+  if(m?.[0]!==type)continue;
+  if(weapon){
+   if(!Array.isArray(m)||m.length<6||!m.slice(0,6).every(Number.isInteger))continue;
+   const off=plan.variant.items[15]?.id??0;
+   if(!((m[1]===4&&m[2]===8&&off===0)||([1,2].includes(m[1])&&[2,4].includes(m[2])&&(!off||meta.items?.[off]?.[0]===13&&[2,3].includes(meta.items[off][1])&&meta.items[off][2]===5))))continue;
+  }
+  const subtype=r=>weapon?(r.enchantType===0||r.enchantType===1&&m[1]===4||r.enchantType===4&&m[1]===4&&m[2]===8):r.enchantType===0;
   const options=[];
   for(const [key,records] of Object.entries(meta.enchantRecords)){
    const enchantId=Number(key);
    if(!Number.isSafeInteger(enchantId)||enchantId<=0||String(enchantId)!==key||meta.enchants[key]!==true||coverage.enchants.has(enchantId)||!Array.isArray(records))continue;
-   const compatible=records.filter(r=>r&&r.enchantType===0&&Number.isInteger(r.type)&&Array.isArray(r.extraTypes)&&[r.type,...r.extraTypes].includes(types[position])&&Array.isArray(r.classes)&&r.classes.every(Number.isInteger)&&(!r.classes.length||r.classes.includes(5)));
+   const compatible=records.filter(r=>r&&subtype(r)&&Number.isInteger(r.type)&&Array.isArray(r.extraTypes)&&[r.type,...r.extraTypes].includes(type)&&Array.isArray(r.classes)&&r.classes.every(Number.isInteger)&&(!r.classes.length||r.classes.includes(5)));
    // Reject ambiguous effects even if only one record has no profession.
    if(compatible.length!==1)continue;
    const r=compatible[0],observed=source.enchant===enchantId;
    if(r.requiredProfession!==0||typeof r.name!=="string"||!r.name.trim()||!Number.isInteger(r.sourceCount)||r.sourceCount<1||!Number.isInteger(r.phase)||r.phase<0)continue;
    if(!observed&&!/heal|mana|spirit|intellect|spell power|spell damage|stats|all attributes/i.test(r.name))continue;
-   options.push({position,itemId,sourceItemId,enchantId,observed,engineName:r.name,researchOnly:true,acquisitionVerified:false});
+   options.push({position,itemId,sourceItemId,enchantId,observed,engineName:r.name,...(weapon?{weaponHand:m[1],weaponType:m[2]}:{}),researchOnly:true,acquisitionVerified:false});
   }
   options.sort((a,b)=>Number(b.observed)-Number(a.observed)||a.enchantId-b.enchantId);
   if(options.length)groups.push(options);
@@ -1003,18 +1012,20 @@ function run(){
   // Keep these separate from formal layout/activation ranking.
   for(const row of jointRows){
    const plan=priestJointComparablePlans(row.spec,accessoryGear,catalog,meta,jointEvidence).find(x=>x.profile===row.profile);
-   const candidates=priestReplacementEnchantPlans(plan,accessoryGear,meta,enchantCoverage);
-   row.replacementEnchantTrials=[];
+   for(const [kind,field,mode] of [["armor","replacementEnchantTrials","replacement-enchant"],["weapon","weaponEnchantTrials","weapon-enchant"]]){
+   const candidates=priestReplacementEnchantPlans(plan,accessoryGear,meta,enchantCoverage,kind);
+   row[field]=[];
    for(const expected of candidates){
     const talent=row.spec==="spec-13"?"DiscTalents":"HolyTalents";
-    const result=budget.run(process.execPath,[__filename,dir,site,root,presetRoot,"joint-worker",row.spec,talent,row.policy,"180",row.profile,"replacement-enchant",String(expected.enchant.enchantId)],{encoding:"utf8",timeout:45000,maxBuffer:2*1024*1024});
+    const result=budget.run(process.execPath,[__filename,dir,site,root,presetRoot,"joint-worker",row.spec,talent,row.policy,"180",row.profile,mode,String(expected.enchant.enchantId)],{encoding:"utf8",timeout:45000,maxBuffer:2*1024*1024});
     try{
      if(result.status!==0)throw Error(result.error?.message||result.stderr||"Native replacement enchant worker failed");
      const data=JSON.parse(result.stdout.split("\n").find(x=>x.startsWith("PROBE_RESULT ")).slice(13));
      if(JSON.stringify(data.plan)!==JSON.stringify(row.plan)||!verifiedRetainedEnchantTrial(row,data,expected))throw Error("Replacement enchant identity, coverage or baseline mismatch");
-     row.replacementEnchantTrials.push({status:"measured",enchant:data.enchant,pairs:data.pairs,controlEffectCoverage:data.controlEffectCoverage,candidateEffectCoverage:data.candidateEffectCoverage});
-    }catch(e){row.replacementEnchantTrials.push({status:"failed",enchant:expected.enchant,reason:String(e.message||e).slice(0,300)||"Unknown error"});}
+     row[field].push({status:"measured",enchant:data.enchant,pairs:data.pairs,controlEffectCoverage:data.controlEffectCoverage,candidateEffectCoverage:data.candidateEffectCoverage});
+    }catch(e){row[field].push({status:"failed",enchant:expected.enchant,reason:String(e.message||e).slice(0,300)||"Unknown error"});}
     publishJoint();
+   }
    }
   }
   publishJoint();
@@ -1073,8 +1084,8 @@ function run(){
     if(referenceArg==="ablation"&&!alternative)throw Error("No matching joint ablation");
     if(alternative)arms={control:alternative.control,variant:alternative.variant};
     let coverage=null;try{coverage=parseHealerEffectCoverage(read(path.join(site,"engine-effect-coverage.json")),pin);}catch(e){}
-    const enchantPlan=referenceArg==="enchant"?priestRetainedEnchantPlan(plan,equipment,meta,coverage):referenceArg==="replacement-enchant"?priestReplacementEnchantPlans(plan,equipment,meta,coverage).find(x=>x.enchant.enchantId===Number(candidateArg)):null;
-    if(["enchant","replacement-enchant"].includes(referenceArg)&&!enchantPlan)throw Error("No exact supported enchant plan");
+    const enchantPlan=referenceArg==="enchant"?priestRetainedEnchantPlan(plan,equipment,meta,coverage):["replacement-enchant","weapon-enchant"].includes(referenceArg)?priestReplacementEnchantPlans(plan,equipment,meta,coverage,referenceArg==="weapon-enchant"?"weapon":"armor").find(x=>x.enchant.enchantId===Number(candidateArg)):null;
+    if(["enchant","replacement-enchant","weapon-enchant"].includes(referenceArg)&&!enchantPlan)throw Error("No exact supported enchant plan");
     if(enchantPlan){arms={control:enchantPlan.control,variant:enchantPlan.variant};auraPositions=[enchantPlan.enchant.position];}
     jointResult={plan:slimPriestJointDraft(plan),...(alternative?{ablation:slimPriestJointAblation(alternative)}:{}),...(enchantPlan?{enchant:enchantPlan.enchant}:{}),controlEffectCoverage:healerEffectCoverage(arms.control.items,coverage,meta),candidateEffectCoverage:healerEffectCoverage(arms.variant.items,coverage,meta)};
    }else if(accessoryMode){
