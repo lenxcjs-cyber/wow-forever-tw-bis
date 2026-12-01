@@ -513,7 +513,21 @@ def combination_plans(rows,requests,allowed,metadata):
         if sid not in plans or len(changes)>len(plans[sid][0]["changes"]):plans[sid]=(rec,a,b)
     return list(plans.values())
 
-def admitted_seed(request,sid,formal,metadata,trial_rows=(),research=(),ep=None,pair_allowed=None):
+def measured_accessory_layout(row,sid,pos):
+    """Return the winning ordered pair, only for matched admitted-layout trials."""
+    slot="Finger" if pos==10 else "Trinket" if pos==12 else None
+    if not slot or row.get("spec")!=sid or row.get("accessoryPair")!=slot or row.get("accessoryReferenceOnly") is not False or row.get("error"):return None
+    changes=row.get("changes")
+    if not isinstance(changes,list) or len(changes)!=2 or any(not isinstance(c,dict) for c in changes):return None
+    if [c.get("position") for c in changes]!=[pos,pos+1] or any(c.get("slot")!=slot for c in changes):return None
+    a=tuple(c.get("controlId") for c in changes);b=tuple(c.get("variantId") for c in changes)
+    if any(type(i) is not int or i<=0 for i in a+b) or len(set(a))!=2 or len(set(b))!=2 or set(a)==set(b):return None
+    # Reuse identical effect coverage, uncertainty and tank survival gates.
+    verdict=measured_winner({**row,"admittedPair":True,"baseId":1,"itemId":2})
+    if verdict is None:return None
+    return (b,a) if verdict[0]==2 else (a,b)
+
+def admitted_seed(request,sid,formal,metadata,trial_rows=(),research=(),ep=None,pair_allowed=None,accessory_rows=()):
     """A positional draft, not a simulated optimum. Keep unresolved slots visible."""
     req=copy.deepcopy(request);p=sets.player(req);gear=p.get("equipment",{}).get("items",[])
     if len(gear)!=17 or any(not isinstance(x,dict) for x in gear):return None
@@ -554,9 +568,36 @@ def admitted_seed(request,sid,formal,metadata,trial_rows=(),research=(),ep=None,
             options.append((-sets.ep_score(x,weights),abs(d[1]-base[1]),-sets.num(x.get("quality")),i))
         return [i for _,_,_,i in sorted(options)]
     statuses={};reasons={}
+    # Prefer a directly measured two-slot layout over independently chosen
+    # pieces. Recheck both positions against the current full equipment.
+    def apply_accessory(pos):
+        old=tuple(original[pos:pos+2])
+        if not all(old):return False
+        choices=set()
+        outside=[x["id"] for j,x in enumerate(gear) if j not in (pos,pos+1) and x.get("id")]
+        swap_ids={x["id"] for x in swaps}
+        old_ok=all(admitted(pos+j,i) for j,i in enumerate(old))
+        for row in accessory_rows:
+            result=measured_accessory_layout(row,sid,pos)
+            if not result:continue
+            win,lose=result
+            if not all(admitted(pos+j,i) and metadata.get("setIds",{}).get(str(i))==0 for pair in (win,lose) for j,i in enumerate(pair)):continue
+            if any(not sets.compatible_gear_ids(outside+list(pair)) or any(i in swap_ids or sets.quest_choice_conflict(i,swap_ids) for i in pair) for pair in (win,lose)):continue
+            # Do not replace an admitted original with an unrelated duel.
+            if old_ok and set(old) not in (set(win),set(lose)):continue
+            choices.add((win,lose))
+        if len(choices)!=1:return False
+        win,_=next(iter(choices))
+        if set(win)==set(old):win=old
+        for j,i in enumerate(win,pos):
+            if i!=original[j]:gear[j]={"id":i}
+            statuses[j]="local-winner"
+        return True
     trial_rows=resolved_pair_rows(trial_rows,pair_allowed)
     for pos,old in enumerate(original):
         if not old:continue # empty offhand with two-hander is not a missing item
+        if pos in statuses:continue
+        if pos in (10,12) and apply_accessory(pos):continue
         current_ok=admitted(pos,old)
         # Pair evidence is local to the exact original request and slot.
         tested=[]
@@ -616,12 +657,12 @@ def admitted_seed(request,sid,formal,metadata,trial_rows=(),research=(),ep=None,
     unresolved_swap=[i for i in swap_ids if i not in formal_by_id]
     return {"spec":sid,"slots":slots,"occupied":len(slots),"admitted":sum(x["status"]!="unresolved" for x in slots),"unresolvedSwapIds":unresolved_swap,"swapPositionReview":bool(swap_ids),"inactiveSwapReference":not swaps and sets.batch.has_item_swap(p),"researchOnly":True}
 
-def budget_seed(request,sid,formal,metadata,trial_rows=(),ep=None):
+def budget_seed(request,sid,formal,metadata,trial_rows=(),ep=None,accessory_rows=()):
     """Build a separate affordable-source draft without inheriting theory-only winners."""
     pool=[x for x in formal if x.get("budgetAdmitted") is True and x.get("nativeResearchOnly") is not True]
     allowed={sets.num(x.get("id")) for x in pool if sid in x.get("allowedSpecs",[])}
     if not allowed:return None # original gear alone is not a budget candidate
-    draft=admitted_seed(request,sid,pool,metadata,trial_rows,(),ep=ep,pair_allowed=allowed)
+    draft=admitted_seed(request,sid,pool,metadata,trial_rows,(),ep=ep,pair_allowed=allowed,accessory_rows=accessory_rows)
     if draft is not None:draft["profile"]="budget"
     return draft
 
@@ -804,7 +845,7 @@ def run(cli,root,site):
     best_seeds={}
     for file,req in source_requests.items():
         sid=file.split("/")[1].rsplit("-",1)[0]
-        draft=admitted_seed(req,sid,formal,metadata,[r for r in rows if r.get("sourceRequestFile")==file],research,ep=source_ep.get(file))
+        draft=admitted_seed(req,sid,formal,metadata,[r for r in rows if r.get("sourceRequestFile")==file],research,ep=source_ep.get(file),accessory_rows=[r for r in combos if r.get("sourceRequestFile")==file])
         if draft and source_ep.get(file):draft["candidateEPProfile"]={k:source_ep[file].get(k) for k in ("label","variant","source","omitted")}
         if not draft:continue
         draft["sourceRequestFile"]=file
@@ -843,7 +884,7 @@ def run(cli,root,site):
         for theory in seeds:
             file=theory["sourceRequestFile"];sid=theory["spec"]
             draft=budget_seed(source_requests[file],sid,formal,metadata,
-                              [r for r in rows if r.get("sourceRequestFile")==file],source_ep.get(file))
+                              [r for r in rows if r.get("sourceRequestFile")==file],source_ep.get(file),[r for r in combos if r.get("sourceRequestFile")==file])
             if draft is None or draft["admitted"]==0:
                 budget_blockers.append({"spec":sid,"reason":"no-eligible-budget-position"})
                 continue
