@@ -2629,6 +2629,14 @@ function validatedJointAblations(row,commit,build){
   const key=expected.join(":");
   if(!same(a.candidateIds,expected)||same(expected,plan.candidateIds)||layouts.has(key)||new Set(expected.filter(Boolean)).size!==expected.filter(Boolean).length||expected.some((id,i)=>!id&&i!==15&&i!==16))return null;
   layouts.add(key);
+  // Legacy reversion evidence has no acquisition result; retain it for research only.
+  if(a.unverifiedPositions!==undefined||a.allOccupiedSlotsAdmitted!==undefined){
+   const u=a.unverifiedPositions;
+   if(!Array.isArray(u)||u.some(i=>!Number.isInteger(i)||i<0||i>=17||!expected[i]&&i!==15)||!same(u,[...new Set(u)].sort((a,b)=>a-b))||a.allOccupiedSlotsAdmitted!==(u.length===0))return null;
+   // Unchanged, previously unverified occupied positions cannot become admitted
+   // merely by reverting a different group.
+   if(plan.retainedUnverified.some(i=>!c.positions.includes(i)&&!u.includes(i)))return null;
+  }
   if(t.status==="failed"){if(typeof t.reason!=="string"||!t.reason||t.pairs)return null;continue;}
   if(!Array.isArray(t.pairs)||t.pairs.length!==3||!t.pairs.every((p,i)=>p?.seed===i+1&&row.pairs[i].seed===p.seed&&metrics.every(k=>near(p.control?.[k],row.pairs[i].control?.[k]))&&["control","variant"].every(arm=>{
    const r={...p[arm],spec:row.spec,policy:"70-90",plannedDuration:180};
@@ -2637,6 +2645,21 @@ function validatedJointAblations(row,commit,build){
   })))return null;
  }
  return trials;
+}
+// Rank only complete, acquisition-admitted, measured no-use layouts.
+function rankJointAdmittedLayouts(row,commit,build){
+ const trials=validatedJointAblations(row,commit,build);
+ if(!trials||!row?.plan||!Array.isArray(row.pairs)||row.pairs.length!==3)return null;
+ const options=[];
+ const add=(id,ids,pairs)=>{
+  const keys=["effectiveHealing","secondsOom","netManaUsed","overhealing"];
+  if(!Array.isArray(pairs)||pairs.length!==3||!pairs.every((p,i)=>p?.seed===i+1&&keys.every(k=>Number.isFinite(p.variant?.[k]))))return;
+  options.push({id,candidateIds:ids,...Object.fromEntries(keys.map(k=>[k,pairs.reduce((n,p)=>n+p.variant[k],0)/3]))});
+ };
+ if(row.plan.allOccupiedSlotsAdmitted===true&&row.plan.retainedUnverified.length===0)add("original",row.plan.candidateIds,row.pairs);
+ for(const t of trials)if(t.status==="measured"&&t.ablation.allOccupiedSlotsAdmitted===true&&t.ablation.unverifiedPositions?.length===0)add("revert-"+t.ablation.index,t.ablation.candidateIds,t.pairs);
+ options.sort((a,b)=>b.effectiveHealing-a.effectiveHealing||a.secondsOom-b.secondsOom||a.netManaUsed-b.netManaUsed);
+ return {best:options[0]??null,options,measuredAlternatives:trials.filter(t=>t.status==="measured").length,plannedAlternatives:trials.length};
 }
 function compareHealerJointOptimized(theory,budget,commit,build){
  const baseline=compareHealerJointProfiles(theory,budget);
@@ -2716,13 +2739,20 @@ function healerJointProbeView(parent,id){
       d.append(node("p","局部搜尋｜撤回單一組件替換，最多三組，固定無主動飾品使用；恢復預設物品未必符合取得資格。","gt-stat-warning"));
       for(const t of trials){
        const label=t.ablation.revertedPositions.map(i=>names[i]).join("、");
+       d.append(node("p",label+"｜"+(t.ablation.allOccupiedSlotsAdmitted===true?"通過本草案取得及部位初審":Array.isArray(t.ablation.unverifiedPositions)?"未核部位："+t.ablation.unverifiedPositions.map(i=>names[i]).join("、"):"舊版資料，取得未核"),t.ablation.allOccupiedSlotsAdmitted===true?"gt-muted":"gt-stat-warning"));
        if(t.status==="failed"){d.append(node("p",label+"：未完成｜"+t.reason,"gt-stat-warning"));continue;}
        const avg=(pairs,k)=>pairs.reduce((n,p)=>n+p.variant[k],0)/3;
        const h=avg(t.pairs,"effectiveHealing")-avg(x.pairs,"effectiveHealing"),oom=avg(t.pairs,"secondsOom")-avg(x.pairs,"secondsOom"),mana=avg(t.pairs,"netManaUsed")-avg(x.pairs,"netManaUsed");
        d.append(node("p","恢復 "+label+"｜相對目前草案：有效治療／秒 "+(h/180).toFixed(2)+"、缺魔秒數 "+oom.toFixed(2)+"、法力淨消耗 "+mana.toFixed(2),h>0||h===0&&(oom<0||oom===0&&mana<0)?"gt-stat-warning":"gt-muted"));
       }
       if(!trials.length)d.append(node("p","無可測的合法單組替代配置。","gt-muted"));
-      d.append(node("p","局部替代為研究證據，不會自動取代正式配裝或已驗證的飾品策略。","gt-muted"));
+      const rankedLayouts=rankJointAdmittedLayouts(x,combatPresetCommit,"1.60.1.71139");
+      if(rankedLayouts?.best){
+       const best=rankedLayouts.best;
+       d.append(node("p","取得初審合格的已測無使用配置 "+rankedLayouts.options.length+" 組；最佳候選："+(best.id==="original"?"原聯合草案":"撤回組件 "+(Number(best.id.slice(7))+1))+"｜有效治療／秒 "+(best.effectiveHealing/180).toFixed(2),"gt-muted"));
+       for(const [i,item] of best.candidateIds.entries()){const line=node("p",names[i]+"：");if(item)line.append(link(String(item),"https://www.wowhead.com/forever/tw/item="+item));else line.append(document.createTextNode("空欄"));d.append(line);}
+      }else d.append(node("p","目前沒有全身通過取得初審的已測配置，不發布合格候選排名。","gt-stat-warning"));
+      d.append(node("p","局部替代只比較無使用基準；不會自動取代正式配裝或移植原飾品策略。","gt-muted"));
      }
     }
    }else d.append(node("p","未完成聯合模擬｜"+(data.failed.find(x=>x.spec===id&&x.profile===p.profile)?.reason||"未知"),"gt-stat-warning"));
