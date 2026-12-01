@@ -3377,3 +3377,28 @@ console.log("PASS: observed pinned quest source remains conservative about phase
  assert.equal(validate({...data,failed:[{...row,count:1}]},commit,build),null);
  console.log("PASS: admitted priest set threshold combat planning and exact scatter/set configurations");
 }
+
+{
+ const {priestSetCombatPlans,priestSetCombatPlan}=require("../scripts/healer-cast-probe.cjs");
+ const commit="3b9c125a9b1387cd53ce2bb12969e0c6b54b813e",build="1.60.1.71139",spec="spec-13";
+ const slots=["Head","Neck","Shoulder","Back"],positions=slots.map((_,position)=>({position,setId:100+position,scatterId:200+position}));
+ const meta={metadataVersion:2,items:{},setIds:{},baselineItems:{}},catalog={format:"tomb-acquisition-admitted/1",build,items:[]};
+ for(const p of positions)for(const [id,sid] of [[p.setId,42],[p.scatterId,0]]){
+  meta.items[id]=[p.position+1,0,0,1,0,60,5];meta.setIds[id]=sid;meta.baselineItems[id]=["Fixture",60,3,sid?"Fixture":""];
+  catalog.items.push({id,item_class:"Armor",slot:slots[p.position],allowedSpecs:[spec]});
+ }
+ const set={id:42,name:"Fixture",positions,thresholds:[1,2,3,4],reachable:[4,2,1,3,2],samples:[0,1,2,4].map(count=>({count,stats:{}}))};
+ const stat={format:"tomb-healer-stat-research/1",commit,build,rows:[{spec,setResearch:{sets:[set]}}]};
+ const plans=priestSetCombatPlans(spec,stat,catalog,meta);
+ assert.deepEqual(plans.map(p=>p.count),[1,2,4]);assert.equal(priestSetCombatPlan(spec,stat,catalog,meta).count,1);
+ assert.ok(plans.every(p=>JSON.stringify(p.positions)===JSON.stringify(positions)));
+ const validate=new Function("function validHealerEffectCoverage(){return true;}"+section("function validatedHealerSetProbe(","let healerSetProbePromise=")+";return validatedHealerSetProbe;")();
+ const eligible=plans.map(({setId,count})=>({setId,count})),failed=plans.map(p=>({...p,spec,policy:"70-90",plannedDuration:180,reason:"fixture"}));
+ const data={format:"tomb-healer-set-probe/2",commit,build,planning:[{spec,eligible,planned:eligible,reason:"sampled"},{spec:"spec-14",eligible:[],planned:[],reason:"none"}],rows:[],failed};
+ assert.equal(validate(data,commit,build),data);assert.equal(validate({...data,failed:failed.slice(1)},commit,build),null);
+ assert.equal(validate({...data,failed:[...failed,failed[0]]},commit,build),null);
+ assert.equal(validate({...data,failed:[failed[0],{...failed[1],positions:[...positions].reverse()},failed[2]]},commit,build),null);
+ assert.equal(validate({...data,planning:[{...data.planning[0],planned:eligible.slice(1)},data.planning[1]]},commit,build),null);
+ assert.equal(validate({...data,planning:[{...data.planning[0],eligible:[...eligible].reverse()},data.planning[1]]},commit,build),null);
+ console.log("PASS: multiple priest set thresholds share the same scatter layout and complete evidence accounting");
+}

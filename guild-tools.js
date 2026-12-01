@@ -2046,21 +2046,33 @@ function healerGearProbeView(parent,id,research=false){
  });
 }
 function validatedHealerSetProbe(data,commit,build){
- if(!data||data.format!=="tomb-healer-set-probe/1"||data.commit!==commit||data.build!==build||!Array.isArray(data.planning)||data.planning.length!==2||!Array.isArray(data.rows)||!Array.isArray(data.failed))return null;
- const specs=["spec-13","spec-14"],expected=new Map(),seen=new Set(),plannedSpecs=new Set();
+ if(!data||!["tomb-healer-set-probe/1","tomb-healer-set-probe/2"].includes(data.format)||data.commit!==commit||data.build!==build||!Array.isArray(data.planning)||data.planning.length!==2||!Array.isArray(data.rows)||!Array.isArray(data.failed))return null;
+ const specs=["spec-13","spec-14"],expected=new Map(),seen=new Set(),plannedSpecs=new Set(),layouts=new Map(),v2=data.format.endsWith("/2");
+ const validPlan=p=>p&&Number.isSafeInteger(p.setId)&&p.setId>0&&Number.isInteger(p.count)&&p.count>=1&&p.count<=14;
+ const key=(spec,p)=>spec+":"+p.setId+":"+p.count;
  for(const p of data.planning){
-  if(!p||!specs.includes(p.spec)||plannedSpecs.has(p.spec)||typeof p.reason!=="string"||p.planned!==null&&(!Number.isSafeInteger(p.planned?.setId)||p.planned.setId<=0||!Number.isInteger(p.planned.count)||p.planned.count<1||p.planned.count>14))return null;
-  plannedSpecs.add(p.spec);if(p.planned)expected.set(p.spec,p.planned);
+  if(!p||!specs.includes(p.spec)||plannedSpecs.has(p.spec)||typeof p.reason!=="string")return null;
+  const plans=v2?p.planned:p.planned===null?[]:[p.planned];
+  if(!Array.isArray(plans)||plans.length>(v2?3:1)||plans.some(x=>!validPlan(x)))return null;
+  if(v2){
+   if(!Array.isArray(p.eligible)||p.eligible.length>14||p.eligible.some((x,i)=>!validPlan(x)||x.setId!==p.eligible[0].setId||i>0&&x.count<=p.eligible[i-1].count))return null;
+   if(plans.length&&(plans.length!==Math.min(3,p.eligible.length)||plans.some((x,i)=>x.setId!==p.eligible[i].setId||x.count!==p.eligible[i].count)))return null;
+   if((p.reason==="sampled")!==(plans.length>0))return null;
+  }
+  plannedSpecs.add(p.spec);for(const x of plans)expected.set(key(p.spec,x),x);
  }
  for(const [rows,ok] of [[data.rows,true],[data.failed,false]])for(const x of rows){
-  const p=expected.get(x?.spec);
-  if(!p||seen.has(x.spec)||x.setId!==p.setId||x.count!==p.count||x.policy!=="70-90"||x.plannedDuration!==180||typeof x.setName!=="string"||!Array.isArray(x.positions)||x.positions.length<x.count||x.positions.length>14||!validHealerEffectCoverage(x.controlEffectCoverage,commit)||!validHealerEffectCoverage(x.candidateEffectCoverage,commit))return null;
+  if(!x)return null;
+  const k=key(x.spec,x),p=expected.get(k);
+  if(!p||seen.has(k)||x.setId!==p.setId||x.count!==p.count||x.policy!=="70-90"||x.plannedDuration!==180||typeof x.setName!=="string"||!Array.isArray(x.positions)||x.positions.length<x.count||x.positions.length>14||!validHealerEffectCoverage(x.controlEffectCoverage,commit)||!validHealerEffectCoverage(x.candidateEffectCoverage,commit))return null;
   const pos=new Set(),ids=new Set();
   for(const y of x.positions){
    if(!y||!Number.isInteger(y.position)||y.position<0||y.position>=14||pos.has(y.position)||![y.setId,y.scatterId].every(n=>Number.isSafeInteger(n)&&n>0&&!ids.has(n))||y.setId===y.scatterId)return null;
    pos.add(y.position);ids.add(y.setId);ids.add(y.scatterId);
   }
-  seen.add(x.spec);
+  const layout=JSON.stringify(x.positions.map(y=>[y.position,y.setId,y.scatterId]));
+  if(layouts.has(x.spec)&&layouts.get(x.spec)!==layout)return null;
+  layouts.set(x.spec,layout);seen.add(k);
   if(!ok){if(typeof x.reason!=="string")return null;continue;}
   if(!Array.isArray(x.pairs)||x.pairs.length!==3)return null;
   for(const [i,pair] of x.pairs.entries()){
@@ -2076,15 +2088,18 @@ function validatedHealerSetProbe(data,commit,build){
 }
 let healerSetProbePromise=null;
 function healerSetProbeView(parent,id){
- const c=box(parent,"套裝門檻｜原生治療實戰","每專精先測一個已通過取得初審及原生面板的套裝門檻，與同欄位零件套裝的散裝組合比較；180秒、三組配對種子、相關附魔移除。差值包含裝備屬性和已建模效果，不是純套裝加成。");
+ const c=box(parent,"套裝門檻｜原生治療實戰","每專精選一套已通過取得初審及原生面板的套裝，最多測三個門檻，與相同零件套裝的散裝組合比較；180秒、三組配對種子、相關附魔移除。差值包含裝備屬性和已建模效果，不是純套裝加成。");
  if(!healerSetProbePromise)healerSetProbePromise=fetch("healer-set-probe.json",{cache:"no-cache"}).then(r=>{if(!r.ok)throw Error("HTTP "+r.status);return r.json();}).catch(()=>null);
  healerSetProbePromise.then(raw=>{
   if(!c.isConnected)return;
   const data=validatedHealerSetProbe(raw,combatPresetCommit,"1.60.1.71139");
   if(!data){c.append(node("p","尚無可核對的套裝實戰結果。","gt-stat-warning"));return;}
   const plan=data.planning.find(p=>p.spec===id);
-  if(!plan.planned)c.append(node("p","未安排試驗："+plan.reason,"gt-stat-warning"));
-  for(const x of data.rows.filter(x=>x.spec===id)){
+  const planned=Array.isArray(plan.planned)?plan.planned:plan.planned?[plan.planned]:[];
+  if(!planned.length)c.append(node("p","未安排試驗："+plan.reason,"gt-stat-warning"));
+  if(Array.isArray(plan.eligible))c.append(node("p","可測門檻："+(plan.eligible.map(x=>x.count).join("、")||"無")+" 件；本次安排："+(planned.map(x=>x.count).join("、")||"無")+" 件。","gt-muted"));
+  const rows=data.rows.filter(x=>x.spec===id).sort((a,b)=>a.count-b.count);
+  for(const x of rows){
    c.append(node("p",zhDisplay(x.setName)+"｜散裝 0 件 → 套裝 "+x.count+" 件"));
    for(const [i,p] of x.positions.entries())c.append(node("p","欄位 "+(p.position+1)+"："+p.scatterId+" → "+(i<x.count?p.setId:p.scatterId),"gt-muted"));
    healerEffectCoverageView(c,{effectCoverage:x.controlEffectCoverage},"散裝對照");
@@ -2095,6 +2110,14 @@ function healerSetProbeView(parent,id){
    }
   }
   for(const x of data.failed.filter(x=>x.spec===id))c.append(node("p",zhDisplay(x.setName)+"｜"+x.count+" 件試驗失敗："+x.reason,"gt-stat-warning"));
+  if(rows.length){
+   const metrics=["effectiveHealing","overhealing","netManaUsed","secondsOom"],same=rows.every(x=>x.pairs.every((p,i)=>metrics.every(k=>Math.abs(p.control[k]-rows[0].pairs[i].control[k])<=1e-6*Math.max(1,Math.abs(p.control[k])))));
+   if(!same)c.append(node("p","散裝基準重跑結果不一致；不可跨門檻比較。","gt-stat-warning"));
+   else{
+    const gains=rows.filter(x=>x.pairs.every(p=>p.variant.effectiveHealing>p.control.effectiveHealing));
+    c.append(node("p",gains.length?"已測門檻中，三組種子有效治療量均高於散裝的最低件數："+gains[0].count+" 件。尚須同時核對法力、缺魔、溢補和未建模特效。":"已測門檻尚無三組種子有效治療量均高於散裝者。","gt-stat-warning"));
+   }
+  }
   c.append(link("原生套裝實戰資料","healer-set-probe.json"));
   c.append(node("p","尚未遍歷其他門檻、全部散裝、其他技能與承傷環境；不作最終BiS判定。","gt-stat-warning"));
  });
