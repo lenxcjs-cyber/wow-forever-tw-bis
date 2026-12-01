@@ -3660,3 +3660,25 @@ console.log("PASS: observed pinned quest source remains conservative about phase
  assert.equal(validate({...data,rows:[{...data.rows[0],samples:[{...mixed[0],effectiveHealing:90},...mixed.slice(1)]}]},"pin","build"),null);
  console.log("PASS: pressure scenario accounting, death versus missing evidence, surviving policy metrics");
 }
+
+{
+ const {priestJointDraft,slimPriestJointDraft}=require("../scripts/healer-cast-probe.cjs");
+ const commit="3b9c125a9b1387cd53ce2bb12969e0c6b54b813e",build="1.60.1.71139",spec="spec-13";
+ const original={items:Array.from({length:17},(_,i)=>({id:i+1,enchant:99}))};original.items[15]={};
+ const catalog={format:"tomb-acquisition-admitted/1",build,items:[{id:100,slot:"Head",budgetAdmitted:true},{id:101,slot:"Neck",budgetAdmitted:true},{id:102,slot:"Shoulder",budgetAdmitted:false}].map(x=>({...x,item_class:"Armor",allowedSpecs:[spec]}))};
+ const meta={metadataVersion:2,items:{100:[1,0,0,1,0,60,5],101:[2,0,0,1,0,60,5],102:[3,0,0,1,0,60,5]}};
+ const arm={duration:180,effectiveHealing:100,netManaUsed:50,secondsOom:0};
+ const rows=[100,101,102].map((candidateId,position)=>({spec,policy:"70-90",plannedDuration:180,position,referenceId:position+1,candidateId,pairs:[1,2,3].map(seed=>({seed,control:arm,variant:{...arm,effectiveHealing:110}}))}));
+ const evidence={gear:{format:"tomb-healer-gear-probe/3",commit,build,rows}};
+ const theory=priestJointDraft(spec,"theory",original,catalog,meta,evidence),budget=priestJointDraft(spec,"budget",original,catalog,meta,evidence);
+ assert.deepEqual(theory.changedPositions,[0,1,2]);assert.deepEqual(budget.changedPositions,[0,1]);
+ assert.deepEqual(budget.candidateIds.slice(0,3),[100,101,3]);assert.deepEqual(budget.control.items[0],{id:1});assert.deepEqual(budget.variant.items[1],{id:101});assert.equal(budget.variant.items[2].enchant,99);assert.equal(original.items[0].enchant,99);
+ assert.ok(budget.retainedUnverified.includes(2));assert.equal(priestJointDraft(spec,"budget",original,{...catalog,items:catalog.items.slice(0,1)},meta,evidence),null);
+ assert.equal(priestJointDraft(spec,"theory",original,catalog,meta,{gear:{...evidence.gear,commit:"stale"}}),null);
+ const validate=new Function(section("function validatedHealerJointProbe(","let healerJointProbePromise=")+";return validatedHealerJointProbe;")();
+ const planning=["spec-13","spec-14"].flatMap(spec=>["theory","budget"].map(profile=>({spec,profile,policy:"70-90",plannedDuration:180,plan:spec==="spec-13"?slimPriestJointDraft(profile==="theory"?theory:budget):null,reason:spec==="spec-13"?"sampled":"none"})));
+ const data={format:"tomb-healer-joint-probe/1",commit,build,planning,rows:[],failed:planning.filter(x=>x.plan).map(x=>({...x,reason:"fixture"}))};
+ assert.equal(validate(data,commit,build),data);assert.equal(validate({...data,failed:data.failed.slice(1)},commit,build),null);
+ assert.equal(validate({...data,planning:[{...planning[0],plan:{...planning[0].plan,changedPositions:[0]}},...planning.slice(1)]},commit,build),null);
+ console.log("PASS: measured joint layout, budget admission, retained reference and independent evidence");
+}
