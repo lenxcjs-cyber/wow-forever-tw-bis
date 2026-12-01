@@ -1643,6 +1643,26 @@ function nativeItemTrialView(parent,id){
     c.append(section);
    }
   }
+  if(Array.isArray(data.enchantResearch)){
+   const section=node("details");section.append(node("summary","完整配裝附魔原生研究"));
+   section.append(node("p","固定版成功角色請求內，同專精、同角色條件、同物品及同部位曾使用的附魔；只比較無附魔與該效果，不代表已核對台服取得、材料、最佳附魔或全身最佳化。","gt-stat-warning"));
+   const slots=["頭部","頸部","肩部","背部","胸部","手腕","手部","腰部","腿部","腳部","戒指1","戒指2","飾品1","飾品2","主手","副手","遠程／聖物"];
+   const trials=data.enchantResearch.filter(r=>r?.spec===id&&r.researchOnly===true&&r.acquisitionVerified===false&&["theory","budget"].includes(r.profile)&&Number.isSafeInteger(r.position)&&r.position>=0&&r.position<17&&[r.itemId,r.enchantId].every(v=>Number.isSafeInteger(v)&&v>0));
+   if(!trials.length)section.append(node("p","沒有符合此配裝的已觀察附魔候選，或尚未生成研究資料。","gt-muted"));
+   for(const r of trials){
+    const label=(r.profile==="budget"?"平民":"理論")+"｜"+slots[r.position]+"｜物品 "+r.itemId+"｜引擎附魔效果 ID "+r.enchantId;
+    section.append(node("p",label));
+    const a=r.control,b=r.variant,x=a?.metrics?.[metric],y=b?.metrics?.[metric];
+    if(r.status!=="measured"||r.error||!Number.isFinite(x)||x<=0||!Number.isFinite(y)||y<0||![a.duration,b.duration].every(v=>Number.isFinite(v)&&Math.abs(v-180)<=1e-6)||!Number.isSafeInteger(a.iterations)||a.iterations<=0||a.iterations!==b.iterations){
+     section.append(node("p",r.status==="pending"?"尚未執行。":"未取得可比較的原生結果。","gt-stat-warning"));continue;
+    }
+    const u=nativeSetUncertainty(a,b,metric);
+    section.append(node("p","無附魔 → 觀察附魔："+metric.toUpperCase()+" "+x.toFixed(2)+" → "+y.toFixed(2)+(u===null?"；波動未知":"；近似差值波動 ±"+u.toFixed(2))+"。","gt-muted"));
+    if(role==="tank"){const valid=["dtps","death"].every(k=>[a.metrics[k],b.metrics[k]].every(v=>Number.isFinite(v)&&v>=0&&(k!=="death"||v<=1)));section.append(node("p",valid?"承傷 "+a.metrics.dtps.toFixed(2)+" → "+b.metrics.dtps.toFixed(2)+"；死亡率 "+(100*a.metrics.death).toFixed(1)+"% → "+(100*b.metrics.death).toFixed(1)+"%":"生存資料不足。","gt-stat-warning"));}
+    for(const [name,row] of [["無附魔",a],["觀察附魔",b]]){const path=combatRequestPath(row.requestFile,id);if(path)section.append(link("下載"+name+"請求",path));for(const [field,format] of [["missingEffectItemIds",combatEffectCoverageText],["missingEffectEnchantIds",combatMissingEnchantText],["missingSetThresholds",combatMissingSetCoverageText]])section.append(node("p",name+"："+format(row[field]),"gt-muted"));}
+   }
+   c.append(section);
+  }
   if(Array.isArray(data.combinations)){
    const section=node("details");section.append(node("summary","多部位裝備聯合實戰比較"));
    section.append(node("p","同一原始角色請求中，合資格單件勝出件共同穿戴，或直接比較雙戒指／雙飾品的合資格配置；重新模擬，不加總單件收益。非全域最佳；其餘裝備仍可能待核。","gt-stat-warning"));
