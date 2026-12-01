@@ -577,6 +577,36 @@ class Trials(unittest.TestCase):
         self.assertIsNone(m.observed_enchant_plan(base,"spec-1",{file:source},{"enchants":{}},coverage))
         self.assertIsNone(m.observed_enchant_plan(base,"spec-1",{file:source},meta,None))
 
+    def test_observed_enchant_sample_common_control_and_metadata(self):
+        gear=[{} for _ in range(17)];gear[0]={"id":1};gear[2]={"id":2}
+        request={"raid":{"parties":[{"players":[{"equipment":{"items":gear},"race":"RaceHuman","profession1":"Enchanting","rotation":{"type":"TypeAPL"}}]}]}}
+        def source(e):
+            req=m.copy.deepcopy(request)
+            m.sets.player(req)["equipment"]["items"][0]["enchant"]=e
+            return req
+        sources={"combat-requests/spec-1-"+str(i)+".json":source(i) for i in (11,12,13,14)}
+        record={"type":1,"extraTypes":[],"classes":[1],"requiredProfession":3}
+        meta={"enchants":{str(i):True for i in (11,12,13,14)},"enchantRecords":{"11":[record],"12":[record],"13":[record],"14":[{**record,"type":3}]}}
+        coverage={"missingEnchantIds":set()}
+        plans=m.observed_enchant_plans(request,"spec-1",sources,meta,coverage)
+        self.assertEqual([r["enchantId"] for r,_,_ in plans],[11,12,13])
+        self.assertTrue(all(r["metadataMatched"] and r["sampledEnchantIds"]==[11,12,13] for r,_,_ in plans))
+        self.assertTrue(all(a==plans[0][1] for _,a,_ in plans))
+        self.assertEqual([r["enchantId"] for r,_,_ in m.observed_enchant_plans(request,"spec-1",sources,meta,coverage,limit=2)],[11,12])
+        self.assertEqual(m.observed_enchant_plans(request,"spec-1",sources,meta,coverage,limit=0),[])
+        bad={**meta,"enchantRecords":{**meta["enchantRecords"],"11":[record,{**record,"itemId":123}],"12":[{**record,"requiredProfession":4}],"13":[{**record,"classes":[8]}]}}
+        self.assertEqual(m.observed_enchant_plans(request,"spec-1",sources,bad,coverage),[])
+        def arm(v):
+            return {"duration":180,"iterations":1000,"metrics":{"dps":v,"dpsStdev":1},"missingEffectItemIds":[],"missingEffectEnchantIds":[],"missingSetThresholds":[]}
+        rows=[{**r,"profile":"theory","sourceRequestFile":"same","status":"measured","control":arm(100),"variant":arm(v)} for (r,_,_),v in zip(plans,(110,130,120))]
+        self.assertEqual(m.resolve_observed_enchants(rows),12)
+        self.assertEqual(m.resolve_observed_enchants(list(reversed(rows))),12)
+        self.assertIsNone(m.resolve_observed_enchants(rows[:2]))
+        self.assertIsNone(m.resolve_observed_enchants([*rows[:2],{**rows[2],"control":arm(101)}]))
+        self.assertIsNone(m.resolve_observed_enchants([*rows[:2],{**rows[2],"variant":arm(130)}]))
+        self.assertIsNone(m.resolve_observed_enchants([*rows[:2],{**rows[2],"variant":{**arm(120),"missingEffectEnchantIds":[13]}}]))
+        self.assertEqual(m.resolve_observed_enchants([{**r,"variant":arm(80)} for r in rows]),0)
+
     def test_group_normalization_includes_unchanged_members_and_profile_union(self):
         gear=[{} for _ in range(17)]
         gear[0]={"id":1,"enchant":7};gear[2]={"id":2,"enchant":8,"randomSuffix":11}
