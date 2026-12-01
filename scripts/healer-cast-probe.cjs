@@ -1049,6 +1049,7 @@ function run(){
    for(const [kind,field,mode] of [["armor","replacementEnchantTrials","replacement-enchant"],["weapon","weaponEnchantTrials","weapon-enchant"]]){
    const candidates=priestReplacementEnchantPlans(plan,accessoryGear,meta,enchantCoverage,kind);
    row[field]=[];
+   row[field+"PlannedIds"]=candidates.map(p=>p.enchant.enchantId);
    for(const expected of candidates){
     const talent=row.spec==="spec-13"?"DiscTalents":"HolyTalents";
     const result=budget.run(process.execPath,[__filename,dir,site,root,presetRoot,"joint-worker",row.spec,talent,row.policy,"180",row.profile,mode,String(expected.enchant.enchantId)],{encoding:"utf8",timeout:45000,maxBuffer:2*1024*1024});
