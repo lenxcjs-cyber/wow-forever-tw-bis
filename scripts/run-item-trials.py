@@ -845,6 +845,36 @@ def direct_profile_requests(original,theory,budget):
             gb[i]={"id":gb[i]["id"]} if gb[i].get("id") else {}
     return a,b
 
+def observed_enchant_plan(request,sid,sources,metadata,coverage):
+    """Bounded research: exact item/slot and character restrictions observed
+    in a successful pinned preset. No extrapolation to another item or spec,
+    and no claim of Taiwan acquisition or best enchant."""
+    if sid in mod.HEALERS or coverage is None:return None
+    p=sets.player(request);gear=p.get("equipment",{}).get("items",[])
+    if len(gear)!=17 or controlled_weapon_swap_items(p,metadata)!=[]:return None
+    known=metadata.get("enchants",{})
+    missing=coverage.get("missingEnchantIds")
+    if not isinstance(known,dict) or not isinstance(missing,(set,frozenset)):return None
+    def context(player):
+        return tuple(player.get(k) for k in ("class","race","level","profession1","profession2"))
+    options=set()
+    for file,source in sources.items():
+        if not file.startswith("combat-requests/"+sid+"-"):continue
+        other=sets.player(source);og=other.get("equipment",{}).get("items",[])
+        if len(og)!=17 or context(other)!=context(p) or controlled_weapon_swap_items(other,metadata)!=[]:continue
+        for pos,(x,y) in enumerate(zip(gear,og)):
+            ident=x.get("id",0);e=y.get("enchant",0)
+            if type(ident) is not int or ident<=0 or y.get("id")!=ident or x.get("randomSuffix",0)!=y.get("randomSuffix",0):continue
+            if type(e) is not int or e<=0 or known.get(str(e)) is not True or e in missing:continue
+            options.add((pos,ident,e,file))
+    if not options:return None
+    # Prefer restoring an observed enchant on an unenchanted slot.
+    pos,ident,e,file=min(options,key=lambda v:(bool(gear[v[0]].get("enchant")),v))
+    a,b=copy.deepcopy(request),copy.deepcopy(request)
+    ga=sets.player(a)["equipment"]["items"];gb=sets.player(b)["equipment"]["items"]
+    ga[pos].pop("enchant",None);gb[pos]["enchant"]=e
+    return {"spec":sid,"position":pos,"itemId":ident,"enchantId":e,"observedRequestFile":file,"acquisitionVerified":False,"researchOnly":True},a,b
+
 def run(cli,root,site):
     site=Path(site).resolve();root=Path(root).resolve();cli=Path(cli).resolve()
     def read(name):return json.loads((site/name).read_text(encoding="utf-8"))
@@ -919,10 +949,10 @@ def run(cli,root,site):
     # Round-robin specs within the shared time budget.
     jobs=round_robin_jobs(jobs)
     print("Item trial planning:",json.dumps(planning,ensure_ascii=False),flush=True)
-    rows=[];combos=[];seeds=[];budget_seeds=[];budget_blockers=[];combo_planned=0;start=time.monotonic();control_cache={};cache_hits=0
+    rows=[];combos=[];seeds=[];budget_seeds=[];budget_blockers=[];enchant_rows=[];combo_planned=0;start=time.monotonic();control_cache={};cache_hits=0
     def save(finished):
         out=site/"item-trials.json";temp=out.with_suffix(".tmp")
-        temp.write_text(json.dumps({"format":"tomb-item-trials/1","commit":mod.COMMIT,"build":build,"finished":finished,"planned":len(jobs),"unattempted":len(jobs)-len(rows),"phaseDeadlinesSeconds":PHASE_DEADLINES,"planning":planning,"trials":rows,"combinationPlanned":combo_planned,"combinations":combos,"admittedSeeds":seeds,"budgetSeeds":budget_seeds,"budgetBlockers":budget_blockers},ensure_ascii=False,allow_nan=False),encoding="utf-8");temp.replace(out)
+        temp.write_text(json.dumps({"format":"tomb-item-trials/1","commit":mod.COMMIT,"build":build,"finished":finished,"planned":len(jobs),"unattempted":len(jobs)-len(rows),"phaseDeadlinesSeconds":PHASE_DEADLINES,"planning":planning,"trials":rows,"combinationPlanned":combo_planned,"combinations":combos,"admittedSeeds":seeds,"budgetSeeds":budget_seeds,"budgetBlockers":budget_blockers,"enchantResearch":enchant_rows},ensure_ascii=False,allow_nan=False),encoding="utf-8");temp.replace(out)
     def measure(req,sid,variant):
         with tempfile.TemporaryDirectory() as tmp:
             f=Path(tmp)/"request.json";f.write_text(json.dumps(req),encoding="utf-8")
@@ -1075,6 +1105,31 @@ def run(cli,root,site):
         except (OSError,ValueError,TypeError,KeyError,mod.subprocess.SubprocessError) as e:
             draft["profileComparisonStatus"]="failed";result["error"]=mod.failure_kind(e)
         draft["profileComparison"]=result
+        save(len(rows)==len(jobs))
+    # Optional research uses the remaining workflow allowance, never steals
+    # the reserved complete-layout comparison phases.
+    deadline=PHASE_DEADLINES["direct"]+120
+    enchant_jobs=[]
+    for profile,drafts in (("theory",seeds),("budget",budget_seeds)):
+        for draft in drafts:
+            file=draft["sourceRequestFile"];sid=draft["spec"]
+            pair=seed_comparison_requests(source_requests[file],draft,allow_identical=True)
+            if pair is None:continue
+            plan=observed_enchant_plan(pair[1],sid,source_requests,metadata,coverage)
+            if plan is None:continue
+            row,a,b=plan
+            row.update(profile=profile,sourceRequestFile=file,status="pending")
+            enchant_rows.append(row);enchant_jobs.append((row,a,b))
+    save(len(rows)==len(jobs))
+    for row,a,b in round_robin_jobs(enchant_jobs):
+        if time.monotonic()-start>=deadline:break
+        try:
+            row["control"]=measure_reused(a,row["spec"],False)
+            row["variant"]=measure_reused(b,row["spec"],True)
+            if row["control"]["iterations"]!=row["variant"]["iterations"] or any(abs(row[k]["duration"]-180)>1e-6 for k in ("control","variant")):raise ValueError("Incomparable encounter")
+            row["status"]="measured"
+        except (OSError,ValueError,TypeError,KeyError,mod.subprocess.SubprocessError) as e:
+            row["status"]="failed";row["error"]=mod.failure_kind(e)
         save(len(rows)==len(jobs))
     print("Budget draft comparison results:",json.dumps({"drafts":len(budget_seeds),"measured":sum(d["comparisonStatus"]=="measured" for d in budget_seeds)}),flush=True)
     print("Admitted seed comparison results:",json.dumps({"planned":seed_planned,"attempted":seed_attempted,"successful":seed_success}),flush=True)
