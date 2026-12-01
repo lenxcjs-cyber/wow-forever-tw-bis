@@ -402,6 +402,12 @@ function priestLinkedSpellAuraEvidence(preflight,result,ids,equipment,links){
   return {itemId,status:spells.every(x=>x.status==="observed")?"observed":"partial",spells};
  });
 }
+function priestAuraTrialIds(equipment,positions){
+ if(!Array.isArray(equipment)||equipment.length!==17||!Array.isArray(positions)||positions.some(p=>!Number.isInteger(p)||p<0||p>=17)||new Set(positions).size!==positions.length)throw Error("Invalid aura trial slots");
+ const ids=positions.map(p=>Number(equipment[p]?.id??0)).filter(id=>id!==0);
+ if(ids.some(id=>!Number.isSafeInteger(id)||id<=0)||new Set(ids).size!==ids.length)throw Error("Invalid aura trial item IDs");
+ return ids;
+}
 function healerWorkerBudget(totalMs,now=Date.now,spawn=cp.spawnSync){
  if(!Number.isSafeInteger(totalMs)||totalMs<=0)throw Error("Invalid healer worker budget");
  const deadline=now()+totalMs;
@@ -505,7 +511,7 @@ function run(){
    else{gearFailed.push({...key,...outcome});console.warn(research?"Native healer research gear failure:":"Native healer gear failure:",sid,position,outcome.reason);}
    }
   }
-  writeHealerEvidence(path.join(site,research?"healer-research-gear-probe.json":"healer-gear-probe.json"),JSON.stringify({format:research?"tomb-healer-research-gear-probe/1":"tomb-healer-gear-probe/2",commit:pin,build,scope:research?"up to eight acquisition-pending measured slots per spec; not acquisition-admitted or BiS; fixed policy 70-90, 180s, seeds 1/2/3, both slot enchants removed":"up to four admitted measured slots per spec, matched single-slot research, fixed policy 70-90, 180s, seeds 1/2/3, fixed receiver, both slot enchants removed; not BiS",planning:gearPlanning,rows:gearRows,failed:gearFailed},null,2)+"\n");
+  writeHealerEvidence(path.join(site,research?"healer-research-gear-probe.json":"healer-gear-probe.json"),JSON.stringify({format:research?"tomb-healer-research-gear-probe/2":"tomb-healer-gear-probe/3",commit:pin,build,scope:research?"up to eight acquisition-pending measured slots per spec; not acquisition-admitted or BiS; fixed policy 70-90, 180s, seeds 1/2/3, both slot enchants removed":"up to four admitted measured slots per spec, matched single-slot research, fixed policy 70-90, 180s, seeds 1/2/3, fixed receiver, both slot enchants removed; not BiS",planning:gearPlanning,rows:gearRows,failed:gearFailed},null,2)+"\n");
   console.log(research?"Native healer research gear probe":"Native healer gear probe",gearRows.length,"success",gearFailed.length,"failed");
   }
   runGearResearch(false);
@@ -526,7 +532,7 @@ function run(){
     }catch(e){const reason=String(e.message||e).split("\n").filter(Boolean).find(l=>/Error:|Native evidence gate|ComputeStats|RaidSim/.test(l))||String(e.message||e).slice(0,300);weaponFailed.push({...key,...plan,reason:reason.slice(0,300)});console.warn("Native healer weapon failure:",sid,reason.slice(0,300));}
    }
   }
-  writeHealerEvidence(path.join(site,"healer-weapon-probe.json"),JSON.stringify({format:"tomb-healer-weapon-probe/1",commit:pin,build,scope:"first verified staff versus up to two verified main/offhand pairs per spec; 180s, three matched seeds, both weapon slots unenchanted; not BiS",planning:weaponPlanning,rows:weaponRows,failed:weaponFailed},null,2)+"\n");
+  writeHealerEvidence(path.join(site,"healer-weapon-probe.json"),JSON.stringify({format:"tomb-healer-weapon-probe/2",commit:pin,build,scope:"first verified staff versus up to two verified main/offhand pairs per spec; 180s, three matched seeds, both weapon slots unenchanted; not BiS",planning:weaponPlanning,rows:weaponRows,failed:weaponFailed},null,2)+"\n");
   console.log("Native healer weapon probe",weaponRows.length,"success",weaponFailed.length,"failed");
   const setRows=[],setFailed=[],setPlanning=[];
   for(const [sid,talent] of [["spec-13","DiscTalents"],["spec-14","HolyTalents"]]){
@@ -544,7 +550,7 @@ function run(){
    }catch(e){setFailed.push({...key,...plan,reason:String(e.message||e).slice(0,300)});}
    }
   }
-  writeHealerEvidence(path.join(site,"healer-set-probe.json"),JSON.stringify({format:"tomb-healer-set-probe/2",commit:pin,build,scope:"up to three admitted static-verified thresholds of one set per spec versus a shared zero-piece scatter layout; fixed policy 70-90, 180s, three matched seeds, all changed slots unenchanted; not BiS",planning:setPlanning,rows:setRows,failed:setFailed},null,2)+"\n");
+  writeHealerEvidence(path.join(site,"healer-set-probe.json"),JSON.stringify({format:"tomb-healer-set-probe/3",commit:pin,build,scope:"up to three admitted static-verified thresholds of one set per spec versus a shared zero-piece scatter layout; fixed policy 70-90, 180s, three matched seeds, all changed slots unenchanted; not BiS",planning:setPlanning,rows:setRows,failed:setFailed},null,2)+"\n");
   console.log("Native healer set probe",setRows.length,"success",setFailed.length,"failed");
   const accessoryRows=[],accessoryFailed=[],accessoryPlanning=[];
   let accessoryGear=null;try{accessoryGear=JSON.parse(fs.readFileSync(path.join(presetRoot,"ui/specs/priest/healer/gear_sets/preraid.gear.json"),"utf8"));}catch(e){console.warn("Accessory reference unavailable");}
@@ -646,7 +652,7 @@ function run(){
  const timeout=setTimeout(()=>process.exit(1),35000);
  globalThis.wasmready=()=>setTimeout(()=>{try{
   const dualMode=activeMode&&dualTrinketPolicies.includes(timingArg);
-  let auraLinks=null;if(accessoryMode&&!activeMode){try{auraLinks=JSON.parse(fs.readFileSync(path.join(dir,"items.json"),"utf8")).itemAuraLinks??null;}catch(e){}}
+  let auraLinks=null,auraPositions=[];if(gearMode&&!activeMode){try{auraLinks=JSON.parse(fs.readFileSync(path.join(dir,"items.json"),"utf8")).itemAuraLinks??null;}catch(e){}}
   const measure=(request,activeAction=null,enable=false,dualActions=null)=>{
    const actor=request.raid.parties[0].players[0];
    actor.rotation={type:"TypeAPL"};
@@ -656,7 +662,7 @@ function run(){
    else if(activeAction&&enable)actor.rotation.priorityList.unshift(priestTrinketAction(activeAction,timingArg??"ready"));
    const result=parseProbeJson(globalThis.raidSimJson(JSON.stringify(request)),"RaidSim");
    let row=policyMode?extractPolicyProbe(result):ally?extractAllyProbe(result,spellId):extractProbe(result,spellId);
-   if(accessoryMode&&!activeMode){const start=positionArg==="Finger"?10:12,ids=actor.equipment.items.slice(start,start+2).map(x=>x.id);row={...row,itemAuraEvidence:priestItemAuraEvidence(preflight,result,ids),linkedSpellAuraEvidence:priestLinkedSpellAuraEvidence(preflight,result,ids,actor.equipment.items,auraLinks)};}
+   if(gearMode&&!activeMode){const ids=priestAuraTrialIds(actor.equipment.items,auraPositions);row={...row,itemAuraEvidence:priestItemAuraEvidence(preflight,result,ids),linkedSpellAuraEvidence:priestLinkedSpellAuraEvidence(preflight,result,ids,actor.equipment.items,auraLinks)};}
    if(dualActions){const itemCastsBySlot=dualActions.map(x=>priestTrinketCasts(result,x));return {...row,itemCastsBySlot,itemCasts:itemCastsBySlot.reduce((a,b)=>a+b,0)};}
    return activeAction?{...row,itemCasts:priestTrinketCasts(result,activeAction)}:row;
   };
@@ -668,6 +674,7 @@ function run(){
     const meta=read(path.join(dir,"items.json")),plan=priestAccessoryPlans(spec,positionArg,read(path.join(site,"healer-stat-research.json")),read(path.join(site,"acquisition-admitted.json")),meta,equipment).slice(0,3).find(p=>p.candidateIds[0]===Number(referenceArg)&&p.candidateIds[1]===Number(candidateArg));
     if(!plan)throw Error("No admitted accessory plan");
     arms=matchedPriestAccessories(equipment,plan.kind,plan.referenceIds,plan.candidateIds,meta);
+    auraPositions=plan.kind==="Finger"?[10,11]:[12,13];
     let coverage=null;try{coverage=parseHealerEffectCoverage(read(path.join(site,"engine-effect-coverage.json")),pin);}catch(e){}
     accessoryEvidence={referenceIds:plan.referenceIds,candidateIds:plan.candidateIds,controlEffectCoverage:healerEffectCoverage(arms.control.items,coverage,meta),candidateEffectCoverage:healerEffectCoverage(arms.variant.items,coverage,meta)};
    }else if(setMode){
@@ -675,7 +682,11 @@ function run(){
     const meta=read(path.join(dir,"items.json")),plan=priestSetCombatPlans(spec,read(path.join(site,"healer-stat-research.json")),read(path.join(site,"acquisition-admitted.json")),meta).slice(0,3).find(p=>p.setId===Number(positionArg)&&p.count===Number(referenceArg));
     if(!plan||plan.setId!==Number(positionArg)||plan.count!==Number(referenceArg))throw Error("Set plan does not match pinned evidence");
     arms=matchedPriestSet(equipment,plan.positions,plan.count,plan.setId,meta);
-   }else arms=weaponMode?matchedPriestWeapons(equipment,Number(positionArg),Number(referenceArg),Number(candidateArg)):matchedPriestGear(equipment,Number(positionArg),Number(referenceArg),Number(candidateArg));
+    auraPositions=plan.positions.map(p=>p.position);
+   }else{
+    arms=weaponMode?matchedPriestWeapons(equipment,Number(positionArg),Number(referenceArg),Number(candidateArg)):matchedPriestGear(equipment,Number(positionArg),Number(referenceArg),Number(candidateArg));
+    auraPositions=weaponMode?[14,15]:[Number(positionArg)];
+   }
    let activeAction=null,dualActions=null;
    if(activeMode){
     // Use the identical candidate equipment on both arms; only APL item activation changes.
@@ -706,4 +717,4 @@ function run(){
  (async()=>{const go=new Go();const {instance}=await WebAssembly.instantiate(fs.readFileSync(path.join(dir,"lib.wasm")),go.importObject);await go.run(instance);throw Error("WASM runtime ended");})().catch(e=>{console.error(e);process.exit(1);});
 }
 if(require.main===module)run();
-module.exports={extractProbe,extractSelfHealResources,selectProbeSpell,parseProbeJson,extractAllyProbe,healthPolicyRotation,extractPolicyProbe,priestGearProbePlan,priestGearProbePlans,runPriestGearAttempts,matchedPriestGear,priestWeaponCombatPlans,matchedPriestWeapons,priestSetCombatPlan,priestSetCombatPlans,matchedPriestSet,priestAccessoryPlan,priestAccessoryPlans,matchedPriestAccessories,healerWorkerBudget,selectActivePriestTrinket,priestTrinketAction,priestTrinketCasts,sameTrinketControl,dualTrinketOrder,verifiedDualTrinketPairs,priestItemAuraEvidence,priestLinkedSpellAuraEvidence};
+module.exports={extractProbe,extractSelfHealResources,selectProbeSpell,parseProbeJson,extractAllyProbe,healthPolicyRotation,extractPolicyProbe,priestGearProbePlan,priestGearProbePlans,runPriestGearAttempts,matchedPriestGear,priestWeaponCombatPlans,matchedPriestWeapons,priestSetCombatPlan,priestSetCombatPlans,matchedPriestSet,priestAccessoryPlan,priestAccessoryPlans,matchedPriestAccessories,healerWorkerBudget,selectActivePriestTrinket,priestTrinketAction,priestTrinketCasts,sameTrinketControl,dualTrinketOrder,verifiedDualTrinketPairs,priestItemAuraEvidence,priestLinkedSpellAuraEvidence,priestAuraTrialIds};

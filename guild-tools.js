@@ -1974,8 +1974,8 @@ function healerPolicyProbeView(parent,id){
  });
 }
 function validatedHealerGearProbe(data,commit,build,research=false){
- if(!data||!(research?data.format==="tomb-healer-research-gear-probe/1":["tomb-healer-gear-probe/1","tomb-healer-gear-probe/2"].includes(data.format))||data.commit!==commit||data.build!==build||!Array.isArray(data.rows)||!Array.isArray(data.failed))return null;
- const seen=new Set(),v2=research||data.format.endsWith("/2"),expected=new Set();
+ if(!data||!(research?["tomb-healer-research-gear-probe/1","tomb-healer-research-gear-probe/2"].includes(data.format):["tomb-healer-gear-probe/1","tomb-healer-gear-probe/2","tomb-healer-gear-probe/3"].includes(data.format))||data.commit!==commit||data.build!==build||!Array.isArray(data.rows)||!Array.isArray(data.failed))return null;
+ const seen=new Set(),v2=research||!data.format.endsWith("/1"),auraVersion=research?data.format.endsWith("/2"):data.format.endsWith("/3"),expected=new Set();
  if(v2){
   if(!Array.isArray(data.planning)||data.planning.length!==2)return null;
   const specs=new Set();
@@ -1994,6 +1994,7 @@ function validatedHealerGearProbe(data,commit,build,research=false){
   if(x.priorFailures!==undefined&&(!Array.isArray(x.priorFailures)||x.priorFailures.length>1||x.priorFailures.some(f=>!f||!Number.isSafeInteger(f.candidateId)||f.candidateId<=0||f.candidateId===x.candidateId||f.candidateId===x.referenceId||typeof f.reason!=="string"||!f.reason||f.reason.length>300)))return null;
   if(!ok){if(typeof x.reason!=="string")return null;continue;}
   if(!Number.isInteger(x.position)||x.position<0||x.position>=14||![x.referenceId,x.candidateId].every(n=>Number.isSafeInteger(n)&&n>0)||x.referenceId===x.candidateId||typeof x.candidateName!=="string"||!validHealerEffectCoverage(x.controlEffectCoverage,commit)||!validHealerEffectCoverage(x.candidateEffectCoverage,commit)||!Array.isArray(x.pairs)||x.pairs.length!==3)return null;
+  if(auraVersion&&!validPriestAuraPairs(x.pairs,[x.referenceId],[x.candidateId]))return null;
   for(const [i,pair] of x.pairs.entries()){
    if(pair?.seed!==i+1)return null;
    for(const arm of ["control","variant"]){
@@ -2027,6 +2028,7 @@ function healerGearProbeView(parent,id,research=false){
    for(const f of x.priorFailures||[])c.append(node("p","前一候選 "+f.candidateId+" 未通過實戰："+f.reason,"gt-stat-warning"));
    healerEffectCoverageView(c,{effectCoverage:x.controlEffectCoverage},"對照配置");
    healerEffectCoverageView(c,{effectCoverage:x.candidateEffectCoverage},"候選配置");
+   if(research?data.format.endsWith("/2"):data.format.endsWith("/3"))healerAuraPairDetails(c,x.pairs,[x.referenceId],[x.candidateId],[String(x.referenceId)],[x.candidateName]);
    for(const [label,key,scale] of [["有效治療／秒","effectiveHealing",180],["溢補量","overhealing",1],["法力淨消耗","netManaUsed",1],["缺魔秒數","secondsOom",1],["承傷／秒","dtps",1]]){
     const a=x.pairs.reduce((n,p)=>n+p.control[key],0)/3/scale,b=x.pairs.reduce((n,p)=>n+p.variant[key],0)/3/scale;
     c.append(node("p",label+"："+a.toFixed(2)+" → "+b.toFixed(2)+"（差 "+(b-a).toFixed(2)+"）","gt-muted"));
@@ -2046,8 +2048,8 @@ function healerGearProbeView(parent,id,research=false){
  });
 }
 function validatedHealerSetProbe(data,commit,build){
- if(!data||!["tomb-healer-set-probe/1","tomb-healer-set-probe/2"].includes(data.format)||data.commit!==commit||data.build!==build||!Array.isArray(data.planning)||data.planning.length!==2||!Array.isArray(data.rows)||!Array.isArray(data.failed))return null;
- const specs=["spec-13","spec-14"],expected=new Map(),seen=new Set(),plannedSpecs=new Set(),layouts=new Map(),v2=data.format.endsWith("/2");
+ if(!data||!["tomb-healer-set-probe/1","tomb-healer-set-probe/2","tomb-healer-set-probe/3"].includes(data.format)||data.commit!==commit||data.build!==build||!Array.isArray(data.planning)||data.planning.length!==2||!Array.isArray(data.rows)||!Array.isArray(data.failed))return null;
+ const specs=["spec-13","spec-14"],expected=new Map(),seen=new Set(),plannedSpecs=new Set(),layouts=new Map(),v2=!data.format.endsWith("/1"),v3=data.format.endsWith("/3");
  const validPlan=p=>p&&Number.isSafeInteger(p.setId)&&p.setId>0&&Number.isInteger(p.count)&&p.count>=1&&p.count<=14;
  const key=(spec,p)=>spec+":"+p.setId+":"+p.count;
  for(const p of data.planning){
@@ -2075,6 +2077,7 @@ function validatedHealerSetProbe(data,commit,build){
   layouts.set(x.spec,layout);seen.add(k);
   if(!ok){if(typeof x.reason!=="string")return null;continue;}
   if(!Array.isArray(x.pairs)||x.pairs.length!==3)return null;
+  if(v3&&!validPriestAuraPairs(x.pairs,x.positions.map(p=>p.scatterId),x.positions.map((p,i)=>i<x.count?p.setId:p.scatterId)))return null;
   for(const [i,pair] of x.pairs.entries()){
    if(pair?.seed!==i+1)return null;
    for(const arm of ["control","variant"]){
@@ -2104,6 +2107,7 @@ function healerSetProbeView(parent,id){
    for(const [i,p] of x.positions.entries())c.append(node("p","欄位 "+(p.position+1)+"："+p.scatterId+" → "+(i<x.count?p.setId:p.scatterId),"gt-muted"));
    healerEffectCoverageView(c,{effectCoverage:x.controlEffectCoverage},"散裝對照");
    healerEffectCoverageView(c,{effectCoverage:x.candidateEffectCoverage},"套裝配置");
+   if(data.format.endsWith("/3")){const a=x.positions.map(p=>p.scatterId),b=x.positions.map((p,i)=>i<x.count?p.setId:p.scatterId);healerAuraPairDetails(c,x.pairs,a,b,a.map(String),b.map(String));}
    for(const [label,key,scale] of [["有效治療／秒","effectiveHealing",180],["溢補","overhealing",1],["法力淨消耗","netManaUsed",1],["缺魔秒數","secondsOom",1]]){
     const a=x.pairs.reduce((n,p)=>n+p.control[key],0)/3/scale,b=x.pairs.reduce((n,p)=>n+p.variant[key],0)/3/scale;
     c.append(node("p",label+"："+a.toFixed(2)+" → "+b.toFixed(2)+"（差 "+(b-a).toFixed(2)+"）","gt-muted"));
@@ -2182,6 +2186,18 @@ function healerLinkedSpellAuraView(parent,pairs,arm,ids,names){
    }
   }
  }
+}
+function validPriestAuraPairs(pairs,controlIds,variantIds){
+ return Array.isArray(pairs)&&pairs.length===3&&pairs.every((p,i)=>p?.seed===i+1&&p.control&&p.variant&&validPriestItemAuraEvidence(p.control.itemAuraEvidence,controlIds,p.control.duration)&&validPriestItemAuraEvidence(p.variant.itemAuraEvidence,variantIds,p.variant.duration)&&validPriestLinkedSpellAuraEvidence(p.control.linkedSpellAuraEvidence,controlIds,p.control.duration)&&validPriestLinkedSpellAuraEvidence(p.variant.linkedSpellAuraEvidence,variantIds,p.variant.duration));
+}
+function healerAuraPairDetails(parent,pairs,controlIds,variantIds,controlNames,variantNames){
+ const d=node("details");d.append(node("summary","裝備特殊效果｜實戰光環紀錄"));
+ healerItemAuraEvidenceView(d,pairs,"control",controlIds,controlNames);
+ healerItemAuraEvidenceView(d,pairs,"variant",variantIds,variantNames);
+ healerLinkedSpellAuraView(d,pairs,"control",controlIds,controlNames);
+ healerLinkedSpellAuraView(d,pairs,"variant",variantIds,variantNames);
+ d.append(node("p","光環啟動含刷新；只觀察穿戴者、資料庫連結及原生光環，不等同特殊效果的獨立治療收益或套裝加成。","gt-stat-warning"));
+ parent.append(d);
 }
 function validatedHealerAccessoryProbe(data,commit,build){
  if(!data||!["tomb-healer-accessory-probe/1","tomb-healer-accessory-probe/2","tomb-healer-accessory-probe/3","tomb-healer-accessory-probe/4"].includes(data.format)||data.commit!==commit||data.build!==build||!Array.isArray(data.planning)||data.planning.length!==4||!Array.isArray(data.rows)||!Array.isArray(data.failed))return null;
@@ -2424,7 +2440,7 @@ function healerDualTrinketProbeView(parent,id){
  });
 }
 function validatedHealerWeaponProbe(data,commit,build){
- if(!data||data.format!=="tomb-healer-weapon-probe/1"||data.commit!==commit||data.build!==build||!Array.isArray(data.rows)||!Array.isArray(data.failed)||!Array.isArray(data.planning)||data.planning.length!==2)return null;
+ if(!data||!["tomb-healer-weapon-probe/1","tomb-healer-weapon-probe/2"].includes(data.format)||data.commit!==commit||data.build!==build||!Array.isArray(data.rows)||!Array.isArray(data.failed)||!Array.isArray(data.planning)||data.planning.length!==2)return null;
  const seen=new Set(),expected=new Set(),specs=new Set(),validIds=x=>x&&[x.staffId,x.mainId,x.offId].every(n=>Number.isSafeInteger(n)&&n>0)&&new Set([x.staffId,x.mainId,x.offId]).size===3;
  for(const p of data.planning){
   if(!p||!["spec-13","spec-14"].includes(p.spec)||specs.has(p.spec)||![p.eligibleStaff,p.eligiblePair].every(n=>Number.isSafeInteger(n)&&n>=0)||!Array.isArray(p.planned)||p.planned.length>Math.min(2,p.eligiblePair)||p.planned.length>0&&p.eligibleStaff===0||typeof p.reason!=="string")return null;
@@ -2437,6 +2453,7 @@ function validatedHealerWeaponProbe(data,commit,build){
   if(!expected.has(k)||seen.has(k))return null;seen.add(k);
   if(!ok){if(typeof x.reason!=="string")return null;continue;}
   if(![x.staff.mainName,x.pair.mainName,x.pair.offName].every(n=>typeof n==="string")||!validHealerEffectCoverage(x.staff.effectCoverage,commit)||!validHealerEffectCoverage(x.pair.effectCoverage,commit)||!Array.isArray(x.pairs)||x.pairs.length!==3)return null;
+  if(data.format.endsWith("/2")&&!validPriestAuraPairs(x.pairs,[x.staff.mainId],[x.pair.mainId,x.pair.offId]))return null;
   // Reuse the exact matched combat arm validator; dummy slot identifies only the shared validation envelope.
   const row={spec:x.spec,policy:x.policy,plannedDuration:180,position:0,referenceId:x.staff.mainId,candidateId:x.pair.mainId,candidateName:x.pair.mainName,controlEffectCoverage:x.staff.effectCoverage,candidateEffectCoverage:x.pair.effectCoverage,pairs:x.pairs};
   const planning=["spec-13","spec-14"].map(spec=>({spec,eligiblePositions:spec===x.spec?[0]:[],plannedPositions:spec===x.spec?[0]:[],reason:"weapon validation"}));
@@ -2458,6 +2475,7 @@ function healerWeaponProbeView(parent,id){
    const d=node("details");d.append(node("summary",zhDisplay(x.staff.mainName)+" ↔ "+zhDisplay(x.pair.mainName)+"＋"+zhDisplay(x.pair.offName)));
    for(const [name,itemId] of [[x.staff.mainName,x.staff.mainId],[x.pair.mainName,x.pair.mainId],[x.pair.offName,x.pair.offId]])d.append(link(zhDisplay(name),"https://www.wowhead.com/forever/tw/item="+itemId));
    healerEffectCoverageView(d,{effectCoverage:x.staff.effectCoverage},"法杖配置");healerEffectCoverageView(d,{effectCoverage:x.pair.effectCoverage},"主副手配置");
+   if(data.format.endsWith("/2"))healerAuraPairDetails(d,x.pairs,[x.staff.mainId],[x.pair.mainId,x.pair.offId],[x.staff.mainName],[x.pair.mainName,x.pair.offName]);
    for(const [label,key,scale] of [["有效治療／秒","effectiveHealing",180],["溢補","overhealing",1],["法力淨消耗","netManaUsed",1],["缺魔秒數","secondsOom",1],["承傷／秒","dtps",1]]){
     const a=x.pairs.reduce((n,p)=>n+p.control[key],0)/3/scale,b=x.pairs.reduce((n,p)=>n+p.variant[key],0)/3/scale;d.append(node("p",label+"："+a.toFixed(2)+" → "+b.toFixed(2)+"（差 "+(b-a).toFixed(2)+"）","gt-muted"));
    }

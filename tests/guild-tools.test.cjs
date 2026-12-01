@@ -3615,3 +3615,23 @@ console.log("PASS: observed pinned quest source remains conservative about phase
  assert.equal(validate([{...evidence[0],spells:[{...evidence[0].spells[1],auras:[{tag:0}]}]},evidence[1]],[100,101],180),false);
  console.log("PASS: pinned database spell aura links, shared ownership and zero/missing distinction");
 }
+
+{
+ const {priestAuraTrialIds}=require("../scripts/healer-cast-probe.cjs");
+ const gear=Array.from({length:17},(_,i)=>({id:i+1}));gear[15]={};
+ assert.deepEqual(priestAuraTrialIds(gear,[14,15]),[15]);
+ assert.deepEqual(priestAuraTrialIds(gear,[8,2,4]),[9,3,5]);
+ assert.throws(()=>priestAuraTrialIds(gear,[14,14]));
+ assert.throws(()=>priestAuraTrialIds(gear,[17]));
+ assert.throws(()=>priestAuraTrialIds(gear.slice(1),[1]));
+ const validate=new Function(section("function validPriestItemAuraEvidence(","function healerItemAuraEvidenceView(")+section("function validPriestLinkedSpellAuraEvidence(","function healerLinkedSpellAuraView(")+section("function validPriestAuraPairs(","function healerAuraPairDetails(")+";return validPriestAuraPairs;")();
+ const arm=ids=>({duration:180,itemAuraEvidence:ids.map(itemId=>({itemId,status:"no-exact-item-aura",auras:[]})),linkedSpellAuraEvidence:ids.map(itemId=>({itemId,status:"no-db-link",spells:[]}))});
+ const pairs=[1,2,3].map(seed=>({seed,control:arm([15]),variant:arm([100,101])}));
+ assert.equal(validate(pairs,[15],[100,101]),true);
+ assert.equal(validate(pairs,[15],[101,100]),false);
+ assert.equal(validate(pairs,[15,0],[100,101]),false);
+ assert.equal(validate(pairs.slice(1),[15],[100,101]),false);
+ assert.equal(validate(pairs.map(p=>({...p,variant:{...p.variant,linkedSpellAuraEvidence:null}})),[15],[100,101]),false);
+ assert.equal(validate(pairs.map(p=>({...p,seed:1})),[15],[100,101]),false);
+ console.log("PASS: single slot, staff versus offhand, and set layout aura scope validation");
+}
