@@ -3968,3 +3968,40 @@ console.log("PASS: observed pinned quest source remains conservative about phase
  assert.equal(verifiedRetainedEnchantTrial(row,t,plans[1]),false);
  console.log("PASS: priest replacement enchant samples, native compatibility, bounded candidates and exact baseline");
 }
+
+{
+ const {priestReplacementEnchantPlans}=require("../scripts/healer-cast-probe.cjs");
+ const pin="3b9c125a9b1387cd53ce2bb12969e0c6b54b813e";
+ const original={items:Array.from({length:17},(_,i)=>({id:i+1}))};
+ original.items[14].enchant=201;
+ const plan={candidateIds:original.items.map(x=>x.id),commonStrippedPositions:[14,15,16],variant:structuredClone(original)};
+ plan.candidateIds[14]=101;plan.variant.items[14]={id:101};plan.candidateIds[15]=0;plan.variant.items[15]={};
+ const rec=(patch={})=>({name:"Healing Power",type:13,extraTypes:[],classes:[5],enchantType:0,requiredProfession:0,phase:1,sourceCount:1,...patch});
+ const records={"201":[rec({enchantType:4})],"202":[rec({enchantType:1})],"203":[rec()],"204":[rec({enchantType:2})],"205":[rec({enchantType:5})],"206":[rec({type:14})],"207":[rec({classes:[8]})],"208":[rec({requiredProfession:1})]};
+ const items=Object.fromEntries([...original.items,...plan.variant.items].filter(x=>x.id).map(x=>[x.id,[13,1,4,"",0,60]]));
+ items[101]=[13,4,8,0,0,60];items[16]=[13,3,5,0,0,60];
+ const meta={metadataVersion:2,items,enchants:Object.fromEntries(Object.keys(records).map(x=>[x,true])),enchantRecords:records,setIds:Object.fromEntries(Object.keys(items).map(x=>[x,0])),baselineItems:Object.fromEntries(Object.keys(items).map(x=>[x,[0,0,0,""]]))};
+ const coverage={commit:pin,enchants:new Set(),items:new Set(),sets:{}};
+ const sample=(p=plan,m=meta,c=coverage,kind="weapon")=>priestReplacementEnchantPlans(p,original,m,c,kind);
+ const staff=sample();
+ assert.deepEqual(staff.map(x=>x.enchant.enchantId),[201,202]);
+ assert.equal(staff[0].enchant.weaponHand,4);
+ assert.equal(staff[0].enchant.weaponType,8);
+ assert.deepEqual(staff[0].variant.items[14],{id:101,enchant:201});
+ assert.deepEqual(staff[0].variant.items[15],{});
+ assert.deepEqual(staff[0].control,plan.variant);
+ assert.deepEqual(sample(plan,meta,coverage,"armor"),[]);
+ const one=structuredClone(plan);one.candidateIds[15]=16;one.variant.items[15]={id:16};
+ const mace={...meta,items:{...items,101:[13,1,4,0,0,60]}};
+ const dagger={...meta,items:{...items,101:[13,2,2,0,0,60]}};
+ assert.deepEqual(sample(one,mace).map(x=>x.enchant.enchantId),[203]);
+ assert.deepEqual(sample(one,dagger).map(x=>x.enchant.enchantId),[203]);
+ assert.deepEqual(sample(one,meta),[]);
+ assert.deepEqual(sample(one,{...mace,items:{...mace.items,16:[13,2,2,0,0,60]}}),[]);
+ assert.deepEqual(sample(plan,{...meta,items:{...items,101:[14,1,4,0,5,60]}}),[]);
+ assert.deepEqual(sample(plan,{...meta,items:{...items,101:[13,4,4,0,0,60]}}),[]);
+ assert.deepEqual(sample(plan,meta,{...coverage,enchants:new Set([201,202])}).map(x=>x.enchant.enchantId),[203]);
+ assert.deepEqual(sample({...plan,commonStrippedPositions:[15,16]}),[]);
+ assert.deepEqual(plan.variant.items[14],{id:101});
+ console.log("PASS: priest weapon enchants distinguish staff, one-hand, held offhand and wand");
+}
