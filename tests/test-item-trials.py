@@ -585,7 +585,7 @@ class Trials(unittest.TestCase):
             m.sets.player(req)["equipment"]["items"][0]["enchant"]=e
             return req
         sources={"combat-requests/spec-1-"+str(i)+".json":source(i) for i in (11,12,13,14)}
-        record={"type":1,"extraTypes":[],"classes":[1],"requiredProfession":3}
+        record={"type":1,"extraTypes":[],"classes":[1],"requiredProfession":3,"enchantType":0}
         meta={"enchants":{str(i):True for i in (11,12,13,14)},"enchantRecords":{"11":[record],"12":[record],"13":[record],"14":[{**record,"type":3}]}}
         coverage={"missingEnchantIds":set()}
         plans=m.observed_enchant_plans(request,"spec-1",sources,meta,coverage)
@@ -606,6 +606,33 @@ class Trials(unittest.TestCase):
         self.assertIsNone(m.resolve_observed_enchants([*rows[:2],{**rows[2],"variant":arm(130)}]))
         self.assertIsNone(m.resolve_observed_enchants([*rows[:2],{**rows[2],"variant":{**arm(120),"missingEffectEnchantIds":[13]}}]))
         self.assertEqual(m.resolve_observed_enchants([{**r,"variant":arm(80)} for r in rows]),0)
+
+    def test_enchant_subtype_requires_appropriate_weapon_and_hand(self):
+        def matches(kind,pos,meta):
+            return m.enchant_subtype_matches({"enchantType":kind},pos,meta)
+        staff=[13,4,8,0,0,60];sword=[13,2,9,0,0,60]
+        shield=[13,3,7,0,0,60];frill=[13,3,5,0,0,60]
+        self.assertTrue(matches(1,14,staff))
+        self.assertFalse(matches(1,14,sword))
+        self.assertFalse(matches(1,15,staff))
+        self.assertTrue(matches(4,14,staff))
+        self.assertFalse(matches(4,14,[13,4,9,0,0,60]))
+        self.assertTrue(matches(2,15,shield))
+        self.assertFalse(matches(2,15,frill))
+        self.assertTrue(matches(5,15,frill))
+        self.assertFalse(matches(5,15,shield))
+        self.assertFalse(matches(0,15,shield))
+        self.assertFalse(matches(0,15,frill))
+        self.assertTrue(matches(0,15,sword))
+        self.assertFalse(matches(0,14,None))
+        self.assertTrue(matches(3,0,None))
+        self.assertFalse(matches(3,16,None))
+        self.assertFalse(matches(4,0,None))
+        self.assertFalse(matches(9,0,None))
+        self.assertFalse(m.enchant_subtype_matches({},0,None))
+        for ids in ([1,"2"],[1,{}],[1,1],[1,2,3,4]):
+            self.assertIsNone(m.resolve_observed_enchants([{"sampledEnchantIds":ids}]))
+        self.assertIsNone(m.resolve_observed_enchants([None]))
 
     def test_group_normalization_includes_unchanged_members_and_profile_union(self):
         gear=[{} for _ in range(17)]
