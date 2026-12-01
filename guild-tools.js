@@ -2122,9 +2122,36 @@ function healerSetProbeView(parent,id){
   c.append(node("p","尚未遍歷其他門檻、全部散裝、其他技能與承傷環境；不作最終BiS判定。","gt-stat-warning"));
  });
 }
+function validPriestItemAuraEvidence(evidence,ids,duration){
+ if(!Array.isArray(evidence)||evidence.length!==ids.length||!Number.isFinite(duration)||duration<=0)return false;
+ return evidence.every((x,i)=>{
+  if(!x||x.itemId!==ids[i]||!Array.isArray(x.auras))return false;
+  if(["unavailable","no-exact-item-aura","unreconciled"].includes(x.status))return x.auras.length===0;
+  if(!["observed","partial"].includes(x.status)||!x.auras.length||new Set(x.auras.map(a=>a?.tag)).size!==x.auras.length)return false;
+  if(!x.auras.every(a=>a&&Number.isSafeInteger(a.tag)&&(a.status==="observed"?Number.isSafeInteger(a.activations)&&a.activations>=0&&Number.isFinite(a.uptimeSeconds)&&a.uptimeSeconds>=0&&a.uptimeSeconds<=duration+1e-6:["missing-metric","invalid-metric"].includes(a.status)&&a.activations===null&&a.uptimeSeconds===null)))return false;
+  return (x.status==="observed")===x.auras.every(a=>a.status==="observed");
+ });
+}
+function healerItemAuraEvidenceView(parent,pairs,arm,ids,names){
+ parent.append(node("p",arm==="control"?"基準裝備光環紀錄":"候選裝備光環紀錄","gt-muted"));
+ for(const [i,itemId] of ids.entries()){
+  const rows=pairs.map(p=>p[arm].itemAuraEvidence?.[i]);
+  const tags=[...new Set(rows.flatMap(x=>x?.auras?.map(a=>a.tag)||[]))].sort((a,b)=>a-b);
+  if(!tags.length){parent.append(node("p",zhDisplay(names[i]||String(itemId))+"：未取得可歸屬的物品ID光環；不等於無效果。","gt-stat-warning"));continue;}
+  for(const tag of tags){
+   const values=rows.map(x=>x?.auras?.find(a=>a.tag===tag));
+   const measured=values.every(a=>a?.status==="observed");
+   const label=zhDisplay(names[i]||String(itemId))+"（標記 "+tag+"）";
+   if(!measured){parent.append(node("p",label+"：三組種子未齊，不計平均覆蓋。","gt-stat-warning"));continue;}
+   const mean=values.reduce((n,a)=>n+a.activations,0)/values.length;
+   const uptime=values.reduce((n,a,j)=>n+a.uptimeSeconds/pairs[j][arm].duration,0)/values.length*100;
+   parent.append(node("p",label+"：平均啟動／刷新 "+mean.toFixed(2)+" 次；覆蓋 "+uptime.toFixed(2)+"%（各種子 "+values.map((a,j)=>(a.uptimeSeconds/pairs[j][arm].duration*100).toFixed(1)+"%").join("、")+"）","gt-muted"));
+  }
+ }
+}
 function validatedHealerAccessoryProbe(data,commit,build){
- if(!data||!["tomb-healer-accessory-probe/1","tomb-healer-accessory-probe/2"].includes(data.format)||data.commit!==commit||data.build!==build||!Array.isArray(data.planning)||data.planning.length!==4||!Array.isArray(data.rows)||!Array.isArray(data.failed))return null;
- const specs=["spec-13","spec-14"],kinds=["Finger","Trinket"],planned=new Map(),seen=new Set(),keys=new Set(),v2=data.format.endsWith("/2");
+ if(!data||!["tomb-healer-accessory-probe/1","tomb-healer-accessory-probe/2","tomb-healer-accessory-probe/3"].includes(data.format)||data.commit!==commit||data.build!==build||!Array.isArray(data.planning)||data.planning.length!==4||!Array.isArray(data.rows)||!Array.isArray(data.failed))return null;
+ const specs=["spec-13","spec-14"],kinds=["Finger","Trinket"],planned=new Map(),seen=new Set(),keys=new Set(),v2=!data.format.endsWith("/1"),v3=data.format.endsWith("/3");
  const valid=x=>x&&[x.referenceIds,x.candidateIds].every(a=>Array.isArray(a)&&a.length===2&&a.every(id=>Number.isSafeInteger(id)&&id>0))&&new Set([...x.referenceIds,...x.candidateIds]).size===4;
  const key=x=>x.spec+":"+x.kind;
  const pairKey=(kind,p)=>(kind==="Finger"?[...p.candidateIds].sort((a,b)=>a-b):p.candidateIds).join(":");
@@ -2147,6 +2174,7 @@ function validatedHealerAccessoryProbe(data,commit,build){
   const row={spec:x.spec,policy:x.policy,plannedDuration:180,position:0,referenceId:x.referenceIds[0],candidateId:x.candidateIds[0],candidateName:x.candidateNames[0],controlEffectCoverage:x.controlEffectCoverage,candidateEffectCoverage:x.candidateEffectCoverage,pairs:x.pairs};
   const planning=specs.map(spec=>({spec,eligiblePositions:spec===x.spec?[0]:[],plannedPositions:spec===x.spec?[0]:[],reason:"accessory validation"}));
   if(!validatedHealerGearProbe({format:"tomb-healer-gear-probe/2",commit,build,planning,rows:[row],failed:[]},commit,build))return null;
+  if(v3&&!x.pairs.every(p=>validPriestItemAuraEvidence(p.control.itemAuraEvidence,x.referenceIds,p.control.duration)&&validPriestItemAuraEvidence(p.variant.itemAuraEvidence,x.candidateIds,p.variant.duration)))return null;
  }
  return seen.size===planned.size?data:null;
 }
@@ -2169,6 +2197,7 @@ function healerAccessoryProbeView(parent,id){
    for(const [i,itemId] of x.candidateIds.entries()){const line=node("p",x.referenceIds[i]+" → ");line.append(link(zhDisplay(x.candidateNames[i]),"https://www.wowhead.com/forever/tw/item="+itemId));d.append(line);}
    d.append(node("p","基準取得未核："+(x.referenceAcquisitionUnverified.join("、")||"無已知項目"),"gt-muted"));
    healerEffectCoverageView(d,{effectCoverage:x.controlEffectCoverage},"基準配置");healerEffectCoverageView(d,{effectCoverage:x.candidateEffectCoverage},"雙欄候選");
+   if(data.format.endsWith("/3")){healerItemAuraEvidenceView(d,x.pairs,"control",x.referenceIds,x.referenceIds.map(String));healerItemAuraEvidenceView(d,x.pairs,"variant",x.candidateIds,x.candidateNames);d.append(node("p","光環啟動含刷新，可能含常駐或主動效果；未驗證以法術ID登錄的效果，不據此直接推定被動觸發率或治療貢獻。","gt-stat-warning"));}
    for(const [name,k,scale] of [["有效治療／秒","effectiveHealing",180],["溢補","overhealing",1],["法力淨消耗","netManaUsed",1],["缺魔秒數","secondsOom",1]]){
     const a=x.pairs.reduce((n,p)=>n+p.control[k],0)/3/scale,b=x.pairs.reduce((n,p)=>n+p.variant[k],0)/3/scale;d.append(node("p",name+"："+a.toFixed(2)+" → "+b.toFixed(2)+"（差 "+(b-a).toFixed(2)+"）","gt-muted"));
    }

@@ -3571,3 +3571,25 @@ console.log("PASS: observed pinned quest source remains conservative about phase
  assert.equal(validate({...data,failed:[]},"pin","build"),null);
  console.log("PASS: dual native item activation order, independently verified second item, nonadditive comparison");
 }
+
+{
+ const {priestItemAuraEvidence}=require("../scripts/healer-cast-probe.cjs");
+ const item=(itemId,tag=0)=>({id:{itemId,tag}});
+ const pf=auras=>({raidStats:{parties:[{players:[{metadata:{auras}}]}]}});
+ const result=auras=>({iterationsDone:1,avgIterationDuration:180,raidMetrics:{parties:[{players:[{name:"Priest native probe",auras},{name:"Priest controlled receiver",auras:[{...item(101),procsAvg:9,uptimeSecondsAvg:100}]}]}]}});
+ const evidence=priestItemAuraEvidence(pf([item(100),item(100,2),item(101)]),result([{...item(100),procsAvg:3,uptimeSecondsAvg:30},item(100,2)]),[100,101]);
+ assert.deepEqual(evidence,[{itemId:100,status:"observed",auras:[{tag:0,status:"observed",activations:3,uptimeSeconds:30},{tag:2,status:"observed",activations:0,uptimeSeconds:0}]},{itemId:101,status:"partial",auras:[{tag:0,status:"missing-metric",activations:null,uptimeSeconds:null}]}]);
+ assert.equal(priestItemAuraEvidence(pf([]),result([]),[100])[0].status,"no-exact-item-aura");
+ assert.equal(priestItemAuraEvidence(pf([]),result([item(100)]),[100])[0].status,"unreconciled");
+ assert.equal(priestItemAuraEvidence(pf([item(100),item(100)]),result([item(100)]),[100])[0].status,"unreconciled");
+ assert.equal(priestItemAuraEvidence(pf([item(100)]),result([{...item(100),uptimeSecondsAvg:181}]),[100])[0].auras[0].status,"invalid-metric");
+ assert.equal(priestItemAuraEvidence(pf([item(100)]),result([{...item(100),procsAvg:null}]),[100])[0].auras[0].status,"invalid-metric");
+ assert.equal(priestItemAuraEvidence(null,result([]),[100])[0].status,"unavailable");
+ const validate=new Function(section("function validPriestItemAuraEvidence(","function healerItemAuraEvidenceView(")+";return validPriestItemAuraEvidence;")();
+ assert.equal(validate(evidence,[100,101],180),true);
+ assert.equal(validate(evidence,[101,100],180),false);
+ assert.equal(validate([{...evidence[0],auras:[{...evidence[0].auras[0],uptimeSeconds:181}]},evidence[1]],[100,101],180),false);
+ assert.equal(validate([evidence[0],{...evidence[1],status:"observed"}],[100,101],180),false);
+ assert.equal(validate([evidence[0],{...evidence[1],auras:[{tag:0,status:"missing-metric",activations:0,uptimeSeconds:0}]}],[100,101],180),false);
+ console.log("PASS: exact wearer item aura attribution, zero vs missing metrics, uptime bounds");
+}

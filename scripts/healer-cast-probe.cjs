@@ -345,6 +345,31 @@ function verifiedDualTrinketPairs(pairs,policy){
  const counts=x=>Array.isArray(x?.itemCastsBySlot)&&x.itemCastsBySlot.length===2&&x.itemCastsBySlot.every(n=>Number.isSafeInteger(n)&&n>=0)&&x.itemCasts===x.itemCastsBySlot[0]+x.itemCastsBySlot[1];
  return pairs.every((p,i)=>p?.seed===gearSeeds[i]&&counts(p.control)&&counts(p.variant)&&p.control.itemCasts===0&&(policy==="second-only"?p.variant.itemCastsBySlot[0]===0&&p.variant.itemCastsBySlot[1]>0:p.variant.itemCasts>0));
 }
+// An exact item-ID aura on the wearer is observable; a spell-ID aura is not
+// attributable to an item without an independently verified mapping.
+function priestItemAuraEvidence(preflight,result,ids){
+ const metadata=preflight?.raidStats?.parties?.[0]?.players?.[0]?.metadata?.auras;
+ const actors=result?.raidMetrics?.parties?.flatMap(p=>p.players||[]).filter(p=>p.name==="Priest native probe");
+ const duration=result?.avgIterationDuration;
+ const metrics=actors?.length===1?actors[0].auras:null;
+ const available=Array.isArray(metadata)&&Array.isArray(metrics)&&result?.iterationsDone===1&&Number.isFinite(duration)&&duration>0;
+ return ids.map(itemId=>{
+  if(!available)return {itemId,status:"unavailable",auras:[]};
+  const known=metadata.filter(x=>x?.id?.itemId===itemId),observed=metrics.filter(x=>x?.id?.itemId===itemId);
+  if(!known.length)return {itemId,status:observed.length?"unreconciled":"no-exact-item-aura",auras:[]};
+  const key=x=>x.id.tag??0,valid=x=>Number.isSafeInteger(key(x))&&!x.id.spellId&&!x.id.otherId;
+  if(![...known,...observed].every(valid)||new Set(known.map(key)).size!==known.length||new Set(observed.map(key)).size!==observed.length||observed.some(x=>!known.some(y=>key(y)===key(x))))return {itemId,status:"unreconciled",auras:[]};
+  const auras=known.map(x=>{
+   const tag=key(x),m=observed.find(y=>key(y)===tag);
+   if(!m)return {tag,status:"missing-metric",activations:null,uptimeSeconds:null};
+   // Proto3 JSON omits numeric zero values. Only an actual matching metrics row permits zero.
+   const activations=m.procsAvg===undefined?0:m.procsAvg,uptimeSeconds=m.uptimeSecondsAvg===undefined?0:m.uptimeSecondsAvg;
+   if(!Number.isSafeInteger(activations)||activations<0||!Number.isFinite(uptimeSeconds)||uptimeSeconds<0||uptimeSeconds>duration+1e-6)return {tag,status:"invalid-metric",activations:null,uptimeSeconds:null};
+   return {tag,status:"observed",activations,uptimeSeconds};
+  }).sort((a,b)=>a.tag-b.tag);
+  return {itemId,status:auras.every(x=>x.status==="observed")?"observed":"partial",auras};
+ });
+}
 function healerWorkerBudget(totalMs,now=Date.now,spawn=cp.spawnSync){
  if(!Number.isSafeInteger(totalMs)||totalMs<=0)throw Error("Invalid healer worker budget");
  const deadline=now()+totalMs;
@@ -507,7 +532,7 @@ function run(){
    }catch(e){accessoryFailed.push({...key,...plan,reason:String(e.message||e).slice(0,300)});}
    }
   }
-  writeHealerEvidence(path.join(site,"healer-accessory-probe.json"),JSON.stringify({format:"tomb-healer-accessory-probe/2",commit:pin,build,scope:"up to three admitted non-set pairs per accessory kind and spec versus a common preset reference; matched seeds 1/2/3, 180s, both slots unenchanted; no global ranking",planning:accessoryPlanning,rows:accessoryRows,failed:accessoryFailed},null,2)+"\n");
+  writeHealerEvidence(path.join(site,"healer-accessory-probe.json"),JSON.stringify({format:"tomb-healer-accessory-probe/3",commit:pin,build,scope:"exact wearer item-ID aura evidence; up to three admitted non-set pairs per accessory kind and spec versus a common preset reference; matched seeds 1/2/3, 180s, both slots unenchanted; no global ranking",planning:accessoryPlanning,rows:accessoryRows,failed:accessoryFailed},null,2)+"\n");
   console.log("Native healer accessory probe",accessoryRows.length,"success",accessoryFailed.length,"failed");
   const activeRows=[],activeFailed=[],activePlanning=[];
   for(const [sid,talent] of [["spec-13","DiscTalents"],["spec-14","HolyTalents"]]){
@@ -597,7 +622,8 @@ function run(){
    if(dualActions&&enable)actor.rotation.priorityList.unshift(...dualTrinketOrder(dualActions,timingArg).map(x=>priestTrinketAction(x)));
    else if(activeAction&&enable)actor.rotation.priorityList.unshift(priestTrinketAction(activeAction,timingArg??"ready"));
    const result=parseProbeJson(globalThis.raidSimJson(JSON.stringify(request)),"RaidSim");
-   const row=policyMode?extractPolicyProbe(result):ally?extractAllyProbe(result,spellId):extractProbe(result,spellId);
+   let row=policyMode?extractPolicyProbe(result):ally?extractAllyProbe(result,spellId):extractProbe(result,spellId);
+   if(accessoryMode&&!activeMode){const start=positionArg==="Finger"?10:12;row={...row,itemAuraEvidence:priestItemAuraEvidence(preflight,result,actor.equipment.items.slice(start,start+2).map(x=>x.id))};}
    if(dualActions){const itemCastsBySlot=dualActions.map(x=>priestTrinketCasts(result,x));return {...row,itemCastsBySlot,itemCasts:itemCastsBySlot.reduce((a,b)=>a+b,0)};}
    return activeAction?{...row,itemCasts:priestTrinketCasts(result,activeAction)}:row;
   };
@@ -647,4 +673,4 @@ function run(){
  (async()=>{const go=new Go();const {instance}=await WebAssembly.instantiate(fs.readFileSync(path.join(dir,"lib.wasm")),go.importObject);await go.run(instance);throw Error("WASM runtime ended");})().catch(e=>{console.error(e);process.exit(1);});
 }
 if(require.main===module)run();
-module.exports={extractProbe,extractSelfHealResources,selectProbeSpell,parseProbeJson,extractAllyProbe,healthPolicyRotation,extractPolicyProbe,priestGearProbePlan,priestGearProbePlans,runPriestGearAttempts,matchedPriestGear,priestWeaponCombatPlans,matchedPriestWeapons,priestSetCombatPlan,priestSetCombatPlans,matchedPriestSet,priestAccessoryPlan,priestAccessoryPlans,matchedPriestAccessories,healerWorkerBudget,selectActivePriestTrinket,priestTrinketAction,priestTrinketCasts,sameTrinketControl,dualTrinketOrder,verifiedDualTrinketPairs};
+module.exports={extractProbe,extractSelfHealResources,selectProbeSpell,parseProbeJson,extractAllyProbe,healthPolicyRotation,extractPolicyProbe,priestGearProbePlan,priestGearProbePlans,runPriestGearAttempts,matchedPriestGear,priestWeaponCombatPlans,matchedPriestWeapons,priestSetCombatPlan,priestSetCombatPlans,matchedPriestSet,priestAccessoryPlan,priestAccessoryPlans,matchedPriestAccessories,healerWorkerBudget,selectActivePriestTrinket,priestTrinketAction,priestTrinketCasts,sameTrinketControl,dualTrinketOrder,verifiedDualTrinketPairs,priestItemAuraEvidence};
