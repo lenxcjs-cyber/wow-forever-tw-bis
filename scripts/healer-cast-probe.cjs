@@ -301,9 +301,33 @@ function writeHealerEvidence(file,contents){
  const temporary=file+".partial";
  fs.writeFileSync(temporary,contents);fs.renameSync(temporary,file);
 }
+// Reserve time for publishing every evidence envelope even if native workers stall.
+function healerWorkerBudget(totalMs,now=Date.now,spawn=cp.spawnSync){
+ if(!Number.isSafeInteger(totalMs)||totalMs<=0)throw Error("Invalid healer worker budget");
+ const deadline=now()+totalMs;
+ let limited=false;
+ return {
+  run(command,args,options){
+   const remaining=Math.floor(deadline-now());
+   if(remaining<=0){
+    limited=true;
+    return {status:null,error:new Error("Research time budget exhausted; worker not started"),stdout:"",stderr:""};
+   }
+   const timeout=Math.min(options.timeout,remaining);
+   const result=spawn(command,args,{...options,timeout,killSignal:"SIGKILL"});
+   if(timeout<options.timeout&&result.error?.code==="ETIMEDOUT"){
+    limited=true;
+    return {...result,error:new Error("Research time budget exhausted during worker")};
+   }
+   return result;
+  },
+  get limited(){return limited;}
+ };
+}
 function run(){
  const [dir,site,root,presetRoot,mode,spec,decl,spell,seconds,positionArg,referenceArg,candidateArg]=process.argv.slice(2);
  if(!["worker","ally-worker","policy-worker","gear-worker","weapon-worker","set-worker","accessory-worker"].includes(mode)){
+  const budget=healerWorkerBudget(38*60*1000);
   const rows=[],failed=[];
   for(const [sid,talent,id] of cases){
    for(const plannedDuration of [30,180]){
@@ -311,7 +335,7 @@ function run(){
     if(plannedDuration===180&&!rows.some(x=>x.spec===sid&&x.spellId===id&&x.plannedDuration===30&&x.effectiveHealing!==null&&x.totalManaSpent!==null)){
      failed.push({...key,reason:"Short probe did not establish healing and mana resource evidence; long probe skipped"});continue;
     }
-    const result=cp.spawnSync(process.execPath,[__filename,dir,site,root,presetRoot,"worker",sid,talent,String(id),String(plannedDuration)],{encoding:"utf8",timeout:45000,maxBuffer:2*1024*1024});
+    const result=budget.run(process.execPath,[__filename,dir,site,root,presetRoot,"worker",sid,talent,String(id),String(plannedDuration)],{encoding:"utf8",timeout:45000,maxBuffer:2*1024*1024});
     try{
      if(result.status!==0)throw Error(result.error?.message||result.stderr||"Native worker failed");
      const line=result.stdout.split("\n").find(x=>x.startsWith("PROBE_RESULT "));
@@ -329,7 +353,7 @@ function run(){
    if(!rows.some(x=>x.spec===sid&&x.spellId===id&&x.plannedDuration===180&&x.effectiveHealing!==null&&x.totalManaSpent!==null)){
     allyFailed.push({...key,reason:"Self probe evidence incomplete; ally test skipped"});continue;
    }
-   const result=cp.spawnSync(process.execPath,[__filename,dir,site,root,presetRoot,"ally-worker",sid,talent,String(id),"180"],{encoding:"utf8",timeout:45000,maxBuffer:2*1024*1024});
+   const result=budget.run(process.execPath,[__filename,dir,site,root,presetRoot,"ally-worker",sid,talent,String(id),"180"],{encoding:"utf8",timeout:45000,maxBuffer:2*1024*1024});
    try{
     if(result.status!==0)throw Error(result.error?.message||result.stderr||"Native ally worker failed");
     const line=result.stdout.split("\n").find(x=>x.startsWith("PROBE_RESULT "));
@@ -346,7 +370,7 @@ function run(){
    if(![10917,25314].every(spellId=>allyRows.some(x=>x.spec===sid&&x.spellId===spellId))){
     policyFailed.push({...key,reason:"Both single-spell ally controls required; policy skipped"});continue;
    }
-   const result=cp.spawnSync(process.execPath,[__filename,dir,site,root,presetRoot,"policy-worker",sid,talent,policy,"180"],{encoding:"utf8",timeout:45000,maxBuffer:2*1024*1024});
+   const result=budget.run(process.execPath,[__filename,dir,site,root,presetRoot,"policy-worker",sid,talent,policy,"180"],{encoding:"utf8",timeout:45000,maxBuffer:2*1024*1024});
    try{
     if(result.status!==0)throw Error(result.error?.message||result.stderr||"Native policy worker failed");
     const line=result.stdout.split("\n").find(x=>x.startsWith("PROBE_RESULT "));
@@ -358,8 +382,8 @@ function run(){
   console.log("Native healer policy probe",policyRows.length,"success",policyFailed.length,"failed");
   let stat=null,catalog=null;try{stat=JSON.parse(fs.readFileSync(path.join(site,"healer-stat-research.json"),"utf8"));catalog=JSON.parse(fs.readFileSync(path.join(site,"acquisition-admitted.json"),"utf8"));}catch(e){console.warn("Priest gear trial inputs unavailable",String(e.message).slice(0,180));}
   let researchCatalog=null;try{researchCatalog=JSON.parse(fs.readFileSync(path.join(site,"acquisition-native-research.json"),"utf8"));}catch(e){console.warn("Priest research gear trial inputs unavailable",String(e.message).slice(0,180));}
-  // Preserve separate evidence envelopes; research candidates never become admitted items.
-  for(const research of [false,true]){
+  // Preserve separate evidence envelopes; acquisition-pending research runs last.
+  function runGearResearch(research){
   const gearRows=[],gearFailed=[],gearPlanning=[],retryBudget={remaining:2};
   for(const [sid,talent] of [["spec-13","DiscTalents"],["spec-14","HolyTalents"]]){
    const key={spec:sid,policy:"70-90",plannedDuration:180};
@@ -370,7 +394,7 @@ function run(){
    for(const position of plannedPositions){
    const attempts=all.filter(x=>x.position===position);
    const outcome=runPriestGearAttempts(attempts,plan=>{
-   const result=cp.spawnSync(process.execPath,[__filename,dir,site,root,presetRoot,"gear-worker",sid,talent,key.policy,"180",String(plan.position),String(plan.referenceId),String(plan.candidateId)],{encoding:"utf8",timeout:research?20000:45000,maxBuffer:2*1024*1024});
+   const result=budget.run(process.execPath,[__filename,dir,site,root,presetRoot,"gear-worker",sid,talent,key.policy,"180",String(plan.position),String(plan.referenceId),String(plan.candidateId)],{encoding:"utf8",timeout:research?20000:45000,maxBuffer:2*1024*1024});
    try{
     if(result.status!==0)throw Error(result.error?.message||result.stderr||"Native gear worker failed");
     const line=result.stdout.split("\n").find(x=>x.startsWith("PROBE_RESULT "));
@@ -384,6 +408,7 @@ function run(){
   writeHealerEvidence(path.join(site,research?"healer-research-gear-probe.json":"healer-gear-probe.json"),JSON.stringify({format:research?"tomb-healer-research-gear-probe/1":"tomb-healer-gear-probe/2",commit:pin,build,scope:research?"up to eight acquisition-pending measured slots per spec; not acquisition-admitted or BiS; fixed policy 70-90, 180s, seeds 1/2/3, both slot enchants removed":"up to four admitted measured slots per spec, matched single-slot research, fixed policy 70-90, 180s, seeds 1/2/3, fixed receiver, both slot enchants removed; not BiS",planning:gearPlanning,rows:gearRows,failed:gearFailed},null,2)+"\n");
   console.log(research?"Native healer research gear probe":"Native healer gear probe",gearRows.length,"success",gearFailed.length,"failed");
   }
+  runGearResearch(false);
   let meta=null;try{meta=JSON.parse(fs.readFileSync(path.join(dir,"items.json"),"utf8"));}catch(e){console.warn("Priest weapon metadata unavailable",String(e.message).slice(0,180));}
   const weaponRows=[],weaponFailed=[],weaponPlanning=[];
   for(const [sid,talent] of [["spec-13","DiscTalents"],["spec-14","HolyTalents"]]){
@@ -392,7 +417,7 @@ function run(){
    const plans=verified?all:[];
    weaponPlanning.push({spec:sid,eligibleStaff:all[0]?.eligibleStaff??0,eligiblePair:all[0]?.eligiblePair??0,planned:plans.map(x=>({staffId:x.staff.mainId,mainId:x.pair.mainId,offId:x.pair.offId})),reason:!verified?"Fixed policy not verified":!all.length?"No legal measured staff and main/offhand pair":"sampled"});
    for(const plan of plans){
-    const result=cp.spawnSync(process.execPath,[__filename,dir,site,root,presetRoot,"weapon-worker",sid,talent,key.policy,"180",String(plan.staff.mainId),String(plan.pair.mainId),String(plan.pair.offId)],{encoding:"utf8",timeout:45000,maxBuffer:2*1024*1024});
+    const result=budget.run(process.execPath,[__filename,dir,site,root,presetRoot,"weapon-worker",sid,talent,key.policy,"180",String(plan.staff.mainId),String(plan.pair.mainId),String(plan.pair.offId)],{encoding:"utf8",timeout:45000,maxBuffer:2*1024*1024});
     try{
      if(result.status!==0)throw Error(result.error?.message||result.stderr||"Native weapon worker failed");
      const line=result.stdout.split("\n").find(x=>x.startsWith("PROBE_RESULT "));
@@ -410,7 +435,7 @@ function run(){
    const planned=verified?all.slice(0,3):[];
    setPlanning.push({spec:sid,eligible:all.map(({setId,count})=>({setId,count})),planned:planned.map(({setId,count})=>({setId,count})),reason:!verified?"Fixed policy not verified":!all.length?"No static-verified admitted set threshold":"sampled"});
    for(const plan of planned){
-   const result=cp.spawnSync(process.execPath,[__filename,dir,site,root,presetRoot,"set-worker",sid,talent,key.policy,"180",String(plan.setId),String(plan.count)],{encoding:"utf8",timeout:45000,maxBuffer:2*1024*1024});
+   const result=budget.run(process.execPath,[__filename,dir,site,root,presetRoot,"set-worker",sid,talent,key.policy,"180",String(plan.setId),String(plan.count)],{encoding:"utf8",timeout:45000,maxBuffer:2*1024*1024});
    try{
     if(result.status!==0)throw Error(result.error?.message||result.stderr||"Native set worker failed");
     const data=JSON.parse(result.stdout.split("\n").find(x=>x.startsWith("PROBE_RESULT ")).slice(13));
@@ -430,7 +455,7 @@ function run(){
    const slim=({referenceIds,candidateIds})=>({referenceIds,candidateIds});
    accessoryPlanning.push({spec:sid,kind,eligible:all.map(slim),planned:planned.map(slim),reason:!verified?"Fixed policy not verified":!all.length?"No legal measured admitted pair":"sampled"});
    for(const plan of planned){
-   const result=cp.spawnSync(process.execPath,[__filename,dir,site,root,presetRoot,"accessory-worker",sid,talent,key.policy,"180",kind,String(plan.candidateIds[0]),String(plan.candidateIds[1])],{encoding:"utf8",timeout:45000,maxBuffer:2*1024*1024});
+   const result=budget.run(process.execPath,[__filename,dir,site,root,presetRoot,"accessory-worker",sid,talent,key.policy,"180",kind,String(plan.candidateIds[0]),String(plan.candidateIds[1])],{encoding:"utf8",timeout:45000,maxBuffer:2*1024*1024});
    try{
     if(result.status!==0)throw Error(result.error?.message||result.stderr||"Native accessory worker failed");
     const data=JSON.parse(result.stdout.split("\n").find(x=>x.startsWith("PROBE_RESULT ")).slice(13));
@@ -440,7 +465,10 @@ function run(){
    }
   }
   writeHealerEvidence(path.join(site,"healer-accessory-probe.json"),JSON.stringify({format:"tomb-healer-accessory-probe/2",commit:pin,build,scope:"up to three admitted non-set pairs per accessory kind and spec versus a common preset reference; matched seeds 1/2/3, 180s, both slots unenchanted; no global ranking",planning:accessoryPlanning,rows:accessoryRows,failed:accessoryFailed},null,2)+"\n");
-  console.log("Native healer accessory probe",accessoryRows.length,"success",accessoryFailed.length,"failed");return;
+  console.log("Native healer accessory probe",accessoryRows.length,"success",accessoryFailed.length,"failed");
+  runGearResearch(true);
+  if(budget.limited){console.warn("Healer research time budget exhausted; all scheduled rows accounted for, some workers not completed.");process.exitCode=1;}
+  return;
  }
  assert.equal(cp.execFileSync("git",["-C",root,"rev-parse","HEAD"],{encoding:"utf8"}).trim(),pin);
  assert.equal(cp.execFileSync("git",["-C",presetRoot,"rev-parse","HEAD"],{encoding:"utf8"}).trim(),pin);
@@ -505,4 +533,4 @@ function run(){
  (async()=>{const go=new Go();const {instance}=await WebAssembly.instantiate(fs.readFileSync(path.join(dir,"lib.wasm")),go.importObject);await go.run(instance);throw Error("WASM runtime ended");})().catch(e=>{console.error(e);process.exit(1);});
 }
 if(require.main===module)run();
-module.exports={extractProbe,extractSelfHealResources,selectProbeSpell,parseProbeJson,extractAllyProbe,healthPolicyRotation,extractPolicyProbe,priestGearProbePlan,priestGearProbePlans,runPriestGearAttempts,matchedPriestGear,priestWeaponCombatPlans,matchedPriestWeapons,priestSetCombatPlan,priestSetCombatPlans,matchedPriestSet,priestAccessoryPlan,priestAccessoryPlans,matchedPriestAccessories};
+module.exports={extractProbe,extractSelfHealResources,selectProbeSpell,parseProbeJson,extractAllyProbe,healthPolicyRotation,extractPolicyProbe,priestGearProbePlan,priestGearProbePlans,runPriestGearAttempts,matchedPriestGear,priestWeaponCombatPlans,matchedPriestWeapons,priestSetCombatPlan,priestSetCombatPlans,matchedPriestSet,priestAccessoryPlan,priestAccessoryPlans,matchedPriestAccessories,healerWorkerBudget};

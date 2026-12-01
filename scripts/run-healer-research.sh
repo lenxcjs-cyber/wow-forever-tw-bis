@@ -31,6 +31,7 @@ if ! timeout --kill-after=10s 3m node "$site/scripts/healer-stat-research.cjs" "
   echo "::warning::Healer native stat evidence unavailable."
   stat_ok=0
 fi
+# Internal 38-minute worker deadline reserves time to record unexecuted rows; hard 40-minute fallback.
 # A completed dataset is written atomically. Preserve completed earlier phases on timeout.
 if ! timeout --kill-after=10s 40m node "$site/scripts/healer-cast-probe.cjs" "$tmp" "$site" "$root" "$preset_root"; then
   echo "::warning::Healer research incomplete; completed datasets remain available, core engine unchanged."

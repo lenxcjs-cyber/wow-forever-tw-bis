@@ -3466,3 +3466,25 @@ console.log("PASS: observed pinned quest source remains conservative about phase
  assert.equal(validate({...data,failed:[{...failed[0],candidateIds:[101,100]},...failed.slice(1)]},commit,build),null);
  console.log("PASS: multiple accessory combinations, shared references and complete evidence accounting");
 }
+
+{
+ const {healerWorkerBudget}=require("../scripts/healer-cast-probe.cjs");
+ let time=0;const calls=[];
+ const budget=healerWorkerBudget(100,()=>time,(cmd,args,options)=>{calls.push(options);return {status:0,stdout:"ok"};});
+ const options={timeout:45,maxBuffer:1000};
+ assert.equal(budget.run("node",[],options).status,0);
+ assert.equal(calls[0].timeout,45);assert.equal(calls[0].killSignal,"SIGKILL");
+ time=80;assert.equal(budget.run("node",[],options).status,0);assert.equal(calls[1].timeout,20);
+ assert.equal(budget.limited,false);
+ time=100;assert.match(budget.run("node",[],options).error.message,/not started/);assert.equal(calls.length,2);assert.equal(budget.limited,true);
+ time=0;const timed=healerWorkerBudget(10,()=>time,()=>({status:null,error:{code:"ETIMEDOUT"}}));
+ assert.match(timed.run("node",[],options).error.message,/during worker/);assert.equal(timed.limited,true);
+ const ordinary=healerWorkerBudget(100,()=>time,()=>({status:null,error:{code:"ETIMEDOUT"}}));
+ assert.equal(ordinary.run("node",[],options).error.code,"ETIMEDOUT");assert.equal(ordinary.limited,false);
+ assert.throws(()=>healerWorkerBudget(0));
+ const source=fs.readFileSync(path.join(__dirname,"..","scripts","healer-cast-probe.cjs"),"utf8");
+ const admitted=source.indexOf("runGearResearch(false);"),accessory=source.indexOf('console.log("Native healer accessory probe"'),research=source.indexOf("runGearResearch(true);");
+ assert.ok(admitted>=0&&admitted<accessory&&accessory<research);
+ assert.ok(source.includes("healerWorkerBudget(38*60*1000)"));
+ console.log("PASS: bounded healer workers, explicit exhaustion and admitted-first scheduling");
+}
