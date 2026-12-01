@@ -2833,6 +2833,35 @@ function validatedPriestEnchantDualTrials(row,commit,build){
  }
  return trials;
 }
+function validatedPriestSetEnchantTrial(row,commit,build){
+ const t=row?.setEnchantTrial,combined=validatedCombinedPriestEnchantTrial(row,commit,build),alternatives=validatedJointAblations(row,commit,build);
+ if(t?.status!=="measured"||!combined||!alternatives||!Array.isArray(t.setCounts)||!t.setCounts.length)return null;
+ const base=alternatives.find(a=>a.ablation?.index===t.ablation?.index),same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+ if(base?.status!=="measured"||base.ablation.kind!=="set"||row.plan.components[base.ablation.index]?.arm!=="variant"||!same(t.ablation,base.ablation)||!same(t.enchants,combined.enchants)||t.enchants.some(e=>base.ablation.revertedPositions.includes(e.position)||base.ablation.candidateIds[e.position]!==e.itemId))return null;
+ const ids=new Set();
+ for(const x of t.setCounts){
+  if(!x||!Number.isSafeInteger(x.setId)||x.setId<=0||ids.has(x.setId)||![x.candidateCount,x.revertedCount].every(n=>Number.isInteger(n)&&n>=0&&n<=17)||x.candidateCount===x.revertedCount)return null;
+  ids.add(x.setId);
+ }
+ if(!t.setCounts.some(x=>x.candidateCount>x.revertedCount))return null;
+ const full=c=>c&&validHealerEffectCoverage(c,commit)&&["missingEffectItemIds","missingEffectEnchantIds","missingSetThresholds"].every(k=>Array.isArray(c[k])&&c[k].length===0);
+ if(!full(t.controlEffectCoverage)||!full(t.candidateEffectCoverage)||!same(t.controlEffectCoverage,t.candidateEffectCoverage))return null;
+ const keys=["duration","dtps","effectiveHealing","overhealing","totalManaSpent","actualManaGained","netManaUsed","secondsOom","casts","healing"],near=(a,b)=>Number.isFinite(a)&&Number.isFinite(b)&&Math.abs(a-b)<=1e-6*Math.max(1,Math.abs(a),Math.abs(b));
+ if(!Array.isArray(t.pairs)||t.pairs.length!==3||!t.pairs.every((p,i)=>p?.seed===i+1&&base.pairs[i]?.seed===p.seed&&keys.every(k=>near(p.control?.[k],base.pairs[i].variant?.[k]))&&["control","variant"].every(arm=>{
+  const r={...p[arm],spec:row.spec,policy:"70-90",plannedDuration:180};
+  const failed=["spec-13","spec-14"].flatMap(spec=>["55-85","70-90"].map(policy=>({spec,policy,plannedDuration:180,reason:"not part of validation"}))).filter(z=>z.spec!==row.spec||z.policy!=="70-90");
+  return !!validatedHealerPolicyProbe({format:"tomb-healer-policy-probe/1",commit,build,rows:[r],failed},commit,build);
+ })))return null;
+ return t;
+}
+function priestSetEnchantMetrics(combined,t){
+ const keys=["effectiveHealing","overhealing","netManaUsed","secondsOom"];
+ return Object.fromEntries(keys.map(k=>{
+  const avg=(pairs,arm)=>pairs.reduce((n,p)=>n+p[arm][k],0)/3;
+  const a=avg(t.pairs,"control"),b=avg(t.pairs,"variant"),c=avg(combined.pairs,"control"),d=avg(combined.pairs,"variant");
+  return [k,{a,b,c,d,interaction:(d-c)-(b-a)}];
+ }));
+}
 function healerJointProbeView(parent,id){
  const c=box(parent,"治療實戰｜聯合配裝草案","依已有原生戰鬥紀錄合併互不重疊的套裝／武器／飾品／防具組件；理論候選與平民候選分開。保留預設未驗證部位，所有參與欄位對照與候選均移除附魔。不代表完整取得或最終BiS。");
  if(!healerJointProbePromise)healerJointProbePromise=fetch("healer-joint-probe.json",{cache:"no-cache"}).then(r=>{if(!r.ok)throw Error("HTTP "+r.status);return r.json();}).catch(()=>null);
@@ -2928,6 +2957,20 @@ function healerJointProbeView(parent,id){
        d.append(node("p","各種子第一／第二件施放次數：未加兩附魔 "+base.pairs.map(p=>p.variant.itemCastsBySlot.join("/")).join("、")+"；加兩附魔 "+t.pairs.map(p=>p.variant.itemCastsBySlot.join("/")).join("、"),"gt-muted"));
       }
       d.append(node("p","優先順序不保證兩件都施放；原生引擎處理冷卻，施放次數如實呈現。只比較已測策略，不宣稱最佳時序或BiS。","gt-stat-warning"));
+     }
+    }
+    if(x.setEnchantTrial!==undefined){
+     const t=validatedPriestSetEnchantTrial(x,combatPresetCommit,"1.60.1.71139");
+     if(!t)d.append(node("p","套裝組件 × 聯合附魔：尚無通過核對的四組結果"+(x.setEnchantTrial?.reason?"｜"+x.setEnchantTrial.reason:""),"gt-stat-warning"));
+     else{
+      d.append(node("p","套裝組件 × 聯合附魔｜相同兩件附魔裝備，僅回退套裝組件","gt-muted"));
+      for(const set of t.setCounts)d.append(node("p","套裝 ID "+set.setId+"：回退 "+set.revertedCount+" 件 → 草案 "+set.candidateCount+" 件","gt-muted"));
+      const m=priestSetEnchantMetrics(x.combinedEnchantTrial,t);
+      for(const [label,k,scale] of [["有效治療／秒","effectiveHealing",180],["溢補","overhealing",1],["法力淨消耗","netManaUsed",1],["缺魔秒數","secondsOom",1]]){
+       const v=m[k],fmt=n=>(n/scale).toFixed(2);
+       d.append(node("p",label+"：回退組（未加 "+fmt(v.a)+"／加附魔 "+fmt(v.b)+"）；套裝草案（未加 "+fmt(v.c)+"／加附魔 "+fmt(v.d)+"）；交互差值 "+fmt(v.interaction),"gt-muted"));
+      }
+      d.append(node("p","回退會改變套裝零件及面板屬性；差值不是純套裝特效，也不代表所有套裝門檻或散裝最佳排名。附魔未跨物品轉移、台服取得未核。","gt-stat-warning"));
      }
     }
     if(x.activeTrial?.status==="measured"&&validJointTrinketTrial(x,combatPresetCommit,"1.60.1.71139")){
