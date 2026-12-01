@@ -3248,3 +3248,19 @@ console.log("PASS: observed pinned quest source remains conservative about phase
  assert.equal(validate(data,"p","b"),data);assert.equal(validate({...data,rows:[{...row,effectiveHealing:701}]},"p","b"),null);
  console.log("PASS: native health threshold APL and non-duplicated resource totals");
 }
+
+{
+ const {matchedPriestGear,priestGearProbePlan}=require("../scripts/healer-cast-probe.cjs");
+ const original={items:Array.from({length:17},(_,i)=>({id:i+1,enchant:99}))};
+ const arms=matchedPriestGear(original,1,2,100);
+ assert.deepEqual(arms.control.items[1],{id:2});assert.deepEqual(arms.variant.items[1],{id:100});
+ assert.equal(original.items[1].enchant,99);assert.deepEqual(arms.control.items[0],arms.variant.items[0]);
+ assert.throws(()=>matchedPriestGear(original,1,2,3));assert.throws(()=>matchedPriestGear(original,1,99,100));
+ const commit="3b9c125a9b1387cd53ce2bb12969e0c6b54b813e",build="1.60.1.71139";
+ const stat={format:"tomb-healer-stat-research/1",commit,build,rows:[{spec:"spec-13",slotComparisons:[{position:1,referenceId:2,samples:[{id:100,stats:{}}]}]}]};
+ const catalog={format:"tomb-acquisition-admitted/1",build,items:[{id:100,name:"Candidate",allowedSpecs:["spec-13"]}]};
+ assert.equal(priestGearProbePlan("spec-13",stat,catalog).candidateId,100);
+ assert.equal(priestGearProbePlan("spec-14",stat,catalog),null);
+ assert.equal(priestGearProbePlan("spec-13",stat,{...catalog,items:[{...catalog.items[0],nativeResearchOnly:true}]}),null);
+ console.log("PASS: priest matched gear enchant isolation and acquisition tier gate");
+}

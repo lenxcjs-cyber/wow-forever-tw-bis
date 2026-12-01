@@ -101,9 +101,33 @@ function extractPolicyProbe(result){
  const sum=k=>skills.reduce((n,x)=>n+x[k],0);
  return {...Object.fromEntries(["duration","dtps","totalManaSpent","actualManaGained","netManaUsed","secondsOom"].map(k=>[k,common[k]])),skills,casts:sum("casts"),healing:sum("healing"),effectiveHealing:sum("effectiveHealing"),overhealing:sum("overhealing")};
 }
+const gearSeeds=[1,2,3];
+// Deterministic initial sample: earliest admitted non-set armor/accessory position, then first measured ID.
+// No selection by favorable combat outcomes. Both arms remove the changed slot's enchant.
+function priestGearProbePlan(spec,stat,catalog){
+ if(stat?.format!=="tomb-healer-stat-research/1"||stat.commit!==pin||stat.build!==build||catalog?.format!=="tomb-acquisition-admitted/1"||catalog.build!==build||!Array.isArray(stat.rows)||!Array.isArray(catalog.items))return null;
+ const rows=stat.rows.filter(x=>x.spec===spec);
+ if(rows.length!==1||!Array.isArray(rows[0].slotComparisons))return null;
+ for(const x of [...rows[0].slotComparisons].sort((a,b)=>a.position-b.position)){
+  if(!Number.isInteger(x.position)||x.position<0||x.position>=14||!Number.isSafeInteger(x.referenceId)||x.referenceId<=0)continue;
+  for(const y of x.samples||[]){
+   if(!Number.isSafeInteger(y.id)||y.id<=0||y.id===x.referenceId)continue;
+   const item=catalog.items.filter(i=>Number(i.id)===y.id&&i.allowedSpecs?.includes(spec)&&i.nativeResearchOnly!==true);
+   if(item.length!==1)continue;
+   return {position:x.position,referenceId:x.referenceId,candidateId:y.id,candidateName:String(item[0].name||y.id),controlEffectCoverage:x.reference?.effectCoverage??null,candidateEffectCoverage:y.stats?.effectCoverage??null};
+  }
+ }
+ return null;
+}
+function matchedPriestGear(original,position,referenceId,candidateId){
+ if(!Array.isArray(original?.items)||original.items.length!==17||!Number.isInteger(position)||position<0||position>=14||Number(original.items[position]?.id)!==referenceId||!Number.isSafeInteger(candidateId)||candidateId<=0||candidateId===referenceId||original.items.some((x,i)=>i!==position&&Number(x.id)===candidateId))throw Error("Invalid matched gear change");
+ const control=JSON.parse(JSON.stringify(original)),variant=JSON.parse(JSON.stringify(original));
+ control.items[position]={id:referenceId};variant.items[position]={id:candidateId};
+ return {control,variant};
+}
 function run(){
- const [dir,site,root,presetRoot,mode,spec,decl,spell,seconds]=process.argv.slice(2);
- if(!["worker","ally-worker","policy-worker"].includes(mode)){
+ const [dir,site,root,presetRoot,mode,spec,decl,spell,seconds,positionArg,referenceArg,candidateArg]=process.argv.slice(2);
+ if(!["worker","ally-worker","policy-worker","gear-worker"].includes(mode)){
   const rows=[],failed=[];
   for(const [sid,talent,id] of cases){
    for(const plannedDuration of [30,180]){
@@ -155,7 +179,24 @@ function run(){
    }catch(e){const reason=String(e.message||e).split("\n").filter(Boolean).find(l=>/Error:|Native evidence gate|ComputeStats|RaidSim/.test(l))||String(e.message||e).slice(0,300);policyFailed.push({...key,reason:reason.slice(0,300)});console.warn("Native healer policy failure:",sid,policy,reason.slice(0,300));}
   }
   fs.writeFileSync(path.join(site,"healer-policy-probe.json"),JSON.stringify({format:"tomb-healer-policy-probe/1",commit:pin,build,scope:"one seed, 180s, fixed ally, 200 base damage per 2s swing, no buffs/consumes; experimental two-spell thresholds, not optimal rotation",rows:policyRows,failed:policyFailed},null,2)+"\n");
-  console.log("Native healer policy probe",policyRows.length,"success",policyFailed.length,"failed");return;
+  console.log("Native healer policy probe",policyRows.length,"success",policyFailed.length,"failed");
+  let stat=null,catalog=null;try{stat=JSON.parse(fs.readFileSync(path.join(site,"healer-stat-research.json"),"utf8"));catalog=JSON.parse(fs.readFileSync(path.join(site,"acquisition-admitted.json"),"utf8"));}catch(e){console.warn("Priest gear trial inputs unavailable",String(e.message).slice(0,180));}
+  const gearRows=[],gearFailed=[];
+  for(const [sid,talent] of [["spec-13","DiscTalents"],["spec-14","HolyTalents"]]){
+   const key={spec:sid,policy:"70-90",plannedDuration:180};
+   if(!policyRows.some(x=>x.spec===sid&&x.policy===key.policy)){gearFailed.push({...key,reason:"Fixed policy not verified"});continue;}
+   const plan=priestGearProbePlan(sid,stat,catalog);
+   if(!plan){gearFailed.push({...key,reason:"No admitted measured slot candidate"});continue;}
+   const result=cp.spawnSync(process.execPath,[__filename,dir,site,root,presetRoot,"gear-worker",sid,talent,key.policy,"180",String(plan.position),String(plan.referenceId),String(plan.candidateId)],{encoding:"utf8",timeout:45000,maxBuffer:2*1024*1024});
+   try{
+    if(result.status!==0)throw Error(result.error?.message||result.stderr||"Native gear worker failed");
+    const line=result.stdout.split("\n").find(x=>x.startsWith("PROBE_RESULT "));
+    const data=JSON.parse(line.slice(13));if(!Array.isArray(data.pairs)||data.pairs.length!==gearSeeds.length)throw Error("Incomplete matched seed pairs");
+    gearRows.push({...key,...plan,pairs:data.pairs});console.log("Native healer gear evidence:",JSON.stringify({...key,...plan,pairs:data.pairs}));
+   }catch(e){const reason=String(e.message||e).split("\n").filter(Boolean).find(l=>/Error:|Native evidence gate|ComputeStats|RaidSim/.test(l))||String(e.message||e).slice(0,300);gearFailed.push({...key,...plan,reason:reason.slice(0,300)});console.warn("Native healer gear failure:",sid,reason.slice(0,300));}
+  }
+  fs.writeFileSync(path.join(site,"healer-gear-probe.json"),JSON.stringify({format:"tomb-healer-gear-probe/1",commit:pin,build,scope:"matched single-slot research, fixed policy 70-90, 180s, seeds 1/2/3, fixed receiver, both slot enchants removed; not BiS",rows:gearRows,failed:gearFailed},null,2)+"\n");
+  console.log("Native healer gear probe",gearRows.length,"success",gearFailed.length,"failed");return;
  }
  assert.equal(cp.execFileSync("git",["-C",root,"rev-parse","HEAD"],{encoding:"utf8"}).trim(),pin);
  assert.equal(cp.execFileSync("git",["-C",presetRoot,"rev-parse","HEAD"],{encoding:"utf8"}).trim(),pin);
@@ -163,7 +204,7 @@ function run(){
  const preset=fs.readFileSync(path.join(source,"presets.ts"),"utf8");
  const talents=preset.split("\n").find(x=>x.startsWith("export const "+decl+" ="))?.match(/talentsString: '([0-5-]+)'/)?.[1];assert.ok(talents);
  const equipment=JSON.parse(fs.readFileSync(path.join(source,"gear_sets/preraid.gear.json"),"utf8"));assert.equal(equipment.items.length,17);
- const policyMode=mode==="policy-worker",spellId=Number(spell),plannedDuration=Number(seconds);
+ const gearMode=mode==="gear-worker",policyMode=mode==="policy-worker"||gearMode,spellId=Number(spell),plannedDuration=Number(seconds);
  assert.ok(policyMode?Object.hasOwn(healthPolicies,spell):[10917,25314].includes(spellId));assert.ok(policyMode?plannedDuration===180:[30,180].includes(plannedDuration));
  const player={name:"Priest native probe",class:"ClassPriest",race:"RaceDwarf",talentsString:talents,equipment,healerPriest:{options:{classOptions:{armor:"NoArmor"},prayerOfMendingJumps:5,prayerOfMendingDelay:2.5,holyNovaHealTargets:5}},rotation:{type:"TypeAPL"}};
  const ally=mode==="ally-worker"||policyMode;
@@ -177,12 +218,34 @@ function run(){
  require(path.join(dir,"wasm_exec.js"));
  const timeout=setTimeout(()=>process.exit(1),35000);
  globalThis.wasmready=()=>setTimeout(()=>{try{
-  const preflight=parseProbeJson(globalThis.computeStatsJson(JSON.stringify({raid:req.raid,encounter:req.encounter,skipRotation:true})),"ComputeStats");
-  player.rotation.priorityList=policyMode?healthPolicyRotation(preflight,spell):[{action:{castFriendlySpell:{spellId:selectProbeSpell(preflight,spellId),target:ally?{type:"Player",index:1}:{type:"Self"}}}}];
-  const result=parseProbeJson(globalThis.raidSimJson(JSON.stringify(req)),"RaidSim");
-  console.log("PROBE_RESULT "+JSON.stringify(policyMode?extractPolicyProbe(result):ally?extractAllyProbe(result,spellId):extractProbe(result,spellId)));clearTimeout(timeout);process.exit(0);
+  const measure=(request)=>{
+   const actor=request.raid.parties[0].players[0];
+   actor.rotation={type:"TypeAPL"};
+   const preflight=parseProbeJson(globalThis.computeStatsJson(JSON.stringify({raid:request.raid,encounter:request.encounter,skipRotation:true})),"ComputeStats");
+   actor.rotation.priorityList=policyMode?healthPolicyRotation(preflight,spell):[{action:{castFriendlySpell:{spellId:selectProbeSpell(preflight,spellId),target:ally?{type:"Player",index:1}:{type:"Self"}}}}];
+   const result=parseProbeJson(globalThis.raidSimJson(JSON.stringify(request)),"RaidSim");
+   return policyMode?extractPolicyProbe(result):ally?extractAllyProbe(result,spellId):extractProbe(result,spellId);
+  };
+  let output;
+  if(gearMode){
+   const arms=matchedPriestGear(equipment,Number(positionArg),Number(referenceArg),Number(candidateArg));
+   const pairs=[];
+   for(const seed of gearSeeds){
+    const pair={seed};
+    for(const arm of ["control","variant"]){
+     const request=structuredClone(req);
+     request.raid.parties[0].players[0].equipment=structuredClone(arms[arm]);
+     request.simOptions.randomSeed=String(seed);
+     pair[arm]=measure(request);
+     if(Math.abs(pair[arm].duration-180)>0.1)throw Error("Unexpected matched duration");
+    }
+    pairs.push(pair);
+   }
+   output={pairs};
+  }else output=measure(req);
+  console.log("PROBE_RESULT "+JSON.stringify(output));clearTimeout(timeout);process.exit(0);
  }catch(e){console.error(e);process.exit(1);}},0);
  (async()=>{const go=new Go();const {instance}=await WebAssembly.instantiate(fs.readFileSync(path.join(dir,"lib.wasm")),go.importObject);await go.run(instance);throw Error("WASM runtime ended");})().catch(e=>{console.error(e);process.exit(1);});
 }
 if(require.main===module)run();
-module.exports={extractProbe,extractSelfHealResources,selectProbeSpell,parseProbeJson,extractAllyProbe,healthPolicyRotation,extractPolicyProbe};
+module.exports={extractProbe,extractSelfHealResources,selectProbeSpell,parseProbeJson,extractAllyProbe,healthPolicyRotation,extractPolicyProbe,priestGearProbePlan,matchedPriestGear};

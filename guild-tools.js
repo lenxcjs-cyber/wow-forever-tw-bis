@@ -1973,11 +1973,55 @@ function healerPolicyProbeView(parent,id){
   c.append(node("p","優先快速治療，再檢查強效治療；高於兩門檻時不主動治療。不含所有被動治療、吸收與其他技能，不進入BiS排名。","gt-stat-warning"));
  });
 }
+function validatedHealerGearProbe(data,commit,build){
+ if(!data||data.format!=="tomb-healer-gear-probe/1"||data.commit!==commit||data.build!==build||!Array.isArray(data.rows)||!Array.isArray(data.failed))return null;
+ const seen=new Set();
+ for(const [rows,ok] of [[data.rows,true],[data.failed,false]])for(const x of rows){
+  if(!x||!["spec-13","spec-14"].includes(x.spec)||seen.has(x.spec)||x.policy!=="70-90"||x.plannedDuration!==180)return null;
+  seen.add(x.spec);
+  if(!ok){if(typeof x.reason!=="string")return null;continue;}
+  if(!Number.isInteger(x.position)||x.position<0||x.position>=14||![x.referenceId,x.candidateId].every(n=>Number.isSafeInteger(n)&&n>0)||x.referenceId===x.candidateId||typeof x.candidateName!=="string"||!validHealerEffectCoverage(x.controlEffectCoverage,commit)||!validHealerEffectCoverage(x.candidateEffectCoverage,commit)||!Array.isArray(x.pairs)||x.pairs.length!==3)return null;
+  for(const [i,pair] of x.pairs.entries()){
+   if(pair?.seed!==i+1)return null;
+   for(const arm of ["control","variant"]){
+    const y=pair[arm];if(!y)return null;
+    const row={...y,spec:x.spec,policy:x.policy,plannedDuration:180};
+    const failed=["spec-13","spec-14"].flatMap(spec=>["55-85","70-90"].map(policy=>({spec,policy,plannedDuration:180,reason:"not part of this validation"}))).filter(z=>z.spec!==x.spec||z.policy!==x.policy);
+    if(!validatedHealerPolicyProbe({format:"tomb-healer-policy-probe/1",commit,build,rows:[row],failed},commit,build))return null;
+   }
+  }
+ }
+ return seen.size===2?data:null;
+}
+let healerGearProbePromise=null;
+function healerGearProbeView(parent,id){
+ const c=box(parent,"治療實戰｜單欄配裝受控比較","只在固定雙技能策略成功後，抽取首個通過取得初審且有原生面板的防具／飾品候選。180秒、3組配對種子、相同承傷者，雙方移除該欄附魔。不代表最優BiS。");
+ if(!healerGearProbePromise)healerGearProbePromise=fetch("healer-gear-probe.json",{cache:"no-cache"}).then(r=>{if(!r.ok)throw Error("HTTP "+r.status);return r.json();}).catch(()=>null);
+ healerGearProbePromise.then(raw=>{
+  if(!c.isConnected)return;
+  const data=validatedHealerGearProbe(raw,combatPresetCommit,"1.60.1.71139");
+  if(!data){c.append(node("p","尚無可核對的裝備實戰比較。","gt-stat-warning"));return;}
+  for(const x of data.rows.filter(x=>x.spec===id)){
+   const p=node("p","參考裝備："+x.referenceId+" → ");p.append(link(zhDisplay(x.candidateName),"https://www.wowhead.com/forever/tw/item="+x.candidateId));c.append(p);
+   healerEffectCoverageView(c,{effectCoverage:x.controlEffectCoverage},"對照配置");
+   healerEffectCoverageView(c,{effectCoverage:x.candidateEffectCoverage},"候選配置");
+   for(const [label,key,scale] of [["有效治療／秒","effectiveHealing",180],["溢補量","overhealing",1],["法力淨消耗","netManaUsed",1],["缺魔秒數","secondsOom",1],["承傷／秒","dtps",1]]){
+    const a=x.pairs.reduce((n,p)=>n+p.control[key],0)/3/scale,b=x.pairs.reduce((n,p)=>n+p.variant[key],0)/3/scale;
+    c.append(node("p",label+"："+a.toFixed(2)+" → "+b.toFixed(2)+"（差 "+(b-a).toFixed(2)+"）","gt-muted"));
+   }
+   for(const pair of x.pairs)c.append(node("p","種子 "+pair.seed+"：有效治療 "+pair.control.effectiveHealing.toFixed(2)+" → "+pair.variant.effectiveHealing.toFixed(2),"gt-muted"));
+  }
+  for(const x of data.failed.filter(x=>x.spec===id))c.append(node("p","未完成配裝比較："+x.reason,"gt-stat-warning"));
+  c.append(link("原生配裝試驗資料","healer-gear-probe.json"));
+  c.append(node("p","三組種子僅為初步比較，非統計顯著性判定。未知特效、其他技能、團隊治療與不同承傷環境仍未完整驗證。","gt-stat-warning"));
+ });
+}
 function healerNativeStatView(parent,id){
  if(!["spec-13","spec-14"].includes(id))return;
  healerCastProbeView(parent,id);
  healerAllyProbeView(parent,id);
  healerPolicyProbeView(parent,id);
+ healerGearProbeView(parent,id);
  const c=box(parent,"固定永恆引擎｜治療角色原生面板","無團隊增益、消耗品或戰鬥循環的靜態角色屬性對照；不代表有效治療、HPS、溢補或最終BiS。");
  if(!healerNativeStatsPromise)healerNativeStatsPromise=fetch("healer-stat-research.json",{cache:"no-cache"}).then(r=>{if(!r.ok)throw Error("HTTP "+r.status);return r.json();}).catch(()=>null);
  healerNativeStatsPromise.then(data=>{
