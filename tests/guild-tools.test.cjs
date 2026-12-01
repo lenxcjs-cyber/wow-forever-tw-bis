@@ -3290,3 +3290,23 @@ console.log("PASS: observed pinned quest source remains conservative about phase
  assert.throws(()=>matchedPriestWeapons(original,100,101,1));assert.throws(()=>matchedPriestWeapons(original,100,101,101));
  console.log("PASS: priest weapon combat layout admission, set identity and enchant isolation");
 }
+
+{
+ const {priestGearProbePlans}=require("../scripts/healer-cast-probe.cjs");
+ const commit="3b9c125a9b1387cd53ce2bb12969e0c6b54b813e",build="1.60.1.71139";
+ const slot=(position,id)=>({position,referenceId:position+10,samples:[{id,stats:{}}]});
+ const stat={format:"tomb-healer-stat-research/1",commit,build,rows:[{spec:"spec-13",slotComparisons:[slot(1,101)],researchFallback:{available:true,rows:[slot(0,100),slot(1,101),slot(2,102)]}}]};
+ const catalog={format:"tomb-native-research/1",commit,build,items:[100,101,102].map(id=>({id,name:"Research",allowedSpecs:["spec-13"],nativeResearchOnly:id!==102}))};
+ assert.deepEqual(priestGearProbePlans("spec-13",stat,catalog,true).map(x=>[x.position,x.candidateId,x.researchOnly]),[[0,100,true]]);
+ assert.deepEqual(priestGearProbePlans("spec-13",stat,catalog),[]);
+ assert.deepEqual(priestGearProbePlans("spec-13",stat,{...catalog,commit:"stale"},true),[]);
+ const validate=new Function(section("function validatedHealerGearProbe(","let healerGearProbePromise=")+";return validatedHealerGearProbe;")();
+ const planning=["spec-13","spec-14"].map(spec=>({spec,eligiblePositions:spec==="spec-13"?[0]:[],plannedPositions:spec==="spec-13"?[0]:[],reason:"fixture"}));
+ const failed=[{spec:"spec-13",position:0,policy:"70-90",plannedDuration:180,researchOnly:true,reason:"fixture"}];
+ const data={format:"tomb-healer-research-gear-probe/1",commit,build,planning,rows:[],failed};
+ assert.equal(validate(data,commit,build,true),data);
+ assert.equal(validate(data,commit,build),null);
+ assert.equal(validate({...data,failed:[{...failed[0],researchOnly:false}]},commit,build,true),null);
+ assert.equal(validate({...data,format:"tomb-healer-gear-probe/2"},commit,build),null);
+ console.log("PASS: acquisition-pending combat samples remain separate from admitted gear");
+}

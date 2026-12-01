@@ -111,18 +111,20 @@ function extractPolicyProbe(result){
 const gearSeeds=[1,2,3];
 // Deterministic initial sample: earliest admitted non-set armor/accessory position, then first measured ID.
 // No selection by favorable combat outcomes. Both arms remove the changed slot's enchant.
-function priestGearProbePlans(spec,stat,catalog){
- if(stat?.format!=="tomb-healer-stat-research/1"||stat.commit!==pin||stat.build!==build||catalog?.format!=="tomb-acquisition-admitted/1"||catalog.build!==build||!Array.isArray(stat.rows)||!Array.isArray(catalog.items))return [];
+function priestGearProbePlans(spec,stat,catalog,research=false){
+ if(stat?.format!=="tomb-healer-stat-research/1"||stat.commit!==pin||stat.build!==build||catalog?.format!==(research?"tomb-native-research/1":"tomb-acquisition-admitted/1")||catalog.build!==build||research&&catalog.commit!==pin||!Array.isArray(stat.rows)||!Array.isArray(catalog.items))return [];
  const rows=stat.rows.filter(x=>x.spec===spec);
  if(rows.length!==1||!Array.isArray(rows[0].slotComparisons))return [];
- const plans=[],seen=new Set();
- for(const x of [...rows[0].slotComparisons].sort((a,b)=>a.position-b.position)){
+ const measured=research?rows[0].researchFallback?.rows:rows[0].slotComparisons;
+ if(!Array.isArray(measured)||research&&rows[0].researchFallback?.available!==true)return [];
+ const plans=[],seen=new Set(research?rows[0].slotComparisons.map(x=>x.position):[]);
+ for(const x of [...measured].sort((a,b)=>a.position-b.position)){
   if(!Number.isInteger(x.position)||x.position<0||x.position>=14||seen.has(x.position)||!Number.isSafeInteger(x.referenceId)||x.referenceId<=0)continue;
   for(const y of x.samples||[]){
    if(!Number.isSafeInteger(y.id)||y.id<=0||y.id===x.referenceId)continue;
-   const item=catalog.items.filter(i=>Number(i.id)===y.id&&i.allowedSpecs?.includes(spec)&&i.nativeResearchOnly!==true);
+   const item=catalog.items.filter(i=>Number(i.id)===y.id&&i.allowedSpecs?.includes(spec)&&(research?i.nativeResearchOnly===true:i.nativeResearchOnly!==true));
    if(item.length!==1)continue;
-   plans.push({position:x.position,referenceId:x.referenceId,candidateId:y.id,candidateName:String(item[0].name||y.id),controlEffectCoverage:x.reference?.effectCoverage??null,candidateEffectCoverage:y.stats?.effectCoverage??null});seen.add(x.position);break;
+   plans.push({position:x.position,referenceId:x.referenceId,candidateId:y.id,candidateName:String(item[0].name||y.id),controlEffectCoverage:x.reference?.effectCoverage??null,candidateEffectCoverage:y.stats?.effectCoverage??null,...(research?{researchOnly:true}:{})});seen.add(x.position);break;
   }
  }
  return plans;
@@ -223,24 +225,28 @@ function run(){
   fs.writeFileSync(path.join(site,"healer-policy-probe.json"),JSON.stringify({format:"tomb-healer-policy-probe/1",commit:pin,build,scope:"one seed, 180s, fixed ally, 200 base damage per 2s swing, no buffs/consumes; experimental two-spell thresholds, not optimal rotation",rows:policyRows,failed:policyFailed},null,2)+"\n");
   console.log("Native healer policy probe",policyRows.length,"success",policyFailed.length,"failed");
   let stat=null,catalog=null;try{stat=JSON.parse(fs.readFileSync(path.join(site,"healer-stat-research.json"),"utf8"));catalog=JSON.parse(fs.readFileSync(path.join(site,"acquisition-admitted.json"),"utf8"));}catch(e){console.warn("Priest gear trial inputs unavailable",String(e.message).slice(0,180));}
+  let researchCatalog=null;try{researchCatalog=JSON.parse(fs.readFileSync(path.join(site,"acquisition-native-research.json"),"utf8"));}catch(e){console.warn("Priest research gear trial inputs unavailable",String(e.message).slice(0,180));}
+  // Preserve separate evidence envelopes; research candidates never become admitted items.
+  for(const research of [false,true]){
   const gearRows=[],gearFailed=[],gearPlanning=[];
   for(const [sid,talent] of [["spec-13","DiscTalents"],["spec-14","HolyTalents"]]){
    const key={spec:sid,policy:"70-90",plannedDuration:180};
-   const all=priestGearProbePlans(sid,stat,catalog),verified=policyRows.some(x=>x.spec===sid&&x.policy===key.policy);
-   const plans=verified?all.slice(0,4):[];
-   gearPlanning.push({spec:sid,eligiblePositions:all.map(x=>x.position),plannedPositions:plans.map(x=>x.position),reason:!verified?"Fixed policy not verified":!all.length?"No admitted measured slot candidate":"sampled"});
+   const all=priestGearProbePlans(sid,stat,research?researchCatalog:catalog,research),verified=policyRows.some(x=>x.spec===sid&&x.policy===key.policy);
+   const plans=verified?all.slice(0,research?8:4):[];
+   gearPlanning.push({spec:sid,eligiblePositions:all.map(x=>x.position),plannedPositions:plans.map(x=>x.position),reason:!verified?"Fixed policy not verified":!all.length?(research?"No acquisition-pending measured slot candidate":"No admitted measured slot candidate"):"sampled"});
    for(const plan of plans){
-   const result=cp.spawnSync(process.execPath,[__filename,dir,site,root,presetRoot,"gear-worker",sid,talent,key.policy,"180",String(plan.position),String(plan.referenceId),String(plan.candidateId)],{encoding:"utf8",timeout:45000,maxBuffer:2*1024*1024});
+   const result=cp.spawnSync(process.execPath,[__filename,dir,site,root,presetRoot,"gear-worker",sid,talent,key.policy,"180",String(plan.position),String(plan.referenceId),String(plan.candidateId)],{encoding:"utf8",timeout:research?20000:45000,maxBuffer:2*1024*1024});
    try{
     if(result.status!==0)throw Error(result.error?.message||result.stderr||"Native gear worker failed");
     const line=result.stdout.split("\n").find(x=>x.startsWith("PROBE_RESULT "));
     const data=JSON.parse(line.slice(13));if(!Array.isArray(data.pairs)||data.pairs.length!==gearSeeds.length)throw Error("Incomplete matched seed pairs");
-    gearRows.push({...key,...plan,pairs:data.pairs});console.log("Native healer gear evidence:",JSON.stringify({...key,...plan,pairs:data.pairs}));
-   }catch(e){const reason=String(e.message||e).split("\n").filter(Boolean).find(l=>/Error:|Native evidence gate|ComputeStats|RaidSim/.test(l))||String(e.message||e).slice(0,300);gearFailed.push({...key,...plan,reason:reason.slice(0,300)});console.warn("Native healer gear failure:",sid,plan.position,reason.slice(0,300));}
+    gearRows.push({...key,...plan,pairs:data.pairs});console.log(research?"Native healer research gear evidence:":"Native healer gear evidence:",JSON.stringify({...key,...plan,pairs:data.pairs}));
+   }catch(e){const reason=String(e.message||e).split("\n").filter(Boolean).find(l=>/Error:|Native evidence gate|ComputeStats|RaidSim/.test(l))||String(e.message||e).slice(0,300);gearFailed.push({...key,...plan,reason:reason.slice(0,300)});console.warn(research?"Native healer research gear failure:":"Native healer gear failure:",sid,plan.position,reason.slice(0,300));}
    }
   }
-  fs.writeFileSync(path.join(site,"healer-gear-probe.json"),JSON.stringify({format:"tomb-healer-gear-probe/2",commit:pin,build,scope:"up to four admitted measured slots per spec, matched single-slot research, fixed policy 70-90, 180s, seeds 1/2/3, fixed receiver, both slot enchants removed; not BiS",planning:gearPlanning,rows:gearRows,failed:gearFailed},null,2)+"\n");
-  console.log("Native healer gear probe",gearRows.length,"success",gearFailed.length,"failed");
+  fs.writeFileSync(path.join(site,research?"healer-research-gear-probe.json":"healer-gear-probe.json"),JSON.stringify({format:research?"tomb-healer-research-gear-probe/1":"tomb-healer-gear-probe/2",commit:pin,build,scope:research?"up to eight acquisition-pending measured slots per spec; not acquisition-admitted or BiS; fixed policy 70-90, 180s, seeds 1/2/3, both slot enchants removed":"up to four admitted measured slots per spec, matched single-slot research, fixed policy 70-90, 180s, seeds 1/2/3, fixed receiver, both slot enchants removed; not BiS",planning:gearPlanning,rows:gearRows,failed:gearFailed},null,2)+"\n");
+  console.log(research?"Native healer research gear probe":"Native healer gear probe",gearRows.length,"success",gearFailed.length,"failed");
+  }
   let meta=null;try{meta=JSON.parse(fs.readFileSync(path.join(dir,"items.json"),"utf8"));}catch(e){console.warn("Priest weapon metadata unavailable",String(e.message).slice(0,180));}
   const weaponRows=[],weaponFailed=[],weaponPlanning=[];
   for(const [sid,talent] of [["spec-13","DiscTalents"],["spec-14","HolyTalents"]]){

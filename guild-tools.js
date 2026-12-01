@@ -1973,14 +1973,14 @@ function healerPolicyProbeView(parent,id){
   c.append(node("p","優先快速治療，再檢查強效治療；高於兩門檻時不主動治療。不含所有被動治療、吸收與其他技能，不進入BiS排名。","gt-stat-warning"));
  });
 }
-function validatedHealerGearProbe(data,commit,build){
- if(!data||!["tomb-healer-gear-probe/1","tomb-healer-gear-probe/2"].includes(data.format)||data.commit!==commit||data.build!==build||!Array.isArray(data.rows)||!Array.isArray(data.failed))return null;
- const seen=new Set(),v2=data.format.endsWith("/2"),expected=new Set();
+function validatedHealerGearProbe(data,commit,build,research=false){
+ if(!data||!(research?data.format==="tomb-healer-research-gear-probe/1":["tomb-healer-gear-probe/1","tomb-healer-gear-probe/2"].includes(data.format))||data.commit!==commit||data.build!==build||!Array.isArray(data.rows)||!Array.isArray(data.failed))return null;
+ const seen=new Set(),v2=research||data.format.endsWith("/2"),expected=new Set();
  if(v2){
   if(!Array.isArray(data.planning)||data.planning.length!==2)return null;
   const specs=new Set();
   for(const x of data.planning){
-   if(!x||!["spec-13","spec-14"].includes(x.spec)||specs.has(x.spec)||!Array.isArray(x.eligiblePositions)||!Array.isArray(x.plannedPositions)||x.plannedPositions.length>4||typeof x.reason!=="string")return null;
+   if(!x||!["spec-13","spec-14"].includes(x.spec)||specs.has(x.spec)||!Array.isArray(x.eligiblePositions)||!Array.isArray(x.plannedPositions)||x.plannedPositions.length>(research?8:4)||typeof x.reason!=="string")return null;
    for(const p of [x.eligiblePositions,x.plannedPositions])if(p.some(n=>!Number.isInteger(n)||n<0||n>=14)||new Set(p).size!==p.length)return null;
    if(x.plannedPositions.some(n=>!x.eligiblePositions.includes(n)))return null;
    specs.add(x.spec);for(const n of x.plannedPositions)expected.add(x.spec+":"+n);
@@ -1989,7 +1989,7 @@ function validatedHealerGearProbe(data,commit,build){
  for(const [rows,ok] of [[data.rows,true],[data.failed,false]])for(const x of rows){
   if(!x||!["spec-13","spec-14"].includes(x.spec)||x.policy!=="70-90"||x.plannedDuration!==180)return null;
   const key=v2?x.spec+":"+x.position:x.spec;
-  if(seen.has(key)||v2&&!expected.has(key))return null;
+  if((research?x.researchOnly!==true:x.researchOnly===true)||seen.has(key)||v2&&!expected.has(key))return null;
   seen.add(key);
   if(!ok){if(typeof x.reason!=="string")return null;continue;}
   if(!Number.isInteger(x.position)||x.position<0||x.position>=14||![x.referenceId,x.candidateId].every(n=>Number.isSafeInteger(n)&&n>0)||x.referenceId===x.candidateId||typeof x.candidateName!=="string"||!validHealerEffectCoverage(x.controlEffectCoverage,commit)||!validHealerEffectCoverage(x.candidateEffectCoverage,commit)||!Array.isArray(x.pairs)||x.pairs.length!==3)return null;
@@ -2009,17 +2009,18 @@ function validatedHealerGearProbe(data,commit,build){
  }
  return seen.size===(v2?expected.size:2)?data:null;
 }
-let healerGearProbePromise=null;
-function healerGearProbeView(parent,id){
- const c=box(parent,"治療實戰｜單欄配裝受控比較","只在固定雙技能策略成功後，每專精最多四個已有原生面板的取得初審欄位，各取首件候選。180秒、3組配對種子、相同承傷者，雙方移除該欄附魔。不代表最優BiS。");
- if(!healerGearProbePromise)healerGearProbePromise=fetch("healer-gear-probe.json",{cache:"no-cache"}).then(r=>{if(!r.ok)throw Error("HTTP "+r.status);return r.json();}).catch(()=>null);
- healerGearProbePromise.then(raw=>{
+let healerGearProbePromise=null,healerResearchGearProbePromise=null;
+function healerGearProbeView(parent,id,research=false){
+ const c=box(parent,research?"取得待核｜治療裝備獨立實戰研究":"治療實戰｜單欄配裝受控比較",research?"每專精最多八個已有原生面板的取得待核欄位，各取首件研究候選。相同180秒、3組配對種子及無該欄附魔。此區不是取得初審、平民推薦或正式BiS。":"只在固定雙技能策略成功後，每專精最多四個已有原生面板的取得初審欄位，各取首件候選。180秒、3組配對種子、相同承傷者，雙方移除該欄附魔。不代表最優BiS。");
+ const load=()=>fetch(research?"healer-research-gear-probe.json":"healer-gear-probe.json",{cache:"no-cache"}).then(r=>{if(!r.ok)throw Error("HTTP "+r.status);return r.json();}).catch(()=>null);
+ if(research){if(!healerResearchGearProbePromise)healerResearchGearProbePromise=load();}else if(!healerGearProbePromise)healerGearProbePromise=load();
+ (research?healerResearchGearProbePromise:healerGearProbePromise).then(raw=>{
   if(!c.isConnected)return;
-  const data=validatedHealerGearProbe(raw,combatPresetCommit,"1.60.1.71139");
+  const data=validatedHealerGearProbe(raw,combatPresetCommit,"1.60.1.71139",research);
   if(!data){c.append(node("p","尚無可核對的裝備實戰比較。","gt-stat-warning"));return;}
   const names=["頭部","頸部","肩部","背部","胸部","手腕","手部","腰部","腿部","腳部","戒指1","戒指2","飾品1","飾品2"];
   const planning=data.planning?.find(x=>x.spec===id);
-  if(planning)c.append(node("p","合資格欄位 "+planning.eligiblePositions.length+"；本次安排 "+planning.plannedPositions.length+"；"+(planning.reason==="sampled"?"有候選":planning.reason),"gt-muted"));
+  if(planning)c.append(node("p",(research?"可研究欄位 ":"合資格欄位 ")+planning.eligiblePositions.length+"；本次安排 "+planning.plannedPositions.length+"；"+(planning.reason==="sampled"?"有候選":planning.reason),"gt-muted"));
   for(const x of data.rows.filter(x=>x.spec===id)){
    const p=node("p",names[x.position]+"｜參考裝備："+x.referenceId+" → ");p.append(link(zhDisplay(x.candidateName),"https://www.wowhead.com/forever/tw/item="+x.candidateId));c.append(p);
    healerEffectCoverageView(c,{effectCoverage:x.controlEffectCoverage},"對照配置");
@@ -2035,7 +2036,7 @@ function healerGearProbeView(parent,id){
    for(const pair of x.pairs)c.append(node("p","種子 "+pair.seed+"：有效治療 "+pair.control.effectiveHealing.toFixed(2)+" → "+pair.variant.effectiveHealing.toFixed(2),"gt-muted"));
   }
   for(const x of data.failed.filter(x=>x.spec===id))c.append(node("p","未完成配裝比較："+x.reason,"gt-stat-warning"));
-  c.append(link("原生配裝試驗資料","healer-gear-probe.json"));
+  c.append(link(research?"取得待核原生實戰資料":"原生配裝試驗資料",research?"healer-research-gear-probe.json":"healer-gear-probe.json"));
   c.append(node("p","三組種子僅為初步比較，非統計顯著性判定。未知特效、其他技能、團隊治療與不同承傷環境仍未完整驗證。","gt-stat-warning"));
  });
 }
@@ -2090,6 +2091,7 @@ function healerNativeStatView(parent,id){
  healerAllyProbeView(parent,id);
  healerPolicyProbeView(parent,id);
  healerGearProbeView(parent,id);
+ healerGearProbeView(parent,id,true);
  healerWeaponProbeView(parent,id);
  const c=box(parent,"固定永恆引擎｜治療角色原生面板","無團隊增益、消耗品或戰鬥循環的靜態角色屬性對照；不代表有效治療、HPS、溢補或最終BiS。");
  if(!healerNativeStatsPromise)healerNativeStatsPromise=fetch("healer-stat-research.json",{cache:"no-cache"}).then(r=>{if(!r.ok)throw Error("HTTP "+r.status);return r.json();}).catch(()=>null);
