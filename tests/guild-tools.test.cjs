@@ -3806,6 +3806,22 @@ console.log("PASS: observed pinned quest source remains conservative about phase
  const lower=timing("health-70",90,45,1);
  const baselineWins=strategyFns.rankJointTrinketStrategies({...dualRow,pairs:dualRow.pairs.map(p=>({...p,variant:{...p.variant,effectiveHealing:120}})),timingTrials:[manaTiming,lower]},commit,build);
  assert.equal(baselineWins.best.strategy,"no-use");
+ // Optimised cross-profile differences use only jointly measured strategies.
+ const compareOptimized=new Function("validatedHealerPolicyProbe",section("function validJointTrinketTrial(","let healerJointProbePromise=")+";return compareHealerJointOptimized;")(()=>true);
+ const profileRow=(profile,patch={})=>({...fullRow,profile,policy:"70-90",plannedDuration:180,plan:{...fullRow.plan,commonStrippedPositions:[0,1],referenceIds:original.items.map(x=>x.id??0),allOccupiedSlotsAdmitted:true},pairs:fullRow.pairs.map(p=>({...p,control:{...arm}})),...patch});
+ const optTheory=profileRow("theory"),optBudget=profileRow("budget",{timingTrials:[manaTiming,{timing:"health-70",status:"failed",reason:"fixture"}]});
+ const commonOpt=compareOptimized(optTheory,optBudget,commit,build);
+ assert.equal(commonOpt.complete,false);assert.equal(commonOpt.commonStrategies.length,6);
+ assert.deepEqual(commonOpt.coverage,{theory:7,budget:6});
+ assert.equal(commonOpt.theory.strategy,"first-only");assert.equal(commonOpt.budget.strategy,"first-only");
+ assert.equal(commonOpt.deltas.effectiveHealing,0);assert.equal(commonOpt.fullyAdmitted,true);
+ const completeOpt=compareOptimized(optTheory,profileRow("budget"),commit,build);
+ assert.equal(completeOpt.complete,true);assert.equal(completeOpt.theory.strategy,"health-70");
+ assert.equal(compareOptimized(optTheory,profileRow("budget",{activeTrial:undefined}),commit,build),null);
+ assert.equal(compareOptimized(optTheory,profileRow("budget",{policy:"55-85"}),commit,build),null);
+ assert.equal(compareOptimized(optTheory,{...optBudget,pairs:optBudget.pairs.map(p=>({...p,control:{...p.control,dtps:999}}))},commit,build),null);
+ assert.equal(compareOptimized(optTheory,{...optBudget,plan:{...optBudget.plan,allOccupiedSlotsAdmitted:false}},commit,build).fullyAdmitted,false);
+ console.log("PASS: common verified strategies and fair optimised theory-budget comparison");
  console.log("PASS: full joint timing zero-cast, coverage and validated strategy ranking");
  console.log("PASS: full joint dual trinket strategy, identity, count and dependency gates");
  console.log("PASS: full joint trinket activation identity, control and cast gates");
