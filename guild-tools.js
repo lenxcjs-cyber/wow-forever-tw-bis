@@ -2745,10 +2745,13 @@ function compareHealerJointOptimized(theory,budget,commit,build){
  return {theory:left,budget:right,commonStrategies:common,coverage:{theory:a.options.length,budget:b.options.length},complete:a.complete&&b.complete&&common.length===7,fullyAdmitted:baseline.fullyAdmitted,deltas:Object.fromEntries(keys.map(k=>[k,left[k]-right[k]]))};
 }
 let healerJointProbePromise=null;
-function validatedRetainedEnchantTrial(row,commit,build){
- const t=row?.retainedEnchantTrial,e=t?.enchant,plan=row?.plan;
+function validatedRetainedEnchantTrial(row,commit,build,trial=row?.retainedEnchantTrial,replacement=false){
+ const t=trial,e=t?.enchant,plan=row?.plan;
  if(t===undefined)return null;
- if(t?.status!=="measured"||!e||e.researchOnly!==true||e.acquisitionVerified!==false||!Number.isInteger(e.position)||e.position<0||e.position>=17||!Number.isSafeInteger(e.itemId)||e.itemId<=0||!Number.isSafeInteger(e.enchantId)||e.enchantId<=0||!Array.isArray(plan?.commonStrippedPositions)||plan.commonStrippedPositions.includes(e.position)||plan.candidateIds?.[e.position]!==e.itemId||plan.referenceIds?.[e.position]!==e.itemId)return null;
+ if(t?.status!=="measured"||!e||e.researchOnly!==true||e.acquisitionVerified!==false||!Number.isInteger(e.position)||e.position<0||e.position>=17||!Number.isSafeInteger(e.itemId)||e.itemId<=0||!Number.isSafeInteger(e.enchantId)||e.enchantId<=0||!Array.isArray(plan?.commonStrippedPositions)||plan.candidateIds?.[e.position]!==e.itemId)return null;
+ if(replacement){
+  if(![0,2,3,4,5,6,8,9].includes(e.position)||!plan.commonStrippedPositions.includes(e.position)||!Number.isSafeInteger(e.sourceItemId)||e.sourceItemId<=0||e.sourceItemId===e.itemId||plan.referenceIds?.[e.position]!==e.sourceItemId||typeof e.observed!=="boolean"||typeof e.engineName!=="string"||!e.engineName.trim())return null;
+ }else if(plan.commonStrippedPositions.includes(e.position)||plan.referenceIds?.[e.position]!==e.itemId)return null;
  if(!t.controlEffectCoverage||!t.candidateEffectCoverage||!validHealerEffectCoverage(t.controlEffectCoverage,commit)||!validHealerEffectCoverage(t.candidateEffectCoverage,commit)||!Array.isArray(t.controlEffectCoverage.missingEffectEnchantIds)||!Array.isArray(t.candidateEffectCoverage.missingEffectEnchantIds)||t.controlEffectCoverage.missingEffectEnchantIds.includes(e.enchantId)||t.candidateEffectCoverage.missingEffectEnchantIds.includes(e.enchantId)||JSON.stringify(t.controlEffectCoverage)!==JSON.stringify(row.candidateEffectCoverage)||JSON.stringify(t.controlEffectCoverage)!==JSON.stringify(t.candidateEffectCoverage))return null;
  const metrics=["duration","dtps","effectiveHealing","overhealing","totalManaSpent","actualManaGained","netManaUsed","secondsOom","casts","healing"];
  const near=(a,b)=>Number.isFinite(a)&&Number.isFinite(b)&&Math.abs(a-b)<=1e-6*Math.max(1,Math.abs(a),Math.abs(b));
@@ -2758,6 +2761,20 @@ function validatedRetainedEnchantTrial(row,commit,build){
   return !!validatedHealerPolicyProbe({format:"tomb-healer-policy-probe/1",commit,build,rows:[r],failed},commit,build);
  })))return null;
  return t;
+}
+function validatedReplacementEnchantTrials(row,commit,build){
+ const trials=row?.replacementEnchantTrials;
+ if(trials===undefined)return [];
+ if(!Array.isArray(trials)||trials.length>2)return null;
+ const first=trials[0]?.enchant,seen=new Set();
+ for(const t of trials){
+  const e=t?.enchant,plan=row?.plan;
+  if(!e||e.researchOnly!==true||e.acquisitionVerified!==false||!Number.isSafeInteger(e.enchantId)||e.enchantId<=0||seen.has(e.enchantId)||![0,2,3,4,5,6,8,9].includes(e.position)||!plan?.commonStrippedPositions?.includes(e.position)||!Number.isSafeInteger(e.itemId)||e.itemId<=0||!Number.isSafeInteger(e.sourceItemId)||e.sourceItemId<=0||e.sourceItemId===e.itemId||plan.candidateIds?.[e.position]!==e.itemId||plan.referenceIds?.[e.position]!==e.sourceItemId||e.position!==first.position||e.itemId!==first.itemId||typeof e.engineName!=="string"||!e.engineName.trim()||typeof e.observed!=="boolean")return null;
+  seen.add(e.enchantId);
+  if(t.status==="failed"){if(typeof t.reason!=="string"||!t.reason||t.pairs!==undefined)return null;}
+  else if(!validatedRetainedEnchantTrial(row,commit,build,t,true))return null;
+ }
+ return trials;
 }
 function healerJointProbeView(parent,id){
  const c=box(parent,"治療實戰｜聯合配裝草案","依已有原生戰鬥紀錄合併互不重疊的套裝／武器／飾品／防具組件；理論候選與平民候選分開。保留預設未驗證部位，所有參與欄位對照與候選均移除附魔。不代表完整取得或最終BiS。");
@@ -2794,6 +2811,22 @@ function healerJointProbeView(parent,id){
       healerEffectCoverageView(d,{effectCoverage:t.controlEffectCoverage},"保留附魔");healerEffectCoverageView(d,{effectCoverage:t.candidateEffectCoverage},"移除附魔");
       d.append(node("p","固定雙技能、三組配對種子；只測原預設已穿附魔，台服取得及其他附魔候選未核，不能認定最佳附魔或BiS。","gt-stat-warning"));
      }else d.append(node("p","原預設附魔比較：尚無通過核對的結果"+(x.retainedEnchantTrial?.reason?"｜"+x.retainedEnchantTrial.reason:""),"gt-stat-warning"));
+    }
+    if(x.replacementEnchantTrials!==undefined){
+     const trials=validatedReplacementEnchantTrials(x,combatPresetCommit,"1.60.1.71139");
+     if(!trials||!trials.length)d.append(node("p","替換防具附魔：尚無通過核對的候選試驗。","gt-stat-warning"));
+     else{
+      d.append(node("p","替換防具附魔研究｜"+names[trials[0].enchant.position]+"｜物品 "+trials[0].enchant.itemId+"｜完成 "+trials.filter(t=>t.status==="measured").length+"／"+trials.length+" 種抽樣。","gt-muted"));
+      for(const t of trials){
+       const e=t.enchant;d.append(node("p","引擎附魔效果 ID "+e.enchantId+"｜"+(e.observed?"原預設曾使用":"固定版資料候選")));
+       if(t.status!=="measured"){d.append(node("p","未完成｜"+t.reason,"gt-stat-warning"));continue;}
+       for(const [label,k,scale] of [["有效治療／秒","effectiveHealing",180],["溢補","overhealing",1],["法力淨消耗","netManaUsed",1],["缺魔秒數","secondsOom",1]]){
+        const a=t.pairs.reduce((n,p)=>n+p.control[k],0)/3/scale,b=t.pairs.reduce((n,p)=>n+p.variant[k],0)/3/scale;d.append(node("p",label+"："+a.toFixed(2)+" → "+b.toFixed(2)+"（差 "+(b-a).toFixed(2)+"）","gt-muted"));
+       }
+       healerEffectCoverageView(d,{effectCoverage:t.candidateEffectCoverage},"候選附魔");
+      }
+      d.append(node("p","每套最多兩種候選，固定雙技能與三組配對種子；附魔來源、材料及台服開放未核，不是最佳附魔排名。","gt-stat-warning"));
+     }
     }
     if(x.activeTrial?.status==="measured"&&validJointTrinketTrial(x,combatPresetCommit,"1.60.1.71139")){
      const trial=x.activeTrial,item=trial.action.id.itemId;
