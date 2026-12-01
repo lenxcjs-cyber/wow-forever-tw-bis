@@ -2507,6 +2507,28 @@ function validJointTrinketTrial(row,commit,build){
   });
  });
 }
+function validJointDualTrials(row,commit,build){
+ const trials=row.dualTrials;
+ if(trials===undefined)return true;
+ const strategies=["second-only","first-then-second","second-then-first"],first=row.activeTrial;
+ if(first?.status!=="measured"||!validJointTrinketTrial(row,commit,build)||!Array.isArray(trials)||trials.length!==3)return false;
+ const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+ const counts=x=>Array.isArray(x?.itemCastsBySlot)&&x.itemCastsBySlot.length===2&&x.itemCastsBySlot.every(n=>Number.isSafeInteger(n)&&n>=0)&&x.itemCasts===x.itemCastsBySlot[0]+x.itemCastsBySlot[1];
+ let second=null;
+ for(const [i,t] of trials.entries()){
+  if(!t||t.strategy!==strategies[i]||!["measured","failed","not-run"].includes(t.status))return false;
+  if(t.status!=="measured"){
+   if(typeof t.reason!=="string"||!t.reason||t.actions||t.pairs||t.action||t.status==="not-run"&&(i===0||second))return false;
+   continue;
+  }
+  if(t.timing!==t.strategy||!same(t.action,first.action)||!Array.isArray(t.actions)||t.actions.length!==2||!same(t.actions[0],first.action)||!validJointTrinketTrial({...row,activeTrial:t},commit,build))return false;
+  const a=t.actions[1],ids=row.plan.candidateIds.slice(12,14);
+  if(!ids.includes(a?.id?.itemId)||a.id.itemId===first.action.id.itemId||!Number.isSafeInteger(a.id.tag)||typeof a.friendly!=="boolean"||i>0&&(!second||!same(second.actions,t.actions)))return false;
+  if(!t.pairs.every(p=>counts(p.control)&&counts(p.variant)&&(i!==0||p.variant.itemCastsBySlot[0]===0&&p.variant.itemCastsBySlot[1]>0)))return false;
+  if(i===0)second=t;
+ }
+ return true;
+}
 function validatedHealerJointProbe(data,commit,build){
  if(!data||!["tomb-healer-joint-probe/1","tomb-healer-joint-probe/2"].includes(data.format)||data.commit!==commit||data.build!==build||!Array.isArray(data.planning)||data.planning.length!==4||!Array.isArray(data.rows)||!Array.isArray(data.failed))return null;
  const specs=["spec-13","spec-14"],profiles=["theory","budget"],plans=new Map(),seen=new Set(),v2=data.format.endsWith("/2");
@@ -2541,7 +2563,7 @@ function validatedHealerJointProbe(data,commit,build){
   if(!same(x.plan,plans.get(key(x)))||!validHealerEffectCoverage(x.controlEffectCoverage,commit)||!validHealerEffectCoverage(x.candidateEffectCoverage,commit)||!Array.isArray(x.pairs)||x.pairs.length!==3)return null;
   const stripped=v2?x.plan.commonStrippedPositions:x.plan.strippedPositions;
   const a=stripped.map(i=>x.plan.referenceIds[i]).filter(Boolean),b=stripped.map(i=>x.plan.candidateIds[i]).filter(Boolean);
-  if(!validPriestAuraPairs(x.pairs,a,b)||!validJointTrinketTrial(x,commit,build))return null;
+  if(!validPriestAuraPairs(x.pairs,a,b))return null; // Optional activation evidence is validated independently in the view.
   for(const p of x.pairs)for(const arm of ["control","variant"]){
    const row={...p[arm],spec:x.spec,policy:"70-90",plannedDuration:180};
    const failed=specs.flatMap(spec=>["55-85","70-90"].map(policy=>({spec,policy,plannedDuration:180,reason:"not part of validation"}))).filter(z=>z.spec!==x.spec||z.policy!=="70-90");
@@ -2585,7 +2607,7 @@ function healerJointProbeView(parent,id){
     for(const [label,k,scale] of [["有效治療／秒","effectiveHealing",180],["溢補","overhealing",1],["法力淨消耗","netManaUsed",1],["缺魔秒數","secondsOom",1]]){
      const a=x.pairs.reduce((n,q)=>n+q.control[k],0)/3/scale,b=x.pairs.reduce((n,q)=>n+q.variant[k],0)/3/scale;d.append(node("p",label+"："+a.toFixed(2)+" → "+b.toFixed(2)+"（差 "+(b-a).toFixed(2)+"）","gt-muted"));
     }
-    if(x.activeTrial?.status==="measured"){
+    if(x.activeTrial?.status==="measured"&&validJointTrinketTrial(x,combatPresetCommit,"1.60.1.71139")){
      const trial=x.activeTrial,item=trial.action.id.itemId;
      d.append(node("p","同一完整配裝｜主動飾品冷卻完成即用（獨立對照，未計入無使用基準排名）","gt-muted"));
      d.append(link("飾品 "+item,"https://www.wowhead.com/forever/tw/item="+item));
@@ -2594,6 +2616,16 @@ function healerJointProbeView(parent,id){
       const a=trial.pairs.reduce((n,p)=>n+p.control[k],0)/3/scale,b=trial.pairs.reduce((n,p)=>n+p.variant[k],0)/3/scale;d.append(node("p",label+"："+a.toFixed(2)+" → "+b.toFixed(2)+"（差 "+(b-a).toFixed(2)+"）","gt-muted"));
      }
     }else d.append(node("p","完整配裝主動飾品：尚無有效施放對照"+(x.activeTrial?.reason?"｜"+x.activeTrial.reason:""),"gt-stat-warning"));
+    if(x.dualTrials!==undefined){
+     if(!validJointDualTrials(x,combatPresetCommit,"1.60.1.71139"))d.append(node("p","雙飾品證據未通過核對；保留獨立的無使用配裝結果。","gt-stat-warning"));
+     else for(const t of x.dualTrials){
+      const label=({"second-only":"僅第二件","first-then-second":"第一件優先","second-then-first":"第二件優先"})[t.strategy];
+      if(t.status!=="measured"){d.append(node("p",label+"：未完成｜"+t.reason,"gt-stat-warning"));continue;}
+      const avg=k=>t.pairs.reduce((n,p)=>n+p.variant[k],0)/3;
+      d.append(node("p",label+"（原生冷卻限制）｜有效治療／秒 "+(avg("effectiveHealing")/180).toFixed(2)+"、溢補 "+avg("overhealing").toFixed(2)+"、法力淨消耗 "+avg("netManaUsed").toFixed(2)+"、缺魔秒數 "+avg("secondsOom").toFixed(2),"gt-muted"));
+      d.append(node("p","第一件／第二件（"+t.actions.map(a=>a.id.itemId).join("／")+"）三組施放次數："+t.pairs.map(p=>p.variant.itemCastsBySlot.join(" / ")).join("、"),"gt-muted"));
+     }
+    }
    }else d.append(node("p","未完成聯合模擬｜"+(data.failed.find(x=>x.spec===id&&x.profile===p.profile)?.reason||"未知"),"gt-stat-warning"));
    c.append(d);
   }
