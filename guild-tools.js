@@ -2750,7 +2750,7 @@ function validatedRetainedEnchantTrial(row,commit,build,trial=row?.retainedEncha
  if(t===undefined)return null;
  if(t?.status!=="measured"||!e||e.researchOnly!==true||e.acquisitionVerified!==false||!Number.isInteger(e.position)||e.position<0||e.position>=17||!Number.isSafeInteger(e.itemId)||e.itemId<=0||!Number.isSafeInteger(e.enchantId)||e.enchantId<=0||!Array.isArray(plan?.commonStrippedPositions)||plan.candidateIds?.[e.position]!==e.itemId)return null;
  if(replacement){
-  if(![0,2,3,4,5,6,8,9].includes(e.position)||!plan.commonStrippedPositions.includes(e.position)||!Number.isSafeInteger(e.sourceItemId)||e.sourceItemId<=0||e.sourceItemId===e.itemId||plan.referenceIds?.[e.position]!==e.sourceItemId||typeof e.observed!=="boolean"||typeof e.engineName!=="string"||!e.engineName.trim())return null;
+  if(!(replacement==="weapon"?e.position===14&&(e.weaponHand===4&&e.weaponType===8&&plan.candidateIds?.[15]===0||[1,2].includes(e.weaponHand)&&[2,4].includes(e.weaponType)):[0,2,3,4,5,6,8,9].includes(e.position))||!plan.commonStrippedPositions.includes(e.position)||!Number.isSafeInteger(e.sourceItemId)||e.sourceItemId<=0||e.sourceItemId===e.itemId||plan.referenceIds?.[e.position]!==e.sourceItemId||typeof e.observed!=="boolean"||typeof e.engineName!=="string"||!e.engineName.trim())return null;
  }else if(plan.commonStrippedPositions.includes(e.position)||plan.referenceIds?.[e.position]!==e.itemId)return null;
  if(!t.controlEffectCoverage||!t.candidateEffectCoverage||!validHealerEffectCoverage(t.controlEffectCoverage,commit)||!validHealerEffectCoverage(t.candidateEffectCoverage,commit)||!Array.isArray(t.controlEffectCoverage.missingEffectEnchantIds)||!Array.isArray(t.candidateEffectCoverage.missingEffectEnchantIds)||t.controlEffectCoverage.missingEffectEnchantIds.includes(e.enchantId)||t.candidateEffectCoverage.missingEffectEnchantIds.includes(e.enchantId)||JSON.stringify(t.controlEffectCoverage)!==JSON.stringify(row.candidateEffectCoverage)||JSON.stringify(t.controlEffectCoverage)!==JSON.stringify(t.candidateEffectCoverage))return null;
  const metrics=["duration","dtps","effectiveHealing","overhealing","totalManaSpent","actualManaGained","netManaUsed","secondsOom","casts","healing"];
@@ -2762,17 +2762,18 @@ function validatedRetainedEnchantTrial(row,commit,build,trial=row?.retainedEncha
  })))return null;
  return t;
 }
-function validatedReplacementEnchantTrials(row,commit,build){
- const trials=row?.replacementEnchantTrials;
+function validatedReplacementEnchantTrials(row,commit,build,kind="armor"){
+ if(!["armor","weapon"].includes(kind))return null;
+ const trials=kind==="weapon"?row?.weaponEnchantTrials:row?.replacementEnchantTrials;
  if(trials===undefined)return [];
  if(!Array.isArray(trials)||trials.length>2)return null;
  const first=trials[0]?.enchant,seen=new Set();
  for(const t of trials){
   const e=t?.enchant,plan=row?.plan;
-  if(!e||e.researchOnly!==true||e.acquisitionVerified!==false||!Number.isSafeInteger(e.enchantId)||e.enchantId<=0||seen.has(e.enchantId)||![0,2,3,4,5,6,8,9].includes(e.position)||!plan?.commonStrippedPositions?.includes(e.position)||!Number.isSafeInteger(e.itemId)||e.itemId<=0||!Number.isSafeInteger(e.sourceItemId)||e.sourceItemId<=0||e.sourceItemId===e.itemId||plan.candidateIds?.[e.position]!==e.itemId||plan.referenceIds?.[e.position]!==e.sourceItemId||e.position!==first.position||e.itemId!==first.itemId||typeof e.engineName!=="string"||!e.engineName.trim()||typeof e.observed!=="boolean")return null;
+  if(!e||e.researchOnly!==true||e.acquisitionVerified!==false||!Number.isSafeInteger(e.enchantId)||e.enchantId<=0||seen.has(e.enchantId)||!(kind==="weapon"?e.position===14&&(e.weaponHand===4&&e.weaponType===8&&plan?.candidateIds?.[15]===0||[1,2].includes(e.weaponHand)&&[2,4].includes(e.weaponType)):[0,2,3,4,5,6,8,9].includes(e.position))||!plan?.commonStrippedPositions?.includes(e.position)||!Number.isSafeInteger(e.itemId)||e.itemId<=0||!Number.isSafeInteger(e.sourceItemId)||e.sourceItemId<=0||e.sourceItemId===e.itemId||plan.candidateIds?.[e.position]!==e.itemId||plan.referenceIds?.[e.position]!==e.sourceItemId||e.position!==first.position||e.itemId!==first.itemId||typeof e.engineName!=="string"||!e.engineName.trim()||typeof e.observed!=="boolean")return null;
   seen.add(e.enchantId);
   if(t.status==="failed"){if(typeof t.reason!=="string"||!t.reason||t.pairs!==undefined)return null;}
-  else if(!validatedRetainedEnchantTrial(row,commit,build,t,true))return null;
+  else if(!validatedRetainedEnchantTrial(row,commit,build,t,kind==="weapon"?"weapon":true))return null;
  }
  return trials;
 }
@@ -2812,11 +2813,11 @@ function healerJointProbeView(parent,id){
       d.append(node("p","固定雙技能、三組配對種子；只測原預設已穿附魔，台服取得及其他附魔候選未核，不能認定最佳附魔或BiS。","gt-stat-warning"));
      }else d.append(node("p","原預設附魔比較：尚無通過核對的結果"+(x.retainedEnchantTrial?.reason?"｜"+x.retainedEnchantTrial.reason:""),"gt-stat-warning"));
     }
-    if(x.replacementEnchantTrials!==undefined){
-     const trials=validatedReplacementEnchantTrials(x,combatPresetCommit,"1.60.1.71139");
-     if(!trials||!trials.length)d.append(node("p","替換防具附魔：尚無通過核對的候選試驗。","gt-stat-warning"));
+    for(const [kind,field,label] of [["armor","replacementEnchantTrials","替換防具"],["weapon","weaponEnchantTrials","替換主手武器"]])if(x[field]!==undefined){
+     const trials=validatedReplacementEnchantTrials(x,combatPresetCommit,"1.60.1.71139",kind);
+     if(!trials||!trials.length)d.append(node("p",label+"附魔：尚無通過核對的候選試驗。","gt-stat-warning"));
      else{
-      d.append(node("p","替換防具附魔研究｜"+names[trials[0].enchant.position]+"｜物品 "+trials[0].enchant.itemId+"｜完成 "+trials.filter(t=>t.status==="measured").length+"／"+trials.length+" 種抽樣。","gt-muted"));
+      d.append(node("p",label+"附魔研究｜"+names[trials[0].enchant.position]+"｜物品 "+trials[0].enchant.itemId+"｜完成 "+trials.filter(t=>t.status==="measured").length+"／"+trials.length+" 種抽樣。","gt-muted"));
       for(const t of trials){
        const e=t.enchant;d.append(node("p","引擎附魔效果 ID "+e.enchantId+"｜"+(e.observed?"原預設曾使用":"固定版資料候選")));
        if(t.status!=="measured"){d.append(node("p","未完成｜"+t.reason,"gt-stat-warning"));continue;}
@@ -2825,7 +2826,7 @@ function healerJointProbeView(parent,id){
        }
        healerEffectCoverageView(d,{effectCoverage:t.candidateEffectCoverage},"候選附魔");
       }
-      d.append(node("p","每套最多兩種候選，固定雙技能與三組配對種子；附魔來源、材料及台服開放未核，不是最佳附魔排名。","gt-stat-warning"));
+      d.append(node("p","每類最多兩種候選，固定雙技能與三組配對種子；武器僅限主手，附魔來源、材料及台服開放未核，不是最佳附魔排名。","gt-stat-warning"));
      }
     }
     if(x.activeTrial?.status==="measured"&&validJointTrinketTrial(x,combatPresetCommit,"1.60.1.71139")){
