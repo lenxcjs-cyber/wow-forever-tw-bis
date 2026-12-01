@@ -3209,6 +3209,11 @@ console.log("PASS: observed pinned quest source remains conservative about phase
  const generalSet=workflow.indexOf("name: Run native guild set-versus-scatter threshold trials"),generalItem=workflow.indexOf("name: Run controlled single-item native research trials"),optionalHealer=workflow.indexOf("name: Run optional native healer research independently");
  assert.ok(generalSet>=0&&generalSet<generalItem&&generalItem<optionalHealer);
  assert.ok(optionalHealer<workflow.indexOf("name: Write public build status")&&workflow.indexOf("name: Write public build status")<workflow.indexOf("name: Deploy to GitHub Pages"));
+ const evidenceUpload=workflow.indexOf("name: Save BiS research evidence separately from Pages");
+ assert.ok(evidenceUpload>workflow.indexOf("name: Write public build status")&&evidenceUpload<workflow.indexOf("name: Deploy to GitHub Pages"));
+ const evidenceStep=workflow.slice(evidenceUpload,workflow.indexOf("name: Report verified browser-engine availability"));
+ assert.ok(evidenceStep.includes("if: always() && !cancelled()")&&evidenceStep.includes("continue-on-error: true")&&evidenceStep.includes("actions/upload-artifact@v4"));
+ for(const file of ["site-status.json","acquisition-coverage.json","item-trials.json","healer-joint-probe.json"])assert.ok(evidenceStep.includes(file));
  assert.ok(shell.includes("timeout --kill-after=10s 40m")&&shell.includes("hashlib.file_digest"));
  const probe=fs.readFileSync(path.join(__dirname,"..","scripts","healer-cast-probe.cjs"),"utf8");
  assert.ok(shell.includes('preset_root="$root/../wowsims-presets/source"'));
