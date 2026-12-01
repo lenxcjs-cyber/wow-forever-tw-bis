@@ -548,6 +548,35 @@ class Trials(unittest.TestCase):
         self.assertEqual(m.budget_source_gaps(b,"spec-1",formal,{}),[5])
         self.assertEqual(m.budget_source_gaps(a,"spec-1",formal,{}),[2,3,5])
 
+    def test_observed_enchant_requires_exact_item_slot_and_character_context(self):
+        gear=[{} for _ in range(17)];gear[0]={"id":1,"randomSuffix":7};gear[2]={"id":2,"enchant":22}
+        def req(items,profession="Enchanting"):
+            return {"raid":{"parties":[{"players":[{"equipment":{"items":items},"race":"RaceHuman","profession1":profession,"rotation":{"type":"TypeAPL"}}]}]}}
+        base=req(gear)
+        source=m.copy.deepcopy(base)
+        sg=m.sets.player(source)["equipment"]["items"];sg[0]["enchant"]=11
+        file="combat-requests/spec-1-fixture.json"
+        meta={"enchants":{"11":True,"22":True}}
+        coverage={"missingEnchantIds":set()}
+        row,a,b=m.observed_enchant_plan(base,"spec-1",{file:source},meta,coverage)
+        self.assertEqual((row["position"],row["itemId"],row["enchantId"]),(0,1,11))
+        self.assertFalse(row["acquisitionVerified"]);self.assertTrue(row["researchOnly"])
+        self.assertEqual(m.sets.player(a)["equipment"]["items"][0],{"id":1,"randomSuffix":7})
+        self.assertEqual(m.sets.player(b)["equipment"]["items"][0],{"id":1,"randomSuffix":7,"enchant":11})
+        self.assertEqual(m.sets.player(b)["equipment"]["items"][2],gear[2])
+        self.assertEqual(gear[0],{"id":1,"randomSuffix":7})
+        self.assertIsNone(m.observed_enchant_plan(base,"spec-1",{file:source},meta,{"missingEnchantIds":{11,22}}))
+        self.assertIsNone(m.observed_enchant_plan(base,"spec-1",{"combat-requests/spec-2-fixture.json":source},meta,coverage))
+        self.assertIsNone(m.observed_enchant_plan(base,"spec-1",{file:req(sg,"Engineering")},meta,coverage))
+        self.assertIsNone(m.observed_enchant_plan(base,"spec-13",{file:source},meta,coverage))
+        sg[2]={};sg[0]["id"]=99
+        self.assertIsNone(m.observed_enchant_plan(base,"spec-1",{file:source},meta,coverage))
+        sg[0]["id"]=1;sg[0]["randomSuffix"]=8
+        self.assertIsNone(m.observed_enchant_plan(base,"spec-1",{file:source},meta,coverage))
+        sg[0]["randomSuffix"]=7
+        self.assertIsNone(m.observed_enchant_plan(base,"spec-1",{file:source},{"enchants":{}},coverage))
+        self.assertIsNone(m.observed_enchant_plan(base,"spec-1",{file:source},meta,None))
+
     def test_group_normalization_includes_unchanged_members_and_profile_union(self):
         gear=[{} for _ in range(17)]
         gear[0]={"id":1,"enchant":7};gear[2]={"id":2,"enchant":8,"randomSuffix":11}
