@@ -3729,6 +3729,26 @@ console.log("PASS: observed pinned quest source remains conservative about phase
  assert.deepEqual(priestJointComparablePlans(spec,original,weaponCatalog,weaponMeta,tied)[0].candidateIds.slice(14,16),[203,204]);
  const manaTie={...tied,weapons:{...tied.weapons,rows:[weaponRow(201,202,{effectiveHealing:110,secondsOom:0,netManaUsed:30}),weaponRow(203,204,{effectiveHealing:110,secondsOom:0,netManaUsed:40})]}};
  assert.deepEqual(priestJointComparablePlans(spec,original,weaponCatalog,weaponMeta,manaTie)[0].candidateIds.slice(14,16),[201,202]);
+ // Theory-only alternatives with a different control cannot block an eligible budget group.
+ const splitCatalog={...weaponCatalog,items:[...weaponCatalog.items,...[[205,"雙手武器"],[206,"主手"],[207,"副手"]].map(([id,hand])=>({id,item_class:"Weapon",allowedSpecs:[spec],allowedWeaponPositions:{[spec]:[hand]},budgetAdmitted:false}))]};
+ const splitMeta={...weaponMeta,items:{...weaponMeta.items,205:[13,4,8,0,0,60,5],206:[13,1,2,0,0,60,5],207:[13,3,5,0,0,60,5]}};
+ const splitEvidence={...weaponEvidence,weapons:{...weaponEvidence.weapons,rows:[...weaponEvidence.weapons.rows,{...weaponRow(206,207,{effectiveHealing:120}),staff:{mainId:205}}]}};
+ const splitPlans=priestJointComparablePlans(spec,original,splitCatalog,splitMeta,splitEvidence);
+ assert.deepEqual(splitPlans.find(p=>p.profile==="theory").candidateIds.slice(14,16),[15,0]);
+ assert.deepEqual(splitPlans.find(p=>p.profile==="budget").candidateIds.slice(14,16),[203,204]);
+ // An individually favorable third set piece cannot silently change a measured two-piece arm.
+ const setCatalog={...catalog,items:[...catalog.items,...[[300,"Head"],[301,"Neck"],[302,"Shoulder"],[310,"Head"],[311,"Neck"],[320,"Back"]].map(([id,slot])=>({id,slot,item_class:"Armor",allowedSpecs:[spec],budgetAdmitted:true}))]};
+ const setMeta={...meta,items:{...meta.items,300:[1,0,0,1,0,60,5],301:[2,0,0,1,0,60,5],302:[3,0,0,1,0,60,5],310:[1,0,0,1,0,60,5],311:[2,0,0,1,0,60,5],320:[4,0,0,1,0,60,5]},setIds:Object.fromEntries([...original.items.map(x=>x.id).filter(Boolean),100,101,102,310,311,320].map(id=>[id,0]).concat([[300,42],[301,42],[302,42]])),baselineItems:{310:[0,0,0,""],311:[0,0,0,""]}};
+ const setRow={spec,policy:"70-90",plannedDuration:180,setId:42,count:2,positions:[{position:0,setId:300,scatterId:310},{position:1,setId:301,scatterId:311}],pairs:[1,2,3].map(seed=>({seed,control:arm,variant:{...arm,effectiveHealing:120}}))};
+ const singleRow=(position,candidateId)=>({spec,policy:"70-90",plannedDuration:180,position,referenceId:position+1,candidateId,pairs:[1,2,3].map(seed=>({seed,control:arm,variant:{...arm,effectiveHealing:110}}))});
+ const setEvidence={sets:{format:"tomb-healer-set-probe/3",commit,build,rows:[setRow]},gear:{...evidence.gear,rows:[singleRow(2,302),singleRow(3,320)]}};
+ for(const plan of priestJointComparablePlans(spec,original,setCatalog,setMeta,setEvidence)){
+  assert.deepEqual(plan.candidateIds.slice(0,4),[300,301,3,320]);
+  assert.equal(plan.candidateIds.filter(id=>setMeta.setIds[id]===42).length,2);
+  assert.equal(plan.components.some(c=>c.kind==="set"),true);
+ }
+ assert.equal(priestJointComparablePlans(spec,original,setCatalog,setMeta,setEvidence).length,2);
+ console.log("PASS: profile-specific admissibility and measured set piece count preservation");
  console.log("PASS: absolute weapon ranking, common-control rejection and mana tie-breaks");
  console.log("PASS: joint profile common strip union and matched control comparison");
 }
