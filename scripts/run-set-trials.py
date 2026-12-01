@@ -374,7 +374,7 @@ def run(cli,root,site):
                     plan=set_plan(request,sid,catalog["items"],registry["sets"],excluded,prepared,profile_for(ep_by_spec,sid,case.get("label")),diagnostics=None,worn_research=True)
                 if not plan:break
                 excluded.add(plan["name"])
-                row={"spec":sid,"scenario":scenario,"setName":plan["name"],"setId":plan["setId"],"source":plan["source"],"thresholds":plan["thresholds"],"registeredThresholds":plan["registeredThresholds"],"adjacentCounts":plan["adjacentCounts"],"positions":plan["positions"],"items":plan["items"],"epProfile":plan["epProfile"],"crossArmor":plan["crossArmor"],"requiredProfession":plan["requiredProfession"],"baseLabel":case.get("label"),"candidateRank":rank,"cases":[],"failed":[]}
+                row={"spec":sid,"scenario":scenario,"setName":plan["name"],"setId":plan["setId"],"source":plan["source"],"thresholds":plan["thresholds"],"registeredThresholds":plan["registeredThresholds"],"adjacentCounts":plan["adjacentCounts"],"positions":plan["positions"],"items":plan["items"],"epProfile":plan["epProfile"],"crossArmor":plan["crossArmor"],"requiredProfession":plan["requiredProfession"],"baseLabel":case.get("label"),"sourceRequestFile":file,"candidateRank":rank,"cases":[],"failed":[]}
                 row["researchOnly"]=plan["researchOnly"]
                 row["researchPool"]=plan["researchPool"]
                 row["acquisitionScope"]="research only: pinned native numeric records with acquisition observations; TW stats unverified" if plan["researchPool"] else "research only: original worn set pieces may be unadmitted; scatter controls admitted" if plan["researchOnly"] else "current-phase replacements; unchanged baseline items may be unverified"
