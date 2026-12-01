@@ -2188,6 +2188,52 @@ function healerAccessoryProbeView(parent,id){
   c.append(node("p","未知特殊效果、主動飾品使用與全部合法組合尚未驗證；不作最終BiS判定。","gt-stat-warning"));
  });
 }
+function validatedHealerActiveTrinketProbe(data,commit,build){
+ if(!data||data.format!=="tomb-healer-active-trinket-probe/1"||data.commit!==commit||data.build!==build||!Array.isArray(data.planning)||data.planning.length!==2||!Array.isArray(data.rows)||!Array.isArray(data.failed))return null;
+ const specs=["spec-13","spec-14"],plan=new Map(),seen=new Set(),validIds=a=>Array.isArray(a)&&a.length===2&&a.every(n=>Number.isSafeInteger(n)&&n>0)&&new Set(a).size===2;
+ for(const p of data.planning){
+  if(!p||!specs.includes(p.spec)||plan.has(p.spec)||typeof p.reason!=="string"||p.candidateIds!==null&&!validIds(p.candidateIds)||(p.reason==="sampled")!==(p.candidateIds!==null))return null;
+  plan.set(p.spec,p.candidateIds);
+ }
+ for(const [rows,ok] of [[data.rows,true],[data.failed,false]])for(const x of rows){
+  if(!x||!validIds(x.candidateIds)||seen.has(x.spec)||JSON.stringify(x.candidateIds)!==JSON.stringify(plan.get(x.spec))||x.policy!=="70-90"||x.plannedDuration!==180||!Array.isArray(x.candidateNames)||x.candidateNames.length!==2||x.candidateNames.some(n=>typeof n!=="string")||!validHealerEffectCoverage(x.effectCoverage,commit))return null;
+  seen.add(x.spec);if(!ok){if(typeof x.reason!=="string")return null;continue;}
+  if(!x.candidateIds.includes(x.action?.id?.itemId)||!Number.isSafeInteger(x.action.id.tag)||typeof x.action.friendly!=="boolean"||!Array.isArray(x.pairs)||x.pairs.length!==3)return null;
+  for(const [i,p] of x.pairs.entries()){
+   if(p?.seed!==i+1||p.control?.itemCasts!==0||!Number.isSafeInteger(p.variant?.itemCasts)||p.variant.itemCasts<=0)return null;
+   for(const arm of ["control","variant"]){
+    const row={...p[arm],spec:x.spec,policy:"70-90",plannedDuration:180};
+    const failed=specs.flatMap(spec=>["55-85","70-90"].map(policy=>({spec,policy,plannedDuration:180,reason:"not part of validation"}))).filter(z=>z.spec!==x.spec||z.policy!=="70-90");
+    if(!validatedHealerPolicyProbe({format:"tomb-healer-policy-probe/1",commit,build,rows:[row],failed},commit,build))return null;
+   }
+  }
+ }
+ return seen.size===[...plan.values()].filter(Boolean).length?data:null;
+}
+let healerActiveTrinketProbePromise=null;
+function healerActiveTrinketProbeView(parent,id){
+ const c=box(parent,"治療實戰｜主動飾品使用研究","同一雙飾品配置、同一治療策略，對照不主動使用與冷卻可用時優先施放一件原生物品技能。只接受實際施放紀錄；不代表最佳使用時機或所有特殊效果。");
+ if(!healerActiveTrinketProbePromise)healerActiveTrinketProbePromise=fetch("healer-active-trinket-probe.json",{cache:"no-cache"}).then(r=>{if(!r.ok)throw Error("HTTP "+r.status);return r.json();}).catch(()=>null);
+ healerActiveTrinketProbePromise.then(raw=>{
+  if(!c.isConnected)return;
+  const data=validatedHealerActiveTrinketProbe(raw,combatPresetCommit,"1.60.1.71139");
+  if(!data){c.append(node("p","尚無可核對的主動飾品實戰結果。","gt-stat-warning"));return;}
+  const plan=data.planning.find(p=>p.spec===id);
+  if(!plan.candidateIds)c.append(node("p","未有成功的取得初審雙飾品對照，暫不安排。","gt-stat-warning"));
+  for(const x of data.rows.filter(x=>x.spec===id)){
+   const item=x.action.id.itemId,i=x.candidateIds.indexOf(item);
+   c.append(link(zhDisplay(x.candidateNames[i]),"https://www.wowhead.com/forever/tw/item="+item));
+   healerEffectCoverageView(c,{effectCoverage:x.effectCoverage},"相同裝備配置");
+   c.append(node("p","三組種子施放次數："+x.pairs.map(p=>p.variant.itemCasts).join("、")+"；對照皆為0。","gt-muted"));
+   for(const [name,k,scale] of [["指定雙技能有效治療／秒","effectiveHealing",180],["溢補","overhealing",1],["法力淨消耗","netManaUsed",1],["缺魔秒數","secondsOom",1]]){
+    const a=x.pairs.reduce((n,p)=>n+p.control[k],0)/3/scale,b=x.pairs.reduce((n,p)=>n+p.variant[k],0)/3/scale;c.append(node("p",name+"："+a.toFixed(2)+" → "+b.toFixed(2)+"（差 "+(b-a).toFixed(2)+"）","gt-muted"));
+   }
+  }
+  for(const x of data.failed.filter(x=>x.spec===id))c.append(node("p","主動飾品試驗未完成："+x.reason,"gt-stat-warning"));
+  c.append(link("原生主動飾品實戰資料","healer-active-trinket-probe.json"));
+  c.append(node("p","未驗證以法術ID登錄的物品技能、雙飾品交互使用、最佳時機及其他治療技能；不作最終BiS判定。","gt-stat-warning"));
+ });
+}
 function validatedHealerWeaponProbe(data,commit,build){
  if(!data||data.format!=="tomb-healer-weapon-probe/1"||data.commit!==commit||data.build!==build||!Array.isArray(data.rows)||!Array.isArray(data.failed)||!Array.isArray(data.planning)||data.planning.length!==2)return null;
  const seen=new Set(),expected=new Set(),specs=new Set(),validIds=x=>x&&[x.staffId,x.mainId,x.offId].every(n=>Number.isSafeInteger(n)&&n>0)&&new Set([x.staffId,x.mainId,x.offId]).size===3;
@@ -2243,6 +2289,7 @@ function healerNativeStatView(parent,id){
  healerWeaponProbeView(parent,id);
  healerSetProbeView(parent,id);
  healerAccessoryProbeView(parent,id);
+ healerActiveTrinketProbeView(parent,id);
  const c=box(parent,"固定永恆引擎｜治療角色原生面板","無團隊增益、消耗品或戰鬥循環的靜態角色屬性對照；不代表有效治療、HPS、溢補或最終BiS。");
  if(!healerNativeStatsPromise)healerNativeStatsPromise=fetch("healer-stat-research.json",{cache:"no-cache"}).then(r=>{if(!r.ok)throw Error("HTTP "+r.status);return r.json();}).catch(()=>null);
  healerNativeStatsPromise.then(data=>{

@@ -3488,3 +3488,27 @@ console.log("PASS: observed pinned quest source remains conservative about phase
  assert.ok(source.includes("healerWorkerBudget(38*60*1000)"));
  console.log("PASS: bounded healer workers, explicit exhaustion and admitted-first scheduling");
 }
+
+{
+ const {selectActivePriestTrinket,priestTrinketAction,priestTrinketCasts}=require("../scripts/healer-cast-probe.cjs");
+ const item={id:{itemId:100,tag:2},isCastable:true,isMajorCooldown:true,isFriendly:true};
+ const preflight=spells=>({raidStats:{parties:[{players:[{metadata:{spells}}]}]}});
+ const action=selectActivePriestTrinket(preflight([{...item,id:{spellId:100}},item]),[100,101]);
+ assert.deepEqual(action,{id:{itemId:100,tag:2},friendly:true});
+ assert.deepEqual(priestTrinketAction(action),{action:{castFriendlySpell:{spellId:action.id,target:{type:"Self"}}}});
+ assert.deepEqual(priestTrinketAction({...action,friendly:false}),{action:{castSpell:{spellId:action.id}}});
+ assert.throws(()=>selectActivePriestTrinket(preflight([item,item]),[100]));
+ assert.throws(()=>selectActivePriestTrinket(preflight([{...item,prepullOnly:true}]),[100]));
+ assert.throws(()=>selectActivePriestTrinket(preflight([item]),[101]));
+ const result=actions=>({raidMetrics:{parties:[{players:[{name:"Priest native probe",actions}]}]}});
+ assert.equal(priestTrinketCasts(result([{id:action.id,targets:[{manualCasts:2}]},{id:action.id,isPassive:true,targets:[{manualCasts:10}]},{id:{itemId:100},targets:[{manualCasts:9}]}]),action),2);
+ assert.equal(priestTrinketCasts(result([]),action),0);
+ assert.throws(()=>priestTrinketCasts(result([{id:action.id,targets:[{manualCasts:-1}]}]),action));
+ const validate=new Function("function validHealerEffectCoverage(){return true;}"+section("function validatedHealerActiveTrinketProbe(","let healerActiveTrinketProbePromise=")+";return validatedHealerActiveTrinketProbe;")();
+ const row={spec:"spec-13",candidateIds:[100,101],candidateNames:["A","B"],policy:"70-90",plannedDuration:180,reason:"fixture"};
+ const data={format:"tomb-healer-active-trinket-probe/1",commit:"pin",build:"build",planning:[{spec:"spec-13",candidateIds:[100,101],reason:"sampled"},{spec:"spec-14",candidateIds:null,reason:"none"}],rows:[],failed:[row]};
+ assert.equal(validate(data,"pin","build"),data);
+ assert.equal(validate({...data,failed:[]},"pin","build"),null);
+ assert.equal(validate({...data,failed:[{...row,candidateIds:[101,100]}]},"pin","build"),null);
+ console.log("PASS: exact native trinket action identity and cast evidence");
+}
