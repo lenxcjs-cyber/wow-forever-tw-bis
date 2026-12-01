@@ -1991,6 +1991,7 @@ function validatedHealerGearProbe(data,commit,build,research=false){
   const key=v2?x.spec+":"+x.position:x.spec;
   if((research?x.researchOnly!==true:x.researchOnly===true)||seen.has(key)||v2&&!expected.has(key))return null;
   seen.add(key);
+  if(x.priorFailures!==undefined&&(!Array.isArray(x.priorFailures)||x.priorFailures.length>1||x.priorFailures.some(f=>!f||!Number.isSafeInteger(f.candidateId)||f.candidateId<=0||f.candidateId===x.candidateId||f.candidateId===x.referenceId||typeof f.reason!=="string"||!f.reason||f.reason.length>300)))return null;
   if(!ok){if(typeof x.reason!=="string")return null;continue;}
   if(!Number.isInteger(x.position)||x.position<0||x.position>=14||![x.referenceId,x.candidateId].every(n=>Number.isSafeInteger(n)&&n>0)||x.referenceId===x.candidateId||typeof x.candidateName!=="string"||!validHealerEffectCoverage(x.controlEffectCoverage,commit)||!validHealerEffectCoverage(x.candidateEffectCoverage,commit)||!Array.isArray(x.pairs)||x.pairs.length!==3)return null;
   for(const [i,pair] of x.pairs.entries()){
@@ -2011,7 +2012,7 @@ function validatedHealerGearProbe(data,commit,build,research=false){
 }
 let healerGearProbePromise=null,healerResearchGearProbePromise=null;
 function healerGearProbeView(parent,id,research=false){
- const c=box(parent,research?"取得待核｜治療裝備獨立實戰研究":"治療實戰｜單欄配裝受控比較",research?"每專精最多八個已有原生面板的取得待核欄位，各取首件研究候選。相同180秒、3組配對種子及無該欄附魔。此區不是取得初審、平民推薦或正式BiS。":"只在固定雙技能策略成功後，每專精最多四個已有原生面板的取得初審欄位，各取首件候選。180秒、3組配對種子、相同承傷者，雙方移除該欄附魔。不代表最優BiS。");
+ const c=box(parent,research?"取得待核｜治療裝備獨立實戰研究":"治療實戰｜單欄配裝受控比較",research?"每專精最多八個已有原生面板的取得待核欄位，優先首件研究候選，失敗時有限備援。相同180秒、3組配對種子及無該欄附魔。此區不是取得初審、平民推薦或正式BiS。":"只在固定雙技能策略成功後，每專精最多四個已有原生面板的取得初審欄位，優先首件候選，失敗時有限備援。180秒、3組配對種子、相同承傷者，雙方移除該欄附魔。不代表最優BiS。");
  const load=()=>fetch(research?"healer-research-gear-probe.json":"healer-gear-probe.json",{cache:"no-cache"}).then(r=>{if(!r.ok)throw Error("HTTP "+r.status);return r.json();}).catch(()=>null);
  if(research){if(!healerResearchGearProbePromise)healerResearchGearProbePromise=load();}else if(!healerGearProbePromise)healerGearProbePromise=load();
  (research?healerResearchGearProbePromise:healerGearProbePromise).then(raw=>{
@@ -2023,6 +2024,7 @@ function healerGearProbeView(parent,id,research=false){
   if(planning)c.append(node("p",(research?"可研究欄位 ":"合資格欄位 ")+planning.eligiblePositions.length+"；本次安排 "+planning.plannedPositions.length+"；"+(planning.reason==="sampled"?"有候選":planning.reason),"gt-muted"));
   for(const x of data.rows.filter(x=>x.spec===id)){
    const p=node("p",names[x.position]+"｜參考裝備："+x.referenceId+" → ");p.append(link(zhDisplay(x.candidateName),"https://www.wowhead.com/forever/tw/item="+x.candidateId));c.append(p);
+   for(const f of x.priorFailures||[])c.append(node("p","前一候選 "+f.candidateId+" 未通過實戰："+f.reason,"gt-stat-warning"));
    healerEffectCoverageView(c,{effectCoverage:x.controlEffectCoverage},"對照配置");
    healerEffectCoverageView(c,{effectCoverage:x.candidateEffectCoverage},"候選配置");
    for(const [label,key,scale] of [["有效治療／秒","effectiveHealing",180],["溢補量","overhealing",1],["法力淨消耗","netManaUsed",1],["缺魔秒數","secondsOom",1],["承傷／秒","dtps",1]]){
@@ -2035,7 +2037,10 @@ function healerGearProbeView(parent,id,research=false){
    }
    for(const pair of x.pairs)c.append(node("p","種子 "+pair.seed+"：有效治療 "+pair.control.effectiveHealing.toFixed(2)+" → "+pair.variant.effectiveHealing.toFixed(2),"gt-muted"));
   }
-  for(const x of data.failed.filter(x=>x.spec===id))c.append(node("p","未完成配裝比較："+x.reason,"gt-stat-warning"));
+  for(const x of data.failed.filter(x=>x.spec===id)){
+   for(const f of x.priorFailures||[])c.append(node("p","前一候選 "+f.candidateId+" 未通過實戰："+f.reason,"gt-stat-warning"));
+   c.append(node("p",(names[x.position]??"未記錄欄位")+"｜候選 "+(x.candidateId??"未記錄")+" 未完成配裝比較："+x.reason,"gt-stat-warning"));
+  }
   c.append(link(research?"取得待核原生實戰資料":"原生配裝試驗資料",research?"healer-research-gear-probe.json":"healer-gear-probe.json"));
   c.append(node("p","三組種子僅為初步比較，非統計顯著性判定。未知特效、其他技能、團隊治療與不同承傷環境仍未完整驗證。","gt-stat-warning"));
  });

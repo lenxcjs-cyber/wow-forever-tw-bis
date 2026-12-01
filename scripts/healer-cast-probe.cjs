@@ -111,7 +111,7 @@ function extractPolicyProbe(result){
 const gearSeeds=[1,2,3];
 // Deterministic initial sample: earliest admitted non-set armor/accessory position, then first measured ID.
 // No selection by favorable combat outcomes. Both arms remove the changed slot's enchant.
-function priestGearProbePlans(spec,stat,catalog,research=false){
+function priestGearProbePlans(spec,stat,catalog,research=false,maxPerSlot=1){
  if(stat?.format!=="tomb-healer-stat-research/1"||stat.commit!==pin||stat.build!==build||catalog?.format!==(research?"tomb-native-research/1":"tomb-acquisition-admitted/1")||catalog.build!==build||research&&catalog.commit!==pin||!Array.isArray(stat.rows)||!Array.isArray(catalog.items))return [];
  const rows=stat.rows.filter(x=>x.spec===spec);
  if(rows.length!==1||!Array.isArray(rows[0].slotComparisons))return [];
@@ -120,16 +120,35 @@ function priestGearProbePlans(spec,stat,catalog,research=false){
  const plans=[],seen=new Set(research?rows[0].slotComparisons.map(x=>x.position):[]);
  for(const x of [...measured].sort((a,b)=>a.position-b.position)){
   if(!Number.isInteger(x.position)||x.position<0||x.position>=14||seen.has(x.position)||!Number.isSafeInteger(x.referenceId)||x.referenceId<=0)continue;
+  let count=0;const candidateIds=new Set();
   for(const y of x.samples||[]){
-   if(!Number.isSafeInteger(y.id)||y.id<=0||y.id===x.referenceId)continue;
+   if(!Number.isSafeInteger(y.id)||y.id<=0||y.id===x.referenceId||candidateIds.has(y.id))continue;
    const item=catalog.items.filter(i=>Number(i.id)===y.id&&i.allowedSpecs?.includes(spec)&&(research?i.nativeResearchOnly===true:i.nativeResearchOnly!==true));
    if(item.length!==1)continue;
-   plans.push({position:x.position,referenceId:x.referenceId,candidateId:y.id,candidateName:String(item[0].name||y.id),controlEffectCoverage:x.reference?.effectCoverage??null,candidateEffectCoverage:y.stats?.effectCoverage??null,...(research?{researchOnly:true}:{})});seen.add(x.position);break;
+   plans.push({position:x.position,referenceId:x.referenceId,candidateId:y.id,candidateName:String(item[0].name||y.id),controlEffectCoverage:x.reference?.effectCoverage??null,candidateEffectCoverage:y.stats?.effectCoverage??null,...(research?{researchOnly:true}:{})});seen.add(x.position);candidateIds.add(y.id);if(++count>=maxPerSlot)break;
   }
  }
  return plans;
 }
 function priestGearProbePlan(spec,stat,catalog){return priestGearProbePlans(spec,stat,catalog)[0]??null;}
+// Try one preselected alternative only if the first candidate fails. No outcome-based selection.
+function runPriestGearAttempts(plans,execute,budget){
+ const priorFailures=[];
+ for(let i=0;i<plans.length&&i<2;i++){
+  if(i>0){if(budget.remaining<=0)break;budget.remaining--;}
+  const plan=plans[i];
+  try{
+   const data=execute(plan);
+   if(!Array.isArray(data?.pairs)||data.pairs.length!==gearSeeds.length||data.pairs.some((p,i)=>p?.seed!==gearSeeds[i]||!p.control||!p.variant))throw Error("Incomplete matched seed pairs");
+   return {...plan,pairs:data.pairs,priorFailures};
+  }catch(e){
+   const reason=String(e.message||e).split("\n").filter(Boolean).find(l=>/Error:|Native evidence gate|ComputeStats|RaidSim/.test(l))||String(e.message||e).slice(0,300);
+   priorFailures.push({candidateId:plan.candidateId,reason:reason.slice(0,300)});
+  }
+ }
+ const last=priorFailures.at(-1);
+ return {...plans[priorFailures.length-1],reason:last.reason,priorFailures:priorFailures.slice(0,-1)};
+}
 // Use the same conservative exclusive-item groups for armor and weapon comparisons.
 function compatiblePriestItemIds(ids){
  const groups=[[13965,13966,13968],[272437,272438,272439,272440],Array.from({length:17},(_,i)=>275968+i)];
@@ -234,20 +253,25 @@ function run(){
   let researchCatalog=null;try{researchCatalog=JSON.parse(fs.readFileSync(path.join(site,"acquisition-native-research.json"),"utf8"));}catch(e){console.warn("Priest research gear trial inputs unavailable",String(e.message).slice(0,180));}
   // Preserve separate evidence envelopes; research candidates never become admitted items.
   for(const research of [false,true]){
-  const gearRows=[],gearFailed=[],gearPlanning=[];
+  const gearRows=[],gearFailed=[],gearPlanning=[],retryBudget={remaining:2};
   for(const [sid,talent] of [["spec-13","DiscTalents"],["spec-14","HolyTalents"]]){
    const key={spec:sid,policy:"70-90",plannedDuration:180};
-   const all=priestGearProbePlans(sid,stat,research?researchCatalog:catalog,research),verified=policyRows.some(x=>x.spec===sid&&x.policy===key.policy);
-   const plans=verified?all.slice(0,research?8:4):[];
-   gearPlanning.push({spec:sid,eligiblePositions:all.map(x=>x.position),plannedPositions:plans.map(x=>x.position),reason:!verified?"Fixed policy not verified":!all.length?(research?"No acquisition-pending measured slot candidate":"No admitted measured slot candidate"):"sampled"});
-   for(const plan of plans){
+   const all=priestGearProbePlans(sid,stat,research?researchCatalog:catalog,research,2),verified=policyRows.some(x=>x.spec===sid&&x.policy===key.policy);
+   const eligiblePositions=[...new Set(all.map(x=>x.position))];
+   const plannedPositions=verified?eligiblePositions.slice(0,research?8:4):[];
+   gearPlanning.push({spec:sid,eligiblePositions,plannedPositions,reason:!verified?"Fixed policy not verified":!all.length?(research?"No acquisition-pending measured slot candidate":"No admitted measured slot candidate"):"sampled"});
+   for(const position of plannedPositions){
+   const attempts=all.filter(x=>x.position===position);
+   const outcome=runPriestGearAttempts(attempts,plan=>{
    const result=cp.spawnSync(process.execPath,[__filename,dir,site,root,presetRoot,"gear-worker",sid,talent,key.policy,"180",String(plan.position),String(plan.referenceId),String(plan.candidateId)],{encoding:"utf8",timeout:research?20000:45000,maxBuffer:2*1024*1024});
    try{
     if(result.status!==0)throw Error(result.error?.message||result.stderr||"Native gear worker failed");
     const line=result.stdout.split("\n").find(x=>x.startsWith("PROBE_RESULT "));
-    const data=JSON.parse(line.slice(13));if(!Array.isArray(data.pairs)||data.pairs.length!==gearSeeds.length)throw Error("Incomplete matched seed pairs");
-    gearRows.push({...key,...plan,pairs:data.pairs});console.log(research?"Native healer research gear evidence:":"Native healer gear evidence:",JSON.stringify({...key,...plan,pairs:data.pairs}));
-   }catch(e){const reason=String(e.message||e).split("\n").filter(Boolean).find(l=>/Error:|Native evidence gate|ComputeStats|RaidSim/.test(l))||String(e.message||e).slice(0,300);gearFailed.push({...key,...plan,reason:reason.slice(0,300)});console.warn(research?"Native healer research gear failure:":"Native healer gear failure:",sid,plan.position,reason.slice(0,300));}
+    const data=JSON.parse(line.slice(13));return data;
+   }finally{/* each native worker is isolated */}
+   },retryBudget);
+   if(outcome.pairs){gearRows.push({...key,...outcome});console.log(research?"Native healer research gear evidence:":"Native healer gear evidence:",JSON.stringify({...key,...outcome}));}
+   else{gearFailed.push({...key,...outcome});console.warn(research?"Native healer research gear failure:":"Native healer gear failure:",sid,position,outcome.reason);}
    }
   }
   fs.writeFileSync(path.join(site,research?"healer-research-gear-probe.json":"healer-gear-probe.json"),JSON.stringify({format:research?"tomb-healer-research-gear-probe/1":"tomb-healer-gear-probe/2",commit:pin,build,scope:research?"up to eight acquisition-pending measured slots per spec; not acquisition-admitted or BiS; fixed policy 70-90, 180s, seeds 1/2/3, both slot enchants removed":"up to four admitted measured slots per spec, matched single-slot research, fixed policy 70-90, 180s, seeds 1/2/3, fixed receiver, both slot enchants removed; not BiS",planning:gearPlanning,rows:gearRows,failed:gearFailed},null,2)+"\n");
@@ -323,4 +347,4 @@ function run(){
  (async()=>{const go=new Go();const {instance}=await WebAssembly.instantiate(fs.readFileSync(path.join(dir,"lib.wasm")),go.importObject);await go.run(instance);throw Error("WASM runtime ended");})().catch(e=>{console.error(e);process.exit(1);});
 }
 if(require.main===module)run();
-module.exports={extractProbe,extractSelfHealResources,selectProbeSpell,parseProbeJson,extractAllyProbe,healthPolicyRotation,extractPolicyProbe,priestGearProbePlan,priestGearProbePlans,matchedPriestGear,priestWeaponCombatPlans,matchedPriestWeapons};
+module.exports={extractProbe,extractSelfHealResources,selectProbeSpell,parseProbeJson,extractAllyProbe,healthPolicyRotation,extractPolicyProbe,priestGearProbePlan,priestGearProbePlans,runPriestGearAttempts,matchedPriestGear,priestWeaponCombatPlans,matchedPriestWeapons};

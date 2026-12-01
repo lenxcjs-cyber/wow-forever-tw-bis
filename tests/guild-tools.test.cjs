@@ -3327,3 +3327,21 @@ console.log("PASS: observed pinned quest source remains conservative about phase
  assert.throws(()=>matchedPriestGear(empty,0,1,0));
  console.log("PASS: priest armor and weapon comparisons share exclusive-item and duplicate guards");
 }
+
+{
+ const {priestGearProbePlans,runPriestGearAttempts}=require("../scripts/healer-cast-probe.cjs");
+ const commit="3b9c125a9b1387cd53ce2bb12969e0c6b54b813e",build="1.60.1.71139";
+ const stat={format:"tomb-healer-stat-research/1",commit,build,rows:[{spec:"spec-13",slotComparisons:[{position:0,referenceId:10,samples:[100,100,101,102].map(id=>({id,stats:{}}))}]}]};
+ const catalog={format:"tomb-acquisition-admitted/1",build,items:[100,101,102].map(id=>({id,allowedSpecs:["spec-13"]}))};
+ const plans=priestGearProbePlans("spec-13",stat,catalog,false,2);
+ assert.deepEqual(plans.map(x=>x.candidateId),[100,101]);
+ const pairs=[1,2,3].map(seed=>({seed,control:{},variant:{}}));
+ const budget={remaining:1},calls=[];
+ const execute=p=>{calls.push(p.candidateId);if(p.candidateId===100)throw Error("bad candidate");return {pairs};};
+ const r=runPriestGearAttempts(plans,execute,budget);
+ assert.equal(r.candidateId,101);assert.equal(r.priorFailures[0].candidateId,100);assert.deepEqual(calls,[100,101]);assert.equal(budget.remaining,0);
+ const fail=runPriestGearAttempts(plans,execute,budget);assert.equal(fail.candidateId,100);assert.equal(fail.reason,"bad candidate");
+ const untouched={remaining:1};assert.equal(runPriestGearAttempts(plans,()=>({pairs}),untouched).candidateId,100);assert.equal(untouched.remaining,1);
+ const wrong=runPriestGearAttempts(plans,()=>({pairs:[...pairs].reverse()}),{remaining:1});assert.equal(wrong.candidateId,101);assert.equal(wrong.priorFailures.length,1);assert.ok(wrong.reason);
+ console.log("PASS: bounded alternate priest combat candidate preserves failures and never chooses by outcome");
+}
