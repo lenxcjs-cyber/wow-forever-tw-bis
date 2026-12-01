@@ -607,6 +607,37 @@ class Trials(unittest.TestCase):
         self.assertIsNone(m.resolve_observed_enchants([*rows[:2],{**rows[2],"variant":{**arm(120),"missingEffectEnchantIds":[13]}}]))
         self.assertEqual(m.resolve_observed_enchants([{**r,"variant":arm(80)} for r in rows]),0)
 
+    def test_joint_enchant_research_requires_two_independently_resolved_slots(self):
+        gear=[{} for _ in range(17)];gear[0]={"id":1,"randomSuffix":7};gear[2]={"id":2};gear[4]={"id":3,"enchant":33}
+        req={"raid":{"parties":[{"players":[{"equipment":{"items":gear},"rotation":{"type":"TypeAPL"}}]}]}}
+        src=m.copy.deepcopy(req);sg=m.sets.player(src)["equipment"]["items"];sg[0]["enchant"]=11;sg[2]["enchant"]=22
+        file="combat-requests/spec-1-fixture.json"
+        def record(t):return {"type":t,"extraTypes":[],"classes":[],"requiredProfession":0,"enchantType":0}
+        meta={"enchants":{"11":True,"22":True,"33":True},"enchantRecords":{"11":[record(1)],"22":[record(3)],"33":[record(5)]}}
+        coverage={"missingEnchantIds":set()}
+        plans=m.observed_enchant_plans(req,"spec-1",{file:src},meta,coverage,slot_limit=2)
+        self.assertEqual([(r["position"],r["enchantId"]) for r,_,_ in plans],[(0,11),(2,22)])
+        self.assertEqual(len(m.observed_enchant_plans(req,"spec-1",{file:src},meta,coverage)),1)
+        self.assertEqual(m.observed_enchant_plans(req,"spec-1",{file:src},meta,coverage,slot_limit=3),[])
+        def arm(v):return {"duration":180,"iterations":1000,"metrics":{"dps":v,"dpsStdev":1},"missingEffectItemIds":[],"missingEffectEnchantIds":[],"missingSetThresholds":[]}
+        rows=[{**r,"profile":"theory","sourceRequestFile":file,"status":"measured","control":arm(100),"variant":arm(120),"sampleWinnerEnchantId":r["enchantId"]} for r,_,_ in plans]
+        def joint(rows,profile="theory"):return m.joint_observed_enchant_plan(req,"spec-1",profile,file,rows,meta,coverage)
+        row,a,b=joint(rows)
+        self.assertEqual([(c["position"],c["enchantId"]) for c in row["changes"]],[(0,11),(2,22)])
+        self.assertTrue(row["researchOnly"]);self.assertFalse(row["acquisitionVerified"])
+        self.assertEqual(m.sets.player(a)["equipment"]["items"],gear)
+        expected=m.copy.deepcopy(gear);expected[0]["enchant"]=11;expected[2]["enchant"]=22
+        self.assertEqual(m.sets.player(b)["equipment"]["items"],expected)
+        self.assertEqual(gear[0],{"id":1,"randomSuffix":7})
+        self.assertIsNone(joint(rows[:1]))
+        self.assertIsNone(joint(rows,"budget"))
+        self.assertIsNone(joint([rows[0],{**rows[1],"itemId":99}]))
+        self.assertIsNone(joint([rows[0],{**rows[1],"metadataMatched":False}]))
+        self.assertIsNone(joint([rows[0],{**rows[1],"status":"pending"}]))
+        self.assertIsNone(joint([rows[0],{**rows[1],"sampleWinnerEnchantId":11}]))
+        self.assertIsNone(joint([rows[0],{**rows[1],"variant":arm(80),"sampleWinnerEnchantId":0}]))
+        self.assertIsNone(joint([rows[0],{**rows[1],"sourceRequestFile":"different"}]))
+
     def test_enchant_subtype_requires_appropriate_weapon_and_hand(self):
         def matches(kind,pos,meta):
             return m.enchant_subtype_matches({"enchantType":kind},pos,meta)
