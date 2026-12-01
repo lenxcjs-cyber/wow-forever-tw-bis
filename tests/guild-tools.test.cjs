@@ -3682,3 +3682,30 @@ console.log("PASS: observed pinned quest source remains conservative about phase
  assert.equal(validate({...data,planning:[{...planning[0],plan:{...planning[0].plan,changedPositions:[0]}},...planning.slice(1)]},commit,build),null);
  console.log("PASS: measured joint layout, budget admission, retained reference and independent evidence");
 }
+
+{
+ const {priestJointComparablePlans,slimPriestJointDraft}=require("../scripts/healer-cast-probe.cjs");
+ const commit="3b9c125a9b1387cd53ce2bb12969e0c6b54b813e",build="1.60.1.71139",spec="spec-13";
+ const original={items:Array.from({length:17},(_,i)=>({id:i+1,enchant:99,randomSuffix:7}))};original.items[15]={};
+ const catalog={format:"tomb-acquisition-admitted/1",build,items:[{id:100,slot:"Head",budgetAdmitted:true},{id:101,slot:"Neck",budgetAdmitted:true},{id:102,slot:"Shoulder",budgetAdmitted:false}].map(x=>({...x,item_class:"Armor",allowedSpecs:[spec]}))};
+ const meta={metadataVersion:2,items:{100:[1,0,0,1,0,60,5],101:[2,0,0,1,0,60,5],102:[3,0,0,1,0,60,5]}};
+ const arm={duration:180,dtps:100,effectiveHealing:100,overhealing:10,totalManaSpent:60,actualManaGained:10,netManaUsed:50,secondsOom:0,casts:2,healing:110};
+ const rows=[100,101,102].map((candidateId,position)=>({spec,policy:"70-90",plannedDuration:180,position,referenceId:position+1,candidateId,pairs:[1,2,3].map(seed=>({seed,control:arm,variant:{...arm,effectiveHealing:110}}))}));
+ const evidence={gear:{format:"tomb-healer-gear-probe/3",commit,build,rows}};
+ const [theory,budget]=priestJointComparablePlans(spec,original,catalog,meta,evidence);
+ assert.deepEqual(theory.commonStrippedPositions,[0,1,2]);assert.deepEqual(budget.commonStrippedPositions,[0,1,2]);assert.deepEqual(theory.control,budget.control);
+ assert.deepEqual(budget.variant.items[2],{id:3});assert.equal(budget.variant.items[3].randomSuffix,7);assert.equal(original.items[2].enchant,99);
+ assert.equal(budget.allOccupiedSlotsAdmitted,false);
+ const validate=new Function(section("function validatedHealerJointProbe(","let healerJointProbePromise=")+";return {validatedHealerJointProbe,compareHealerJointProfiles};")();
+ const planning=["spec-13","spec-14"].flatMap(spec=>["theory","budget"].map(profile=>({spec,profile,policy:"70-90",plannedDuration:180,plan:spec==="spec-13"?slimPriestJointDraft(profile==="theory"?theory:budget):null,reason:spec==="spec-13"?"sampled":"none"})));
+ const data={format:"tomb-healer-joint-probe/2",commit,build,planning,rows:[],failed:planning.filter(x=>x.plan).map(x=>({...x,reason:"fixture"}))};
+ assert.equal(validate.validatedHealerJointProbe(data,commit,build),data);
+ assert.equal(validate.validatedHealerJointProbe({...data,planning:[planning[0],{...planning[1],plan:{...planning[1].plan,commonStrippedPositions:[0,1]}},...planning.slice(2)]},commit,build),null);
+ const make=(p,h)=>({spec,profile:p.profile,plan:slimPriestJointDraft(p),pairs:[1,2,3].map(seed=>({seed,control:{...arm},variant:{...arm,effectiveHealing:h}}))});
+ const a=make(theory,120),b=make(budget,110);
+ assert.equal(validate.compareHealerJointProfiles(a,b).deltas.effectiveHealing,10);
+ assert.equal(validate.compareHealerJointProfiles(a,b).fullyAdmitted,false);
+ assert.equal(validate.compareHealerJointProfiles(a,{...b,pairs:b.pairs.map(p=>({...p,control:{...arm,dtps:101}}))}),null);
+ assert.equal(validate.compareHealerJointProfiles(a,{...b,plan:{...b.plan,commonStrippedPositions:[0,1]}}),null);
+ console.log("PASS: joint profile common strip union and matched control comparison");
+}

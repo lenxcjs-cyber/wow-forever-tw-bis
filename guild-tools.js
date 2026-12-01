@@ -2490,14 +2490,15 @@ function healerDualTrinketProbeView(parent,id){
  });
 }
 function validatedHealerJointProbe(data,commit,build){
- if(!data||data.format!=="tomb-healer-joint-probe/1"||data.commit!==commit||data.build!==build||!Array.isArray(data.planning)||data.planning.length!==4||!Array.isArray(data.rows)||!Array.isArray(data.failed))return null;
- const specs=["spec-13","spec-14"],profiles=["theory","budget"],plans=new Map(),seen=new Set();
+ if(!data||!["tomb-healer-joint-probe/1","tomb-healer-joint-probe/2"].includes(data.format)||data.commit!==commit||data.build!==build||!Array.isArray(data.planning)||data.planning.length!==4||!Array.isArray(data.rows)||!Array.isArray(data.failed))return null;
+ const specs=["spec-13","spec-14"],profiles=["theory","budget"],plans=new Map(),seen=new Set(),v2=data.format.endsWith("/2");
  const positions=a=>Array.isArray(a)&&a.every(p=>Number.isInteger(p)&&p>=0&&p<17)&&new Set(a).size===a.length;
  const ids=a=>Array.isArray(a)&&a.length===17&&a.every((n,i)=>Number.isSafeInteger(n)&&n>=0&&(n>0||i===15||i===16))&&new Set(a.filter(Boolean)).size===a.filter(Boolean).length;
  const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
  const validPlan=(p,profile)=>{
   if(!p||p.profile!==profile||!ids(p.referenceIds)||!ids(p.candidateIds)||!positions(p.changedPositions)||p.changedPositions.length<2||!positions(p.strippedPositions)||!positions(p.retainedUnverified)||!Array.isArray(p.components)||p.components.length<2)return false;
   if(!same(p.changedPositions,p.candidateIds.flatMap((id,i)=>id!==p.referenceIds[i]?[i]:[]))||p.changedPositions.some(i=>!p.strippedPositions.includes(i))||p.retainedUnverified.some(i=>p.strippedPositions.includes(i)||!p.candidateIds[i]))return false;
+  if(v2&&(!positions(p.commonStrippedPositions)||p.strippedPositions.some(i=>!p.commonStrippedPositions.includes(i))||p.allOccupiedSlotsAdmitted!==(p.retainedUnverified.length===0)))return false;
   const touched=[];
   for(const c of p.components){
    if(!c||!["set","weapon","Finger","Trinket","slot"].includes(c.kind)||!["control","variant"].includes(c.arm)||!positions(c.positions)||!c.positions.length||c.positions.some(i=>touched.includes(i)))return false;
@@ -2511,11 +2512,17 @@ function validatedHealerJointProbe(data,commit,build){
   if(!base(x)||plans.has(key(x))||typeof x.reason!=="string"||(x.reason==="sampled")!==(x.plan!==null)||x.plan!==null&&!validPlan(x.plan,x.profile))return null;
   plans.set(key(x),x.plan);
  }
+ if(v2)for(const spec of specs){
+  const candidates=profiles.map(profile=>plans.get(spec+":"+profile)).filter(Boolean);
+  const union=[...new Set(candidates.flatMap(p=>p.strippedPositions))].sort((a,b)=>a-b);
+  if(candidates.some(p=>!same(p.commonStrippedPositions,union)||!same(p.referenceIds,candidates[0].referenceIds)))return null;
+ }
  for(const [rows,ok] of [[data.rows,true],[data.failed,false]])for(const x of rows){
   if(!base(x)||!plans.get(key(x))||seen.has(key(x)))return null;seen.add(key(x));
   if(!ok){if(typeof x.reason!=="string"||!x.reason)return null;continue;}
   if(!same(x.plan,plans.get(key(x)))||!validHealerEffectCoverage(x.controlEffectCoverage,commit)||!validHealerEffectCoverage(x.candidateEffectCoverage,commit)||!Array.isArray(x.pairs)||x.pairs.length!==3)return null;
-  const a=x.plan.strippedPositions.map(i=>x.plan.referenceIds[i]).filter(Boolean),b=x.plan.strippedPositions.map(i=>x.plan.candidateIds[i]).filter(Boolean);
+  const stripped=v2?x.plan.commonStrippedPositions:x.plan.strippedPositions;
+  const a=stripped.map(i=>x.plan.referenceIds[i]).filter(Boolean),b=stripped.map(i=>x.plan.candidateIds[i]).filter(Boolean);
   if(!validPriestAuraPairs(x.pairs,a,b))return null;
   for(const p of x.pairs)for(const arm of ["control","variant"]){
    const row={...p[arm],spec:x.spec,policy:"70-90",plannedDuration:180};
@@ -2524,6 +2531,15 @@ function validatedHealerJointProbe(data,commit,build){
   }
  }
  return seen.size===[...plans.values()].filter(Boolean).length?data:null;
+}
+function compareHealerJointProfiles(theory,budget){
+ const metrics=["duration","dtps","effectiveHealing","overhealing","totalManaSpent","actualManaGained","netManaUsed","secondsOom","casts","healing"];
+ if(!theory||!budget||theory.spec!==budget.spec||theory.profile!=="theory"||budget.profile!=="budget"||!Array.isArray(theory.plan?.commonStrippedPositions)||JSON.stringify(theory.plan.commonStrippedPositions)!==JSON.stringify(budget.plan?.commonStrippedPositions)||JSON.stringify(theory.plan.referenceIds)!==JSON.stringify(budget.plan.referenceIds)||!Array.isArray(theory.pairs)||!Array.isArray(budget.pairs)||theory.pairs.length!==3||budget.pairs.length!==3)return null;
+ const near=(a,b)=>Number.isFinite(a)&&Number.isFinite(b)&&Math.abs(a-b)<=1e-6*Math.max(1,Math.abs(a),Math.abs(b));
+ if(!theory.pairs.every((p,i)=>p.seed===i+1&&budget.pairs[i]?.seed===p.seed&&metrics.every(k=>near(p.control?.[k],budget.pairs[i].control?.[k]))))return null;
+ const keys=["effectiveHealing","overhealing","netManaUsed","secondsOom"];
+ if(![theory,budget].every(x=>x.pairs.every(p=>keys.every(k=>Number.isFinite(p.variant?.[k])))))return null;
+ return {deltas:Object.fromEntries(keys.map(k=>[k,theory.pairs.reduce((sum,p,i)=>sum+p.variant[k]-budget.pairs[i].variant[k],0)/3])),fullyAdmitted:theory.plan.allOccupiedSlotsAdmitted===true&&budget.plan.allOccupiedSlotsAdmitted===true};
 }
 let healerJointProbePromise=null;
 function healerJointProbeView(parent,id){
@@ -2539,6 +2555,7 @@ function healerJointProbeView(parent,id){
    if(!p.plan){d.append(node("p","未安排｜"+p.reason,"gt-stat-warning"));c.append(d);continue;}
    const plan=p.plan;
    d.append(node("p","合併 "+plan.components.length+" 組；改變 "+plan.changedPositions.length+" 欄；保留取得或配裝資格未核 "+plan.retainedUnverified.length+" 欄。","gt-muted"));
+   if(data.format.endsWith("/2"))d.append(node("p","共同移除附魔／隨機後綴欄位："+plan.commonStrippedPositions.map(i=>names[i]).join("、")+"；"+(plan.allOccupiedSlotsAdmitted?"所有已穿物品通過本草案的取得與部位限制初審（非完整BiS）":"保留未核裝備，不屬完整取得合格配置"),"gt-stat-warning"));
    for(const [i,item] of plan.candidateIds.entries()){
     const line=node("p",names[i]+"："+(plan.changedPositions.includes(i)?plan.referenceIds[i]+" → ":""));
     if(item)line.append(link(String(item),"https://www.wowhead.com/forever/tw/item="+item));else line.append(document.createTextNode("空欄"));
@@ -2553,7 +2570,12 @@ function healerJointProbeView(parent,id){
    }else d.append(node("p","未完成聯合模擬｜"+(data.failed.find(x=>x.spec===id&&x.profile===p.profile)?.reason||"未知"),"gt-stat-warning"));
    c.append(d);
   }
-  c.append(node("p","組件的獨立收益不可相加；兩草案可能有不同移除附魔欄位，未做直接對戰，不互相排名。","gt-stat-warning"));
+  if(data.format.endsWith("/2")){
+   const x=compareHealerJointProfiles(data.rows.find(x=>x.spec===id&&x.profile==="theory"),data.rows.find(x=>x.spec===id&&x.profile==="budget"));
+   if(x){c.append(node("p","共同基準一致｜理論草案－平民草案：指定雙技能有效治療／秒 "+(x.deltas.effectiveHealing/180).toFixed(2)+"、溢補 "+x.deltas.overhealing.toFixed(2)+"、法力淨消耗 "+x.deltas.netManaUsed.toFixed(2)+"、缺魔秒數 "+x.deltas.secondsOom.toFixed(2),"gt-muted"));if(!x.fullyAdmitted)c.append(node("p","差距僅屬含未核預設裝備的研究草案，不是正式理論／平民BiS排名。","gt-stat-warning"));}
+   else c.append(node("p","兩草案尚無一致的三組共同基準，不比較差距。","gt-stat-warning"));
+  }else c.append(node("p","舊版草案可能移除不同附魔欄位，不互相排名。","gt-stat-warning"));
+  c.append(node("p","組件獨立收益不可相加；未遍歷全部組合及完整技能，非最終BiS。","gt-stat-warning"));
   c.append(link("原生聯合配裝資料","healer-joint-probe.json"));
  });
 }
