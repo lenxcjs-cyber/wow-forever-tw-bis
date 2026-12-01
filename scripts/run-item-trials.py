@@ -865,8 +865,8 @@ def enchant_subtype_matches(record,pos,item_metadata):
     return weapon not in (5,7) and (hand in (1,2,4) if pos==14 else hand in (2,3))
 
 def observed_enchant_plans(request,sid,sources,metadata,coverage,limit=3,slot_limit=1):
-    """Sample up to three observed effects on ONE item and physical slot.
-    All candidates share the exact unenchanted control. Never infer universal
+    """Sample up to three observed effects per physical slot, up to two slots.
+    Candidates in each slot share the exact unenchanted control. Never infer universal
     applicability or current Taiwan acquisition from an upstream observation.
     """
     if sid in mod.HEALERS or coverage is None or type(limit) is not int or not 1<=limit<=3 or type(slot_limit) is not int or not 1<=slot_limit<=2:return []
@@ -938,17 +938,24 @@ def resolve_observed_enchants(rows):
     winners=[i for i in arms if all(measured_winner({"spec":sid,"admittedPair":True,"baseId":j,"itemId":i,"control":arms[j],"variant":arms[i]},critical)==(i,j) for j in arms if j!=i)]
     return winners[0] if len(winners)==1 else None
 
-def joint_observed_enchant_plan(request,sid,profile,file,rows,metadata,coverage):
+def joint_observed_enchant_plan(request,sid,profile,file,rows,metadata,coverage,sources):
     """Re-simulate two individually resolved slots on the exact same draft.
-    Never add local deltas. Rebuild the candidate sample from trusted requests
-    before calling this helper; reject metadata-unmatched legacy observations.
+    Never add local deltas. Rebuild the exact candidate sample from trusted
+    requests here; reject metadata-unmatched or stale observations.
     """
-    if profile not in ("theory","budget") or sid in mod.HEALERS or coverage is None:return None
+    if profile not in ("theory","budget") or sid in mod.HEALERS or coverage is None or not isinstance(rows,list) or not isinstance(sources,dict) or not isinstance(file,str) or file not in sources or not file.startswith("combat-requests/"+sid+"-"):return None
     p=sets.player(request);gear=p.get("equipment",{}).get("items",[])
     if len(gear)!=17 or controlled_weapon_swap_items(p,metadata)!=[]:return None
-    groups={}
+    expected={(r["position"],r["enchantId"]):r for r,_,_ in observed_enchant_plans(request,sid,sources,metadata,coverage,slot_limit=2)}
+    if len(rows)!=len(expected) or not expected:return None
+    seen=set();groups={}
     for r in rows:
         if not isinstance(r,dict) or r.get("spec")!=sid or r.get("profile")!=profile or r.get("sourceRequestFile")!=file or r.get("metadataMatched") is not True or r.get("researchOnly") is not True or r.get("acquisitionVerified") is not False:return None
+        pos,e=r.get("position"),r.get("enchantId")
+        if type(pos) is not int or type(e) is not int or type(r.get("itemId")) is not int:return None
+        key=(pos,e);planned=expected.get(key)
+        if key in seen or planned is None or any(r.get(k)!=v for k,v in planned.items()):return None
+        seen.add(key)
         pos=r.get("position")
         if type(pos) is not int or not 0<=pos<17 or gear[pos].get("id")!=r.get("itemId"):return None
         groups.setdefault(pos,[]).append(r)
@@ -1233,7 +1240,7 @@ def run(cli,root,site):
     joint_jobs=[]
     for (sid,profile,file),request in enchant_drafts.items():
         selected=[r for r in enchant_rows if (r["spec"],r["profile"],r["sourceRequestFile"])==(sid,profile,file)]
-        plan=joint_observed_enchant_plan(request,sid,profile,file,selected,metadata,coverage)
+        plan=joint_observed_enchant_plan(request,sid,profile,file,selected,metadata,coverage,source_requests)
         if plan is not None:
             joint_enchant_rows.append(plan[0]);joint_jobs.append(plan)
     save(len(rows)==len(jobs))
