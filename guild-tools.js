@@ -1940,10 +1940,44 @@ function healerAllyProbeView(parent,id){
   c.append(node("p","只核對指定技能在固定受治療者的生命回復；不計全部被動治療、吸收、完整團隊治療或正式BiS。","gt-stat-warning"));
  });
 }
+function validatedHealerPolicyProbe(data,commit,build){
+ if(!data||data.format!=="tomb-healer-policy-probe/1"||data.commit!==commit||data.build!==build||!Array.isArray(data.rows)||!Array.isArray(data.failed))return null;
+ const seen=new Set(),near=(a,b)=>Math.abs(a-b)<=1e-6*Math.max(1,Math.abs(a),Math.abs(b));
+ for(const [rows,ok] of [[data.rows,true],[data.failed,false]])for(const x of rows){
+  if(!x||!["spec-13","spec-14"].includes(x.spec)||!["55-85","70-90"].includes(x.policy)||x.plannedDuration!==180)return null;
+  const key=x.spec+":"+x.policy;if(seen.has(key))return null;seen.add(key);
+  if(!ok){if(typeof x.reason!=="string")return null;continue;}
+  if(!Number.isSafeInteger(x.casts)||x.casts<=0||!["healing","dtps","duration"].every(k=>Number.isFinite(x[k])&&x[k]>0)||Math.abs(x.duration-180)>0.1||!validHealerProbeResources(x)||[x.effectiveHealing,x.totalManaSpent,x.secondsOom].some(v=>v===null)||!Array.isArray(x.skills)||x.skills.length!==2)return null;
+  if(x.skills.some((y,i)=>!y||y.spellId!==[10917,25314][i]||!Number.isSafeInteger(y.casts)||y.casts<0||!["healing","effectiveHealing","overhealing","manaSpent"].every(k=>Number.isFinite(y[k])&&y[k]>=0)||!near(y.healing,y.effectiveHealing+y.overhealing)||y.casts===0&&["healing","effectiveHealing","overhealing","manaSpent"].some(k=>y[k]!==0)))return null;
+  if(!["casts","healing","effectiveHealing","overhealing"].every(k=>near(x[k],x.skills.reduce((a,y)=>a+y[k],0))))return null;
+ }
+ return seen.size===4?data:null;
+}
+let healerPolicyProbePromise=null;
+function healerPolicyProbeView(parent,id){
+ const c=box(parent,"友方生命門檻｜雙技能策略研究","相同180秒、固定承傷、單次迭代；依友方生命比例施法，非最佳循環。只有兩組單技能友方控制成功後才執行。");
+ if(!healerPolicyProbePromise)healerPolicyProbePromise=fetch("healer-policy-probe.json",{cache:"no-cache"}).then(r=>{if(!r.ok)throw Error("HTTP "+r.status);return r.json();}).catch(()=>null);
+ healerPolicyProbePromise.then(raw=>{
+  if(!c.isConnected)return;
+  const data=validatedHealerPolicyProbe(raw,combatPresetCommit,"1.60.1.71139");
+  if(!data){c.append(node("p","尚無可核對的生命門檻試驗資料。","gt-stat-warning"));return;}
+  for(const x of data.rows.filter(x=>x.spec===id)){
+   const [a,b]=x.policy.split("-");
+   const d=node("details");d.append(node("summary","快速治療 ≤"+a+"%／強效治療 ≤"+b+"%｜有效治療／秒 "+(x.effectiveHealing/x.duration).toFixed(2)));
+   d.append(node("p","快速治療 "+x.skills[0].casts+" 次；強效治療 "+x.skills[1].casts+" 次。","gt-muted"));
+   for(const [label,v] of [["友方有效治療",x.effectiveHealing],["溢補",x.overhealing],["法力淨消耗",x.netManaUsed],["缺魔秒數",x.secondsOom],["每秒承傷",x.dtps]])d.append(node("p",label+"："+v.toFixed(2),"gt-muted"));
+   c.append(d);
+  }
+  for(const x of data.failed.filter(x=>x.spec===id))c.append(node("p",x.policy+"：未通過試驗｜"+x.reason,"gt-stat-warning"));
+  c.append(link("原生雙技能策略資料","healer-policy-probe.json"));
+  c.append(node("p","優先快速治療，再檢查強效治療；高於兩門檻時不主動治療。不含所有被動治療、吸收與其他技能，不進入BiS排名。","gt-stat-warning"));
+ });
+}
 function healerNativeStatView(parent,id){
  if(!["spec-13","spec-14"].includes(id))return;
  healerCastProbeView(parent,id);
  healerAllyProbeView(parent,id);
+ healerPolicyProbeView(parent,id);
  const c=box(parent,"固定永恆引擎｜治療角色原生面板","無團隊增益、消耗品或戰鬥循環的靜態角色屬性對照；不代表有效治療、HPS、溢補或最終BiS。");
  if(!healerNativeStatsPromise)healerNativeStatsPromise=fetch("healer-stat-research.json",{cache:"no-cache"}).then(r=>{if(!r.ok)throw Error("HTTP "+r.status);return r.json();}).catch(()=>null);
  healerNativeStatsPromise.then(data=>{

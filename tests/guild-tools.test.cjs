@@ -3226,3 +3226,25 @@ console.log("PASS: observed pinned quest source remains conservative about phase
  assert.equal(validate(data,"p","b"),data);assert.equal(validate({...data,rows:[{...row,effectiveHealing:null}]},"p","b"),null);
  console.log("PASS: native ally healing target attribution and resource validation");
 }
+
+{
+ const {healthPolicyRotation,extractPolicyProbe}=require("../scripts/healer-cast-probe.cjs");
+ const meta={raidStats:{parties:[{players:[{metadata:{spells:[10917,25314].map(spellId=>({id:{spellId},isCastable:true,isFriendly:true}))}}]}]}};
+ const rotation=healthPolicyRotation(meta,"55-85");
+ assert.equal(rotation[0].action.condition.cmp.rhs.const.val,"0.55");
+ assert.equal(rotation[1].action.condition.cmp.rhs.const.val,"0.85");
+ assert.equal(rotation[0].action.condition.cmp.lhs.currentHealthPercent.sourceUnit.index,1);
+ assert.throws(()=>healthPolicyRotation(meta,"bad"));
+ const healer={name:"Priest native probe",unitIndex:0,actions:[{id:{spellId:10917},targets:[{unitIndex:1,manualCasts:3,healing:900,castTimeMs:4500}]}],resources:[{id:{spellId:10917},type:"ResourceTypeMana",gain:-600,actualGain:-600}]};
+ const receiver={name:"Priest controlled receiver",unitIndex:1,dtps:{avg:100},resources:[{id:{spellId:10917},type:"ResourceTypeHealth",gain:900,actualGain:300}]};
+ const result={iterationsDone:1,avgIterationDuration:180,raidMetrics:{parties:[{players:[healer,receiver]}]}};
+ const x=extractPolicyProbe(result);assert.equal(x.effectiveHealing,300);assert.equal(x.skills[1].casts,0);assert.equal(x.totalManaSpent,600);
+ const both={...result,raidMetrics:{parties:[{players:[{...healer,actions:[...healer.actions,{id:{spellId:25314},targets:[{unitIndex:1,manualCasts:2,healing:1000,castTimeMs:5000}]}],resources:[...healer.resources,{id:{spellId:25314},type:"ResourceTypeMana",gain:-500,actualGain:-500}]},{...receiver,resources:[...receiver.resources,{id:{spellId:25314},type:"ResourceTypeHealth",gain:1000,actualGain:400}]}]}]}};
+ const y=extractPolicyProbe(both);assert.equal(y.effectiveHealing,700);assert.equal(y.totalManaSpent,1100);assert.equal(y.casts,5);
+ const validate=new Function(section("function validHealerProbeResources(","function validatedHealerCastProbe(")+section("function validatedHealerPolicyProbe(","let healerPolicyProbePromise=")+";return validatedHealerPolicyProbe;")();
+ const row={...y,spec:"spec-13",policy:"55-85",plannedDuration:180};
+ const failed=[{spec:"spec-13",policy:"70-90"},{spec:"spec-14",policy:"55-85"},{spec:"spec-14",policy:"70-90"}].map(z=>({...z,plannedDuration:180,reason:"missing"}));
+ const data={format:"tomb-healer-policy-probe/1",commit:"p",build:"b",rows:[row],failed};
+ assert.equal(validate(data,"p","b"),data);assert.equal(validate({...data,rows:[{...row,effectiveHealing:701}]},"p","b"),null);
+ console.log("PASS: native health threshold APL and non-duplicated resource totals");
+}
