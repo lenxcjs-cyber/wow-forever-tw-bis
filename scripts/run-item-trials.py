@@ -864,12 +864,12 @@ def enchant_subtype_matches(record,pos,item_metadata):
     if kind==3:return False
     return weapon not in (5,7) and (hand in (1,2,4) if pos==14 else hand in (2,3))
 
-def observed_enchant_plans(request,sid,sources,metadata,coverage,limit=3):
+def observed_enchant_plans(request,sid,sources,metadata,coverage,limit=3,slot_limit=1):
     """Sample up to three observed effects on ONE item and physical slot.
     All candidates share the exact unenchanted control. Never infer universal
     applicability or current Taiwan acquisition from an upstream observation.
     """
-    if sid in mod.HEALERS or coverage is None or type(limit) is not int or not 1<=limit<=3:return []
+    if sid in mod.HEALERS or coverage is None or type(limit) is not int or not 1<=limit<=3 or type(slot_limit) is not int or not 1<=slot_limit<=2:return []
     p=sets.player(request);gear=p.get("equipment",{}).get("items",[])
     if len(gear)!=17 or controlled_weapon_swap_items(p,metadata)!=[]:return []
     known=metadata.get("enchants",{});records=metadata.get("enchantRecords")
@@ -906,15 +906,16 @@ def observed_enchant_plans(request,sid,sources,metadata,coverage,limit=3):
             group=groups.setdefault((pos,ident),{})
             group[e]=min(file,group.get(e,file))
     if not groups:return []
-    pos,ident=min(groups,key=lambda key:(-min(limit,len(groups[key])),bool(gear[key[0]].get("enchant")),key))
-    group=groups[(pos,ident)]
-    ids=sorted(group)[:limit]
     jobs=[]
-    for e in ids:
-        a,b=copy.deepcopy(request),copy.deepcopy(request)
-        ga=sets.player(a)["equipment"]["items"];gb=sets.player(b)["equipment"]["items"]
-        ga[pos].pop("enchant",None);gb[pos]["enchant"]=e
-        jobs.append(({"spec":sid,"position":pos,"itemId":ident,"enchantId":e,"observedRequestFile":group[e],"sampledEnchantIds":ids,"observedCandidateCount":len(group),"metadataMatched":records is not None,"acquisitionVerified":False,"researchOnly":True},a,b))
+    ranked=sorted(groups,key=lambda key:(-min(limit,len(groups[key])),bool(gear[key[0]].get("enchant")),key))[:slot_limit]
+    for pos,ident in ranked:
+        group=groups[(pos,ident)]
+        ids=sorted(group)[:limit]
+        for e in ids:
+            a,b=copy.deepcopy(request),copy.deepcopy(request)
+            ga=sets.player(a)["equipment"]["items"];gb=sets.player(b)["equipment"]["items"]
+            ga[pos].pop("enchant",None);gb[pos]["enchant"]=e
+            jobs.append(({"spec":sid,"position":pos,"itemId":ident,"enchantId":e,"observedRequestFile":group[e],"sampledEnchantIds":ids,"observedCandidateCount":len(group),"metadataMatched":records is not None,"acquisitionVerified":False,"researchOnly":True},a,b))
     return jobs
 
 def observed_enchant_plan(request,sid,sources,metadata,coverage):
@@ -936,6 +937,34 @@ def resolve_observed_enchants(rows):
     critical={2:1.96,3:2.40,4:2.64}[len(arms)]
     winners=[i for i in arms if all(measured_winner({"spec":sid,"admittedPair":True,"baseId":j,"itemId":i,"control":arms[j],"variant":arms[i]},critical)==(i,j) for j in arms if j!=i)]
     return winners[0] if len(winners)==1 else None
+
+def joint_observed_enchant_plan(request,sid,profile,file,rows,metadata,coverage):
+    """Re-simulate two individually resolved slots on the exact same draft.
+    Never add local deltas. Rebuild the candidate sample from trusted requests
+    before calling this helper; reject metadata-unmatched legacy observations.
+    """
+    if profile not in ("theory","budget") or sid in mod.HEALERS or coverage is None:return None
+    p=sets.player(request);gear=p.get("equipment",{}).get("items",[])
+    if len(gear)!=17 or controlled_weapon_swap_items(p,metadata)!=[]:return None
+    groups={}
+    for r in rows:
+        if not isinstance(r,dict) or r.get("spec")!=sid or r.get("profile")!=profile or r.get("sourceRequestFile")!=file or r.get("metadataMatched") is not True or r.get("researchOnly") is not True or r.get("acquisitionVerified") is not False:return None
+        pos=r.get("position")
+        if type(pos) is not int or not 0<=pos<17 or gear[pos].get("id")!=r.get("itemId"):return None
+        groups.setdefault(pos,[]).append(r)
+    if len(groups)!=2:return None
+    changes=[]
+    for pos,group in sorted(groups.items()):
+        winner=resolve_observed_enchants(group)
+        if winner is None or winner<=0:return None
+        chosen=next(r for r in group if r["enchantId"]==winner)
+        if any(r.get("sampleWinnerEnchantId")!=winner for r in group):return None
+        changes.append({"position":pos,"itemId":chosen["itemId"],"enchantId":winner,"observedRequestFile":chosen["observedRequestFile"]})
+    a,b=copy.deepcopy(request),copy.deepcopy(request)
+    ga=sets.player(a)["equipment"]["items"];gb=sets.player(b)["equipment"]["items"]
+    for c in changes:
+        pos=c["position"];ga[pos].pop("enchant",None);gb[pos]["enchant"]=c["enchantId"]
+    return {"spec":sid,"profile":profile,"sourceRequestFile":file,"changes":changes,"acquisitionVerified":False,"researchOnly":True,"status":"pending"},a,b
 
 def run(cli,root,site):
     site=Path(site).resolve();root=Path(root).resolve();cli=Path(cli).resolve()
@@ -1011,10 +1040,10 @@ def run(cli,root,site):
     # Round-robin specs within the shared time budget.
     jobs=round_robin_jobs(jobs)
     print("Item trial planning:",json.dumps(planning,ensure_ascii=False),flush=True)
-    rows=[];combos=[];seeds=[];budget_seeds=[];budget_blockers=[];enchant_rows=[];combo_planned=0;start=time.monotonic();control_cache={};cache_hits=0
+    rows=[];combos=[];seeds=[];budget_seeds=[];budget_blockers=[];enchant_rows=[];joint_enchant_rows=[];combo_planned=0;start=time.monotonic();control_cache={};cache_hits=0
     def save(finished):
         out=site/"item-trials.json";temp=out.with_suffix(".tmp")
-        temp.write_text(json.dumps({"format":"tomb-item-trials/1","commit":mod.COMMIT,"build":build,"finished":finished,"planned":len(jobs),"unattempted":len(jobs)-len(rows),"phaseDeadlinesSeconds":PHASE_DEADLINES,"planning":planning,"trials":rows,"combinationPlanned":combo_planned,"combinations":combos,"admittedSeeds":seeds,"budgetSeeds":budget_seeds,"budgetBlockers":budget_blockers,"enchantResearch":enchant_rows},ensure_ascii=False,allow_nan=False),encoding="utf-8");temp.replace(out)
+        temp.write_text(json.dumps({"format":"tomb-item-trials/1","commit":mod.COMMIT,"build":build,"finished":finished,"planned":len(jobs),"unattempted":len(jobs)-len(rows),"phaseDeadlinesSeconds":PHASE_DEADLINES,"planning":planning,"trials":rows,"combinationPlanned":combo_planned,"combinations":combos,"admittedSeeds":seeds,"budgetSeeds":budget_seeds,"budgetBlockers":budget_blockers,"enchantResearch":enchant_rows,"jointEnchantResearch":joint_enchant_rows},ensure_ascii=False,allow_nan=False),encoding="utf-8");temp.replace(out)
     def measure(req,sid,variant):
         with tempfile.TemporaryDirectory() as tmp:
             f=Path(tmp)/"request.json";f.write_text(json.dumps(req),encoding="utf-8")
@@ -1170,14 +1199,15 @@ def run(cli,root,site):
         save(len(rows)==len(jobs))
     # Optional research uses the remaining workflow allowance, never steals
     # the reserved complete-layout comparison phases.
-    deadline=PHASE_DEADLINES["direct"]+120
-    enchant_jobs=[]
+    deadline=PHASE_DEADLINES["direct"]+90
+    enchant_jobs=[];enchant_drafts={}
     for profile,drafts in (("theory",seeds),("budget",budget_seeds)):
         for draft in drafts:
             file=draft["sourceRequestFile"];sid=draft["spec"]
             pair=seed_comparison_requests(source_requests[file],draft,allow_identical=True)
             if pair is None:continue
-            for row,a,b in observed_enchant_plans(pair[1],sid,source_requests,metadata,coverage):
+            enchant_drafts[(sid,profile,file)]=pair[1]
+            for row,a,b in observed_enchant_plans(pair[1],sid,source_requests,metadata,coverage,slot_limit=2):
                 row.update(profile=profile,sourceRequestFile=file,status="pending")
                 enchant_rows.append(row);enchant_jobs.append((row,a,b))
     save(len(rows)==len(jobs))
@@ -1192,11 +1222,32 @@ def run(cli,root,site):
             row["status"]="failed";row["error"]=mod.failure_kind(e)
         save(len(rows)==len(jobs))
     enchant_groups={}
-    for row in enchant_rows:enchant_groups.setdefault((row["spec"],row["profile"]),[]).append(row)
+    for row in enchant_rows:enchant_groups.setdefault((row["spec"],row["profile"],row["sourceRequestFile"],row["position"]),[]).append(row)
     for group in enchant_groups.values():
         winner=resolve_observed_enchants(group)
         for row in group:row["sampleWinnerEnchantId"]=winner
     save(len(rows)==len(jobs))
+    # A separate final 30-second allowance, plus unused earlier time,
+    # measures the combined configuration; individual gains are not summed.
+    deadline=PHASE_DEADLINES["direct"]+120
+    joint_jobs=[]
+    for (sid,profile,file),request in enchant_drafts.items():
+        selected=[r for r in enchant_rows if (r["spec"],r["profile"],r["sourceRequestFile"])==(sid,profile,file)]
+        plan=joint_observed_enchant_plan(request,sid,profile,file,selected,metadata,coverage)
+        if plan is not None:
+            joint_enchant_rows.append(plan[0]);joint_jobs.append(plan)
+    save(len(rows)==len(jobs))
+    for row,a,b in round_robin_jobs(joint_jobs):
+        if time.monotonic()-start>=deadline:break
+        try:
+            row["control"]=measure_reused(a,row["spec"],False)
+            row["variant"]=measure_reused(b,row["spec"],True)
+            if row["control"]["iterations"]!=row["variant"]["iterations"] or any(abs(row[k]["duration"]-180)>1e-6 for k in ("control","variant")):raise ValueError("Incomparable encounter")
+            row["status"]="measured"
+            row["jointWinner"]=measured_winner({**row,"admittedPair":True,"baseId":0,"itemId":1})
+        except (OSError,ValueError,TypeError,KeyError,mod.subprocess.SubprocessError) as e:
+            row["status"]="failed";row["error"]=mod.failure_kind(e)
+        save(len(rows)==len(jobs))
     print("Budget draft comparison results:",json.dumps({"drafts":len(budget_seeds),"measured":sum(d["comparisonStatus"]=="measured" for d in budget_seeds)}),flush=True)
     print("Admitted seed comparison results:",json.dumps({"planned":seed_planned,"attempted":seed_attempted,"successful":seed_success}),flush=True)
     print("Admitted seed coverage:",json.dumps([{"spec":x["spec"],"admitted":x["admitted"],"occupied":x["occupied"],"unresolvedSwapIds":x["unresolvedSwapIds"],"researchGapSlots":sum(bool(y["researchAlternatives"]) for y in x["slots"])} for x in seeds]),flush=True)
