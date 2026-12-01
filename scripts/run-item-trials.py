@@ -348,7 +348,7 @@ def cached_measure(cache, measure, req, sid, variant):
     cache[key]=copy.deepcopy(result)
     return result,False
 
-def measured_winner(row):
+def measured_winner(row,critical=1.96):
     """Only select a local winner beyond conservative sampling uncertainty."""
     if row.get("error") or row.get("admittedPair") is not True:return None
     a,b=row.get("control",{}),row.get("variant",{})
@@ -365,7 +365,8 @@ def measured_winner(row):
     if not all(mod.finite(z) and abs(z-180)<=1e-6 for z in (a.get("duration"),b.get("duration"))):return None
     values=[x.get(metric),y.get(metric),x.get(metric+"Stdev"),y.get(metric+"Stdev")]
     if not all(mod.finite(z) and z>=0 for z in values):return None
-    delta=values[1]-values[0];bound=1.96*(values[2]+values[3])/math.sqrt(n)
+    if not mod.finite(critical) or critical<1.96:return None
+    delta=values[1]-values[0];bound=critical*(values[2]+values[3])/math.sqrt(n)
     if abs(delta)<=max(1e-8,bound):return None
     win,lose=(y,x) if delta>0 else (x,y)
     if metric=="tps":
@@ -931,7 +932,9 @@ def resolve_observed_enchants(rows):
     keys=("spec","profile","position","itemId","sourceRequestFile","sampledEnchantIds")
     if any(r.get("status")!="measured" or r.get("error") or r.get("control")!=first.get("control") or any(r.get(k)!=first.get(k) for k in keys) for r in rows):return None
     arms={0:first["control"],**{r["enchantId"]:r["variant"] for r in rows}}
-    winners=[i for i in arms if all(measured_winner({"spec":sid,"admittedPair":True,"baseId":j,"itemId":i,"control":arms[j],"variant":arms[i]})==(i,j) for j in arms if j!=i)]
+    # Conservative family-wise threshold for 2–4 arms (same rounded quantiles as UI).
+    critical={2:1.96,3:2.40,4:2.64}[len(arms)]
+    winners=[i for i in arms if all(measured_winner({"spec":sid,"admittedPair":True,"baseId":j,"itemId":i,"control":arms[j],"variant":arms[i]},critical)==(i,j) for j in arms if j!=i)]
     return winners[0] if len(winners)==1 else None
 
 def run(cli,root,site):
