@@ -4005,3 +4005,45 @@ console.log("PASS: observed pinned quest source remains conservative about phase
  assert.deepEqual(plan.variant.items[14],{id:101});
  console.log("PASS: priest weapon enchants distinguish staff, one-hand, held offhand and wand");
 }
+
+{
+ const {priestReplacementEnchantPlans,priestEnchantSampleWinner,priestCombinedEnchantPlan,verifiedCombinedEnchantTrial}=require("../scripts/healer-cast-probe.cjs");
+ const pin="3b9c125a9b1387cd53ce2bb12969e0c6b54b813e";
+ const original={items:Array.from({length:17},(_,i)=>({id:i+1}))};
+ const plan={candidateIds:original.items.map(x=>x.id),commonStrippedPositions:[0,14,15],variant:structuredClone(original)};
+ for(const [pos,id] of [[0,101],[14,115],[15,0]]){plan.candidateIds[pos]=id;plan.variant.items[pos]=id?{id}:{};}
+ const rec=(type,name)=>({type,name,extraTypes:[],classes:[5],enchantType:0,requiredProfession:0,phase:1,sourceCount:1});
+ const items=Object.fromEntries([...original.items,...plan.variant.items].filter(x=>x.id).map(x=>[x.id,[1,0,0,0,0,60]]));items[115]=[13,4,8,0,0,60];
+ const meta={metadataVersion:2,items,enchants:{"101":true,"102":true,"201":true},enchantRecords:{"101":[rec(1,"Healing Power")],"102":[rec(1,"Intellect")],"201":[rec(13,"Healing Power")]},setIds:Object.fromEntries(Object.keys(items).map(x=>[x,0])),baselineItems:Object.fromEntries(Object.keys(items).map(x=>[x,[0,0,0,""]]))};
+ const coverage={commit:pin,enchants:new Set(),items:new Set(),sets:{}};
+ const a=priestReplacementEnchantPlans(plan,original,meta,coverage,"armor"),w=priestReplacementEnchantPlans(plan,original,meta,coverage,"weapon");
+ assert.deepEqual(a.map(x=>x.enchant.enchantId),[101,102]);
+ assert.deepEqual(w.map(x=>x.enchant.enchantId),[201]);
+ const arm={duration:180,dtps:20,effectiveHealing:3500,overhealing:100,totalManaSpent:500,actualManaGained:100,netManaUsed:400,secondsOom:0,casts:20,healing:3600};
+ const row={pairs:[1,2,3].map(seed=>({seed,variant:{...arm}}))};
+ const sample=(p,patch={})=>({status:"measured",enchant:p.enchant,controlEffectCoverage:p.controlEffectCoverage,candidateEffectCoverage:p.candidateEffectCoverage,pairs:[1,2,3].map(seed=>({seed,control:{...arm},variant:{...arm,...patch}}))});
+ const aa=[sample(a[0],{effectiveHealing:3600,netManaUsed:390}),sample(a[1],{effectiveHealing:3550,netManaUsed:395})],ww=[sample(w[0],{effectiveHealing:3500,netManaUsed:380})];
+ assert.equal(priestEnchantSampleWinner(row,aa,a),101);
+ assert.equal(priestEnchantSampleWinner(row,ww,w),201);
+ assert.equal(priestEnchantSampleWinner(row,aa.slice(0,1),a),null);
+ assert.equal(priestEnchantSampleWinner(row,[aa[0],aa[0]],a),null);
+ assert.equal(priestEnchantSampleWinner(row,[aa[0],{...aa[1],status:"failed"}],a),null);
+ assert.equal(priestEnchantSampleWinner(row,[aa[0],sample(a[1],{effectiveHealing:3700,netManaUsed:410})],a),null);
+ assert.equal(priestEnchantSampleWinner(row,[sample(a[0]),sample(a[1])],a),null);
+ assert.equal(priestEnchantSampleWinner(row,[{...aa[0],pairs:aa[0].pairs.map((p,i)=>i===2?{...p,variant:{...p.variant,effectiveHealing:3400}}:p)},aa[1]],a),null);
+ assert.equal(priestEnchantSampleWinner(row,[aa[0],{...aa[1],pairs:aa[1].pairs.map(p=>({...p,control:{...p.control,netManaUsed:401}}))}],a),null);
+ const joint=priestCombinedEnchantPlan(plan,original,meta,coverage,101,201);
+ assert.deepEqual(joint.enchants.map(e=>[e.position,e.enchantId]),[[0,101],[14,201]]);
+ assert.deepEqual(joint.control,plan.variant);
+ assert.deepEqual(joint.variant.items[0],{id:101,enchant:101});
+ assert.deepEqual(joint.variant.items[14],{id:115,enchant:201});
+ assert.deepEqual(joint.variant.items[15],{});
+ assert.deepEqual(plan.variant.items[0],{id:101});
+ assert.equal(priestCombinedEnchantPlan(plan,original,meta,coverage,999,201),null);
+ assert.equal(priestCombinedEnchantPlan(plan,original,meta,{...coverage,items:new Set([101])},101,201),null);
+ const t={...sample(a[0],{effectiveHealing:3660,netManaUsed:370}),enchants:joint.enchants,controlEffectCoverage:joint.controlEffectCoverage,candidateEffectCoverage:joint.candidateEffectCoverage};
+ assert.equal(verifiedCombinedEnchantTrial(row,t,joint),true);
+ assert.equal(verifiedCombinedEnchantTrial(row,{...t,enchants:[...t.enchants].reverse()},joint),false);
+ assert.equal(verifiedCombinedEnchantTrial(row,{...t,pairs:t.pairs.slice(1)},joint),false);
+ console.log("PASS: complete priest enchant sample dominance and independent combined layout evidence");
+}
