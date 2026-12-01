@@ -1645,10 +1645,21 @@ function nativeItemTrialView(parent,id){
   }
   if(Array.isArray(data.enchantResearch)){
    const section=node("details");section.append(node("summary","完整配裝附魔原生研究"));
-   section.append(node("p","固定版成功角色請求內，同專精、同角色條件、同物品及同部位曾使用的附魔；只比較無附魔與該效果，不代表已核對台服取得、材料、最佳附魔或全身最佳化。","gt-stat-warning"));
+   section.append(node("p","固定版成功角色請求內，同專精、同角色條件、同物品及同部位曾使用的附魔；每套抽樣同欄位最多三種效果，對照無附魔。不代表已核對台服取得、材料、最佳附魔或全身最佳化。","gt-stat-warning"));
    const slots=["頭部","頸部","肩部","背部","胸部","手腕","手部","腰部","腿部","腳部","戒指1","戒指2","飾品1","飾品2","主手","副手","遠程／聖物"];
    const trials=data.enchantResearch.filter(r=>r?.spec===id&&r.researchOnly===true&&r.acquisitionVerified===false&&["theory","budget"].includes(r.profile)&&Number.isSafeInteger(r.position)&&r.position>=0&&r.position<17&&[r.itemId,r.enchantId].every(v=>Number.isSafeInteger(v)&&v>0));
    if(!trials.length)section.append(node("p","沒有符合此配裝的已觀察附魔候選，或尚未生成研究資料。","gt-muted"));
+   for(const profile of ["theory","budget"]){
+    const group=trials.filter(r=>r.profile===profile),first=group[0],ids=first?.sampledEnchantIds;
+    if(!first||!Array.isArray(ids)||!ids.length||ids.length>3||ids.some(i=>!Number.isSafeInteger(i)||i<=0)||new Set(ids).size!==ids.length)continue;
+    const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+    const complete=group.length===ids.length&&new Set(group.map(r=>r.enchantId)).size===ids.length&&group.every(r=>ids.includes(r.enchantId)&&same(r.sampledEnchantIds,ids)&&r.position===first.position&&r.itemId===first.itemId&&r.sourceRequestFile===first.sourceRequestFile&&r.status==="measured"&&!r.error&&same(r.control,first.control));
+    const count=Number.isSafeInteger(first.observedCandidateCount)&&first.observedCandidateCount>=ids.length?first.observedCandidateCount:ids.length;
+    const win=first.sampleWinnerEnchantId;
+    const valid=complete&&[0,...ids].includes(win)&&group.every(r=>r.sampleWinnerEnchantId===win&&["control","variant"].every(k=>Array.isArray(r[k]?.missingEffectItemIds)&&r[k].missingEffectItemIds.length===0&&Array.isArray(r[k]?.missingEffectEnchantIds)&&r[k].missingEffectEnchantIds.length===0&&Array.isArray(r[k]?.missingSetThresholds)&&r[k].missingSetThresholds.length===0));
+    const title=profile==="budget"?"平民":"理論";
+    section.append(node("p",title+"｜抽樣 "+ids.length+"／"+count+" 種觀察候選；完成 "+group.filter(r=>r.status==="measured"&&!r.error).length+"／"+ids.length+"。"+(valid?"樣本勝出："+(win===0?"無附魔":"引擎效果 ID "+win):"尚無完整且明確勝出結果。")+" 台服取得資格未核，不代表最佳附魔。",valid?"gt-muted":"gt-stat-warning"));
+   }
    for(const r of trials){
     const label=(r.profile==="budget"?"平民":"理論")+"｜"+slots[r.position]+"｜物品 "+r.itemId+"｜引擎附魔效果 ID "+r.enchantId;
     section.append(node("p",label));
