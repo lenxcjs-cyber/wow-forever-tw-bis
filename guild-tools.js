@@ -2612,6 +2612,32 @@ function compareHealerJointProfiles(theory,budget){
  return {deltas:Object.fromEntries(keys.map(k=>[k,theory.pairs.reduce((sum,p,i)=>sum+p.variant[k]-budget.pairs[i].variant[k],0)/3])),fullyAdmitted:theory.plan.allOccupiedSlotsAdmitted===true&&budget.plan.allOccupiedSlotsAdmitted===true};
 }
 // Compare optimised layouts only over the same successfully measured strategy set.
+function validatedJointAblations(row,commit,build){
+ const trials=row?.ablationTrials,plan=row?.plan;
+ if(trials===undefined)return [];
+ if(!Array.isArray(trials)||trials.length>3||!Array.isArray(plan?.components)||!Array.isArray(plan.candidateIds)||!Array.isArray(plan.referenceIds)||!Array.isArray(plan.commonStrippedPositions)||!Array.isArray(row.pairs)||row.pairs.length!==3)return null;
+ const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b),seen=new Set(),layouts=new Set(),metrics=["duration","dtps","effectiveHealing","overhealing","totalManaSpent","actualManaGained","netManaUsed","secondsOom","casts","healing"];
+ const near=(a,b)=>Number.isFinite(a)&&Number.isFinite(b)&&Math.abs(a-b)<=1e-6*Math.max(1,Math.abs(a),Math.abs(b));
+ const priority={set:0,weapon:1,Trinket:2,Finger:3,slot:4};
+ let last=-1;
+ const ordered=plan.components.map((c,index)=>({c,index})).sort((a,b)=>priority[a.c.kind]-priority[b.c.kind]||a.index-b.index).map(x=>x.index);
+ for(const t of trials){
+  const a=t?.ablation,c=plan.components[a?.index],order=ordered.indexOf(a?.index);
+  if(!c||!Number.isInteger(a.index)||seen.has(a.index)||order<=last||a.kind!==c.kind||!same(a.revertedPositions,[...c.positions].sort((a,b)=>a-b))||!["measured","failed"].includes(t.status))return null;
+  seen.add(a.index);last=order;
+  const expected=[...plan.candidateIds];for(const pos of c.positions)expected[pos]=plan.referenceIds[pos];
+  const key=expected.join(":");
+  if(!same(a.candidateIds,expected)||same(expected,plan.candidateIds)||layouts.has(key)||new Set(expected.filter(Boolean)).size!==expected.filter(Boolean).length||expected.some((id,i)=>!id&&i!==15&&i!==16))return null;
+  layouts.add(key);
+  if(t.status==="failed"){if(typeof t.reason!=="string"||!t.reason||t.pairs)return null;continue;}
+  if(!Array.isArray(t.pairs)||t.pairs.length!==3||!t.pairs.every((p,i)=>p?.seed===i+1&&row.pairs[i].seed===p.seed&&metrics.every(k=>near(p.control?.[k],row.pairs[i].control?.[k]))&&["control","variant"].every(arm=>{
+   const r={...p[arm],spec:row.spec,policy:"70-90",plannedDuration:180};
+   const failed=["spec-13","spec-14"].flatMap(spec=>["55-85","70-90"].map(policy=>({spec,policy,plannedDuration:180,reason:"not part of validation"}))).filter(z=>z.spec!==row.spec||z.policy!=="70-90");
+   return !!validatedHealerPolicyProbe({format:"tomb-healer-policy-probe/1",commit,build,rows:[r],failed},commit,build);
+  })))return null;
+ }
+ return trials;
+}
 function compareHealerJointOptimized(theory,budget,commit,build){
  const baseline=compareHealerJointProfiles(theory,budget);
  if(!baseline||theory.policy!=="70-90"||budget.policy!==theory.policy||theory.plannedDuration!==180||budget.plannedDuration!==180)return null;
@@ -2682,6 +2708,22 @@ function healerJointProbeView(parent,id){
      const labels={"no-use":"不使用","first-only":"僅第一件即用","second-only":"僅第二件","first-then-second":"第一件優先","second-then-first":"第二件優先","mana-70":"自身法力≤70%","health-70":"目標生命≤70%"};
      d.append(node("p","已驗證策略 "+ranked.options.length+"/7；"+(ranked.options.length>1?"本配裝已測最佳："+labels[ranked.best.strategy]+"｜有效治療／秒 "+(ranked.best.effectiveHealing/180).toFixed(2):"只有無使用基準，尚無飾品策略排名"),ranked.complete?"gt-muted":"gt-stat-warning"));
      d.append(node("p","依有效治療、缺魔秒數、法力淨消耗排序；"+(ranked.complete?"七種指定策略已覆蓋":"策略尚未全數測得")+"，不代表全局BiS或最佳施放時機。","gt-muted"));
+    }
+    if(x.ablationTrials!==undefined){
+     const trials=validatedJointAblations(x,combatPresetCommit,"1.60.1.71139");
+     if(!trials)d.append(node("p","局部替代配裝資料未通過核對，保留原聯合配裝結果。","gt-stat-warning"));
+     else{
+      d.append(node("p","局部搜尋｜撤回單一組件替換，最多三組，固定無主動飾品使用；恢復預設物品未必符合取得資格。","gt-stat-warning"));
+      for(const t of trials){
+       const label=t.ablation.revertedPositions.map(i=>names[i]).join("、");
+       if(t.status==="failed"){d.append(node("p",label+"：未完成｜"+t.reason,"gt-stat-warning"));continue;}
+       const avg=(pairs,k)=>pairs.reduce((n,p)=>n+p.variant[k],0)/3;
+       const h=avg(t.pairs,"effectiveHealing")-avg(x.pairs,"effectiveHealing"),oom=avg(t.pairs,"secondsOom")-avg(x.pairs,"secondsOom"),mana=avg(t.pairs,"netManaUsed")-avg(x.pairs,"netManaUsed");
+       d.append(node("p","恢復 "+label+"｜相對目前草案：有效治療／秒 "+(h/180).toFixed(2)+"、缺魔秒數 "+oom.toFixed(2)+"、法力淨消耗 "+mana.toFixed(2),h>0||h===0&&(oom<0||oom===0&&mana<0)?"gt-stat-warning":"gt-muted"));
+      }
+      if(!trials.length)d.append(node("p","無可測的合法單組替代配置。","gt-muted"));
+      d.append(node("p","局部替代為研究證據，不會自動取代正式配裝或已驗證的飾品策略。","gt-muted"));
+     }
     }
    }else d.append(node("p","未完成聯合模擬｜"+(data.failed.find(x=>x.spec===id&&x.profile===p.profile)?.reason||"未知"),"gt-stat-warning"));
    c.append(d);
