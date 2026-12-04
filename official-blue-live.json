@@ -2,6 +2,31 @@
   "format": 1,
   "posts": [
     {
+      "identity": "us:2403040:18",
+      "key": "official-us:2403040:18",
+      "date": "2026-12-04",
+      "publishedAt": "2026-12-04T00:06:30.650Z",
+      "updatedAt": "2026-12-04T00:06:30.650Z",
+      "title": "官方新公告（繁中翻譯待處理）",
+      "author": "Kaivax",
+      "url": "https://us.forums.blizzard.com/en/wow/t/2403040/18",
+      "region": "US",
+      "translationStatus": "pending",
+      "sections": [
+        {
+          "category": "官方公告",
+          "title": "官方已發布",
+          "body": "已偵測到暴雪公告；繁中重點尚未完成，請先閱讀官方原文。"
+        }
+      ],
+      "revision": false,
+      "classMentions": [
+        "paladin",
+        "rogue",
+        "warlock"
+      ]
+    },
+    {
       "identity": "eu:647931:1",
       "key": "official-eu:647931:1",
       "date": "2026-12-03",
@@ -81,12 +106,13 @@
     "us:2426335:4": "89308b06426c142df6ce8ff46b5652ca4121535f7e59dbdd71987b713315dd92",
     "us:2403040:17": "6f6dc87b5646bef6c995ba7c244b1164a0b84fc09cce4fdf3a63a1108c3cf975",
     "us:2437758:1": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-    "eu:647931:1": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    "eu:647931:1": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "us:2403040:18": "22b4b1310902b91a0f5f2e42da8121e07198fb61589798fe3376b160b1c0f2c6"
   },
   "topics": {},
-  "lastPublished": "2026-12-03T19:59:53.951437+00:00",
+  "lastPublished": "2026-12-04T10:15:05.135770+00:00",
   "lastCheck": {
-    "at": "2026-12-03T19:59:53.951330+00:00",
+    "at": "2026-12-04T10:15:05.135675+00:00",
     "status": "ok",
     "regions": {
       "us": {
@@ -94,8 +120,8 @@
         "read": 17
       },
       "eu": {
-        "attempted": 6,
-        "read": 6
+        "attempted": 7,
+        "read": 7
       }
     }
   }
