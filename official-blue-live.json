@@ -2,6 +2,34 @@
   "format": 1,
   "posts": [
     {
+      "identity": "eu:648194:1",
+      "key": "official-eu:648194:1",
+      "date": "2026-12-04",
+      "publishedAt": "2026-12-04T19:37:03.390Z",
+      "updatedAt": "2026-12-04T21:11:31.285Z",
+      "title": "官方新公告（繁中翻譯待處理）",
+      "author": "Kaivax",
+      "url": "https://eu.forums.blizzard.com/en/wow/t/648194/1",
+      "region": "EU",
+      "translationStatus": "pending",
+      "sections": [
+        {
+          "category": "官方公告",
+          "title": "官方已發布",
+          "body": "已偵測到暴雪公告；繁中重點尚未完成，請先閱讀官方原文。"
+        }
+      ],
+      "revision": false,
+      "classMentions": [
+        "paladin",
+        "hunter",
+        "rogue",
+        "priest",
+        "shaman",
+        "druid"
+      ]
+    },
+    {
       "identity": "us:2403040:18",
       "key": "official-us:2403040:18",
       "date": "2026-12-04",
@@ -107,12 +135,13 @@
     "us:2403040:17": "6f6dc87b5646bef6c995ba7c244b1164a0b84fc09cce4fdf3a63a1108c3cf975",
     "us:2437758:1": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "eu:647931:1": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-    "us:2403040:18": "22b4b1310902b91a0f5f2e42da8121e07198fb61589798fe3376b160b1c0f2c6"
+    "us:2403040:18": "22b4b1310902b91a0f5f2e42da8121e07198fb61589798fe3376b160b1c0f2c6",
+    "eu:648194:1": "84c5a68760fdd7dae2709dcb1cc05e036802e128cb2f03d044016d74e480ac5a"
   },
   "topics": {},
-  "lastPublished": "2026-12-04T10:15:05.135770+00:00",
+  "lastPublished": "2026-12-05T01:52:53.400292+00:00",
   "lastCheck": {
-    "at": "2026-12-04T19:13:33.620652+00:00",
+    "at": "2026-12-05T01:52:53.400181+00:00",
     "status": "ok",
     "regions": {
       "us": {
