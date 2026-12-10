@@ -2,6 +2,48 @@
   "format": 1,
   "posts": [
     {
+      "identity": "eu:649853:1",
+      "key": "official-eu:649853:1",
+      "date": "2026-12-10",
+      "publishedAt": "2026-12-10T19:10:48.877Z",
+      "updatedAt": "2026-12-10T19:10:48.877Z",
+      "title": "官方新公告（繁中翻譯待處理）",
+      "author": "Kaivax",
+      "url": "https://eu.forums.blizzard.com/en/wow/t/649853/1",
+      "region": "EU",
+      "translationStatus": "pending",
+      "sections": [
+        {
+          "category": "官方公告",
+          "title": "官方已發布",
+          "body": "已偵測到暴雪公告；繁中重點尚未完成，請先閱讀官方原文。"
+        }
+      ],
+      "revision": false,
+      "classMentions": []
+    },
+    {
+      "identity": "us:2446059:1",
+      "key": "official-us:2446059:1",
+      "date": "2026-12-10",
+      "publishedAt": "2026-12-10T19:08:37.833Z",
+      "updatedAt": "2026-12-10T19:08:37.833Z",
+      "title": "官方新公告（繁中翻譯待處理）",
+      "author": "Kaivax",
+      "url": "https://us.forums.blizzard.com/en/wow/t/2446059/1",
+      "region": "US",
+      "translationStatus": "pending",
+      "sections": [
+        {
+          "category": "官方公告",
+          "title": "官方已發布",
+          "body": "已偵測到暴雪公告；繁中重點尚未完成，請先閱讀官方原文。"
+        }
+      ],
+      "revision": false,
+      "classMentions": []
+    },
+    {
       "identity": "eu:639885:1",
       "key": "official-eu:639885:1",
       "date": "2026-12-09",
@@ -422,12 +464,14 @@
     "eu:639885:19": "90891bcf115f3af24840aaa106a74299ecd3e54676610f6fbfd3582f7b5ad8fb",
     "eu:639885:20": "c1571f7d6b7d69938e46304124d876b90fa6b7ef9bbdcfa461b6bc91a5897cdd",
     "us:2403040:22": "a6ee3330e09129194766f0d76a553ed699e1b498bd79f4d0ca697c93e80613a7",
-    "eu:639885:21": "a6ee3330e09129194766f0d76a553ed699e1b498bd79f4d0ca697c93e80613a7"
+    "eu:639885:21": "a6ee3330e09129194766f0d76a553ed699e1b498bd79f4d0ca697c93e80613a7",
+    "us:2446059:1": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "eu:649853:1": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
   },
   "topics": {},
-  "lastPublished": "2026-12-10T05:36:10.485094+00:00",
+  "lastPublished": "2026-12-10T21:20:48.169581+00:00",
   "lastCheck": {
-    "at": "2026-12-10T05:36:10.484938+00:00",
+    "at": "2026-12-10T21:20:48.169419+00:00",
     "status": "ok",
     "regions": {
       "us": {
