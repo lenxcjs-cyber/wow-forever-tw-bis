@@ -2,6 +2,106 @@
   "format": 1,
   "posts": [
     {
+      "identity": "eu:639885:1",
+      "key": "official-eu:639885:1",
+      "date": "2026-12-11",
+      "publishedAt": "2026-11-06T02:35:12.860Z",
+      "updatedAt": "2026-12-11T02:14:26.590Z",
+      "title": "官方新公告（繁中翻譯待處理）",
+      "author": "Kaivax",
+      "url": "https://eu.forums.blizzard.com/en/wow/t/639885/1",
+      "region": "EU",
+      "translationStatus": "pending",
+      "sections": [
+        {
+          "category": "官方公告",
+          "title": "官方已發布",
+          "body": "已偵測到暴雪公告；繁中重點尚未完成，請先閱讀官方原文。"
+        }
+      ],
+      "revision": true,
+      "classMentions": [
+        "warrior",
+        "paladin",
+        "hunter",
+        "rogue",
+        "priest",
+        "shaman",
+        "mage",
+        "warlock",
+        "druid"
+      ]
+    },
+    {
+      "identity": "eu:639885:22",
+      "key": "official-eu:639885:22",
+      "date": "2026-12-11",
+      "publishedAt": "2026-12-11T02:13:57.958Z",
+      "updatedAt": "2026-12-11T02:13:57.958Z",
+      "title": "官方新公告（繁中翻譯待處理）",
+      "author": "Kaivax",
+      "url": "https://eu.forums.blizzard.com/en/wow/t/639885/22",
+      "region": "EU",
+      "translationStatus": "pending",
+      "sections": [
+        {
+          "category": "官方公告",
+          "title": "官方已發布",
+          "body": "已偵測到暴雪公告；繁中重點尚未完成，請先閱讀官方原文。"
+        }
+      ],
+      "revision": false,
+      "classMentions": [
+        "hunter"
+      ]
+    },
+    {
+      "identity": "us:2403040:23",
+      "key": "official-us:2403040:23",
+      "date": "2026-12-11",
+      "publishedAt": "2026-12-11T02:13:30.575Z",
+      "updatedAt": "2026-12-11T02:13:30.575Z",
+      "title": "官方新公告（繁中翻譯待處理）",
+      "author": "Kaivax",
+      "url": "https://us.forums.blizzard.com/en/wow/t/2403040/23",
+      "region": "US",
+      "translationStatus": "pending",
+      "sections": [
+        {
+          "category": "官方公告",
+          "title": "官方已發布",
+          "body": "已偵測到暴雪公告；繁中重點尚未完成，請先閱讀官方原文。"
+        }
+      ],
+      "revision": false,
+      "classMentions": [
+        "hunter"
+      ]
+    },
+    {
+      "identity": "eu:649917:1",
+      "key": "official-eu:649917:1",
+      "date": "2026-12-10",
+      "publishedAt": "2026-12-10T23:24:11.423Z",
+      "updatedAt": "2026-12-10T23:29:16.358Z",
+      "title": "官方新公告（繁中翻譯待處理）",
+      "author": "Kaivax",
+      "url": "https://eu.forums.blizzard.com/en/wow/t/649917/1",
+      "region": "EU",
+      "translationStatus": "pending",
+      "sections": [
+        {
+          "category": "官方公告",
+          "title": "官方已發布",
+          "body": "已偵測到暴雪公告；繁中重點尚未完成，請先閱讀官方原文。"
+        }
+      ],
+      "revision": false,
+      "classMentions": [
+        "hunter"
+      ]
+    },
+    {
       "identity": "eu:649853:1",
       "key": "official-eu:649853:1",
       "date": "2026-12-10",
@@ -42,37 +142,6 @@
       ],
       "revision": false,
       "classMentions": []
-    },
-    {
-      "identity": "eu:639885:1",
-      "key": "official-eu:639885:1",
-      "date": "2026-12-09",
-      "publishedAt": "2026-11-06T02:35:12.860Z",
-      "updatedAt": "2026-12-09T22:40:23.860Z",
-      "title": "官方新公告（繁中翻譯待處理）",
-      "author": "Kaivax",
-      "url": "https://eu.forums.blizzard.com/en/wow/t/639885/1",
-      "region": "EU",
-      "translationStatus": "pending",
-      "sections": [
-        {
-          "category": "官方公告",
-          "title": "官方已發布",
-          "body": "已偵測到暴雪公告；繁中重點尚未完成，請先閱讀官方原文。"
-        }
-      ],
-      "revision": true,
-      "classMentions": [
-        "warrior",
-        "paladin",
-        "hunter",
-        "rogue",
-        "priest",
-        "shaman",
-        "mage",
-        "warlock",
-        "druid"
-      ]
     },
     {
       "identity": "eu:639885:21",
@@ -458,7 +527,7 @@
     "eu:648322:1": "b739466bfd1ebaf9accc5d040715dde843da844aefa9c83ddc43758633407c69",
     "us:2403040:20": "90891bcf115f3af24840aaa106a74299ecd3e54676610f6fbfd3582f7b5ad8fb",
     "us:2403040:21": "c1571f7d6b7d69938e46304124d876b90fa6b7ef9bbdcfa461b6bc91a5897cdd",
-    "eu:639885:1": "49d86d83c031b246069566c7f3dbc7ea9b152c9b32f1c1a55e563df0b99ff17d",
+    "eu:639885:1": "3ccc9cc6df38ae60a59af12bf362d299be4be52392a25ca8b6a6505b7f0d5fe2",
     "eu:639885:17": "22b4b1310902b91a0f5f2e42da8121e07198fb61589798fe3376b160b1c0f2c6",
     "eu:639885:18": "cbec2076067a816dbc7198536a819012824222c174be5766dd6983d805a54b32",
     "eu:639885:19": "90891bcf115f3af24840aaa106a74299ecd3e54676610f6fbfd3582f7b5ad8fb",
@@ -466,12 +535,15 @@
     "us:2403040:22": "a6ee3330e09129194766f0d76a553ed699e1b498bd79f4d0ca697c93e80613a7",
     "eu:639885:21": "a6ee3330e09129194766f0d76a553ed699e1b498bd79f4d0ca697c93e80613a7",
     "us:2446059:1": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-    "eu:649853:1": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    "eu:649853:1": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "us:2403040:23": "2ee894ee3e054cfb0ee29b7980d4a4e645d877e386dd3b73ee7387bb77143440",
+    "eu:639885:22": "2ee894ee3e054cfb0ee29b7980d4a4e645d877e386dd3b73ee7387bb77143440",
+    "eu:649917:1": "d2e80ffa216809df15cc7eb435c3969fb9d6c7c523ce81a279593bd9edaf1124"
   },
   "topics": {},
-  "lastPublished": "2026-12-10T21:20:48.169581+00:00",
+  "lastPublished": "2026-12-11T11:01:06.470954+00:00",
   "lastCheck": {
-    "at": "2026-12-10T21:20:48.169419+00:00",
+    "at": "2026-12-11T11:01:06.470760+00:00",
     "status": "ok",
     "regions": {
       "us": {
@@ -479,8 +551,8 @@
         "read": 17
       },
       "eu": {
-        "attempted": 10,
-        "read": 10
+        "attempted": 11,
+        "read": 11
       }
     }
   }
