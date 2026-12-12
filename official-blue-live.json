@@ -2,6 +2,54 @@
   "format": 1,
   "posts": [
     {
+      "identity": "eu:650314:2",
+      "key": "official-eu:650314:2",
+      "date": "2026-12-12",
+      "publishedAt": "2026-12-12T05:57:56.775Z",
+      "updatedAt": "2026-12-12T05:57:56.775Z",
+      "title": "官方新公告（繁中翻譯待處理）",
+      "author": "Kaivax",
+      "url": "https://eu.forums.blizzard.com/en/wow/t/650314/2",
+      "region": "EU",
+      "translationStatus": "pending",
+      "sections": [
+        {
+          "category": "官方公告",
+          "title": "官方已發布",
+          "body": "已偵測到暴雪公告；繁中重點尚未完成，請先閱讀官方原文。"
+        }
+      ],
+      "revision": false,
+      "classMentions": [
+        "warrior"
+      ]
+    },
+    {
+      "identity": "eu:650314:1",
+      "key": "official-eu:650314:1",
+      "date": "2026-12-12",
+      "publishedAt": "2026-12-12T05:57:35.468Z",
+      "updatedAt": "2026-12-12T05:57:35.468Z",
+      "title": "官方新公告（繁中翻譯待處理）",
+      "author": "Kaivax",
+      "url": "https://eu.forums.blizzard.com/en/wow/t/650314/1",
+      "region": "EU",
+      "translationStatus": "pending",
+      "sections": [
+        {
+          "category": "官方公告",
+          "title": "官方已發布",
+          "body": "已偵測到暴雪公告；繁中重點尚未完成，請先閱讀官方原文。"
+        }
+      ],
+      "revision": false,
+      "classMentions": [
+        "paladin",
+        "priest",
+        "shaman"
+      ]
+    },
+    {
       "identity": "eu:650282:1",
       "key": "official-eu:650282:1",
       "date": "2026-12-12",
@@ -634,12 +682,14 @@
     "us:2403040:24": "2671740a092570f7930df5453b0c0c33ef5a1cd096204f1c665482d6bf152c2e",
     "eu:639885:23": "2671740a092570f7930df5453b0c0c33ef5a1cd096204f1c665482d6bf152c2e",
     "eu:650282:1": "b2882be6a012699d46c6d2321e7c73a3454254994ff1eef5f1fe42315fe6cdb1",
-    "eu:650246:1": "cacd37fd67f3f563ae7f35db2fdd3b67eca6b5ff69e71aabaa854a5b88ffd824"
+    "eu:650246:1": "cacd37fd67f3f563ae7f35db2fdd3b67eca6b5ff69e71aabaa854a5b88ffd824",
+    "eu:650314:1": "f71f15c22b7309d9f760a5f8473283a14401bd1e907a7b79d814ebbb8fcdb2cd",
+    "eu:650314:2": "b0b957d574defbe8c0bbc4a3b51d8870d437c5a3a9d6fb1de72837b5acc12567"
   },
   "topics": {},
-  "lastPublished": "2026-12-12T04:08:05.181164+00:00",
+  "lastPublished": "2026-12-12T19:35:08.089583+00:00",
   "lastCheck": {
-    "at": "2026-12-12T04:08:05.180968+00:00",
+    "at": "2026-12-12T19:35:08.089348+00:00",
     "status": "ok",
     "regions": {
       "us": {
@@ -647,8 +697,8 @@
         "read": 17
       },
       "eu": {
-        "attempted": 12,
-        "read": 12
+        "attempted": 13,
+        "read": 13
       }
     }
   }
