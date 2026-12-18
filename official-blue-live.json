@@ -935,12 +935,12 @@
   "topics": {},
   "lastPublished": "2026-12-18T02:48:10.292972+00:00",
   "lastCheck": {
-    "at": "2026-12-18T15:36:19.107275+00:00",
+    "at": "2026-12-18T23:37:42.556802+00:00",
     "status": "ok",
     "regions": {
       "us": {
-        "attempted": 18,
-        "read": 18
+        "attempted": 17,
+        "read": 17
       },
       "eu": {
         "attempted": 13,
