@@ -2,6 +2,29 @@
   "format": 1,
   "posts": [
     {
+      "identity": "eu:653109:1",
+      "key": "official-eu:653109:1",
+      "date": "2026-12-21",
+      "publishedAt": "2026-12-21T18:54:05.303Z",
+      "updatedAt": "2026-12-21T19:00:21.704Z",
+      "title": "官方新公告（繁中翻譯待處理）",
+      "author": "Kaivax",
+      "url": "https://eu.forums.blizzard.com/en/wow/t/653109/1",
+      "region": "EU",
+      "translationStatus": "pending",
+      "sections": [
+        {
+          "category": "官方公告",
+          "title": "官方已發布",
+          "body": "已偵測到暴雪公告；繁中重點尚未完成，請先閱讀官方原文。"
+        }
+      ],
+      "revision": false,
+      "classMentions": [
+        "mage"
+      ]
+    },
+    {
       "identity": "eu:652370:1",
       "key": "official-eu:652370:1",
       "date": "2026-12-19",
@@ -1004,12 +1027,13 @@
     "eu:639885:27": "c828b85c289a31d9a807cf70a1cfd0b49f5d224fd9fed1df5086574b65902005",
     "us:2403040:29": "74f0266ca380853190a3e9754a6e43e542fa908f5d3e4c0a702fbda54107519b",
     "eu:639885:28": "74f0266ca380853190a3e9754a6e43e542fa908f5d3e4c0a702fbda54107519b",
-    "eu:652370:1": "013736b8acd2d3a6a8300a761d7cf27ed9ff33035b0464eb3361f8c4c63570e1"
+    "eu:652370:1": "013736b8acd2d3a6a8300a761d7cf27ed9ff33035b0464eb3361f8c4c63570e1",
+    "eu:653109:1": "8881433b4d506738c53cb88943320aa190bcfe5ece52c70dae0c528284def5f4"
   },
   "topics": {},
-  "lastPublished": "2026-12-19T02:39:57.405671+00:00",
+  "lastPublished": "2026-12-21T19:27:07.589757+00:00",
   "lastCheck": {
-    "at": "2026-12-21T09:37:18.434302+00:00",
+    "at": "2026-12-21T19:27:07.589486+00:00",
     "status": "ok",
     "regions": {
       "us": {
@@ -1017,8 +1041,8 @@
         "read": 18
       },
       "eu": {
-        "attempted": 14,
-        "read": 14
+        "attempted": 13,
+        "read": 13
       }
     }
   }
