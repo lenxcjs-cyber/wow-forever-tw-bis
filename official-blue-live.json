@@ -1033,16 +1033,16 @@
   "topics": {},
   "lastPublished": "2026-12-21T19:27:07.589757+00:00",
   "lastCheck": {
-    "at": "2026-12-23T01:27:36.902761+00:00",
+    "at": "2026-12-23T07:43:14.059312+00:00",
     "status": "ok",
     "regions": {
       "us": {
-        "attempted": 18,
-        "read": 18
+        "attempted": 17,
+        "read": 17
       },
       "eu": {
-        "attempted": 14,
-        "read": 14
+        "attempted": 13,
+        "read": 13
       }
     }
   }
